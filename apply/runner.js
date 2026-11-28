@@ -55,6 +55,7 @@ const AUTOFILL_FILES = [
   'autofill/application-autofill-kit.js',
   'autofill/application-autofill-scan.js',
   'autofill/application-autofill-fill.js',
+  'autofill/betar-rules.js',
   'autofill/application-autofill-profile.js',
   'autofill/application-autofill-extra.js',
   'autofill/application-autofill-confirm.js',
@@ -278,6 +279,7 @@ async function needsYou(job, reason) {
 }
 
 // ---------------------------------------------------------------------------- job-site accounts
+/** Big sites with their own one-click apply, which block accounts that apply by bot. */
 const BIG_BOARDS = {
   'linkedin.com': 'LinkedIn',
   'indeed.com': 'Indeed',
@@ -287,19 +289,41 @@ const BIG_BOARDS = {
   'monster.com': 'Monster',
   'careerbuilder.com': 'CareerBuilder',
   'simplyhired.com': 'SimplyHired',
+  'wellfound.com': 'Wellfound',
+  'angel.co': 'Wellfound',
 };
 
-/** The big job site a page is on (LinkedIn, Indeed…), or ''. */
-export function bigBoard(url) {
+/** Talent platforms: one profile, tests and interviews, not a form per job. */
+const TALENT_SITES = {
+  'turing.com': 'Turing',
+  'toptal.com': 'Toptal',
+  'arc.dev': 'Arc',
+  'andela.com': 'Andela',
+  'crossover.com': 'Crossover',
+  'usebraintrust.com': 'Braintrust',
+  'gun.io': 'Gun.io',
+  'x-team.com': 'X-Team',
+  'lemon.io': 'Lemon.io',
+  'upwork.com': 'Upwork',
+  'fiverr.com': 'Fiverr',
+  'contra.com': 'Contra',
+};
+
+function siteOf(url, list) {
   let host = '';
   try {
     host = new URL(url).hostname.toLowerCase();
   } catch {
     return '';
   }
-  const hit = Object.keys(BIG_BOARDS).find((domain) => host === domain || host.endsWith(`.${domain}`));
-  return hit ? BIG_BOARDS[hit] : '';
+  const hit = Object.keys(list).find((domain) => host === domain || host.endsWith(`.${domain}`));
+  return hit ? list[hit] : '';
 }
+
+/** The big job site a page is on (LinkedIn, Indeed…), or ''. */
+export const bigBoard = (url) => siteOf(url, BIG_BOARDS);
+/** The talent platform a page is on (Toptal, Turing…), or ''. */
+export const talentPlatform = (url) => siteOf(url, TALENT_SITES);
 
 /** The sign-in for job-site accounts: the Profile's email and the password set on the dashboard (Answers). */
 async function credentialsFor(job) {
@@ -351,6 +375,12 @@ async function accountStep(job, probe) {
     await needsYou(job, `no ${account.kind === 'signup' ? 'Create Account' : 'Sign In'} button found on ${site}`);
     return;
   }
+  // The site said the password is wrong: never tried again (a site may lock the account).
+  const refused = /incorrect|invalid|wrong|not (match|recogni[sz]ed|found|valid)|doesn'?t match|does not match|try again|locked|too many/i;
+  if (account.kind === 'signin' && (job.accountPresses ?? 0) >= 1 && probe.errors.some((e) => refused.test(e))) {
+    await needsYou(job, `could not sign in on ${site}: “${probe.errors.find((e) => refused.test(e))}”`);
+    return;
+  }
   // Pressed a moment ago: the site is still answering.
   if (Date.now() - (job.accountAt ?? 0) < 12_000) {
     setStep(job, 'Waiting for the site');
@@ -374,6 +404,31 @@ async function accountStep(job, probe) {
   await exec(job.tabId, () => window.__betaRProbe?.pressAccount?.(false)).catch(() => false);
   setStep(job, account.kind === 'signup' ? `Creating an account on ${site}` : `Signing in on ${site}`);
   if (job.accountPresses === 1) await note(`${account.kind === 'signup' ? 'Creating an account' : 'Signing in'} on ${site} — ${label(job)}`);
+}
+
+/** An email-first sign-in (iCIMS…): the Profile's email, then Next; the password page that follows is accountStep's. */
+async function emailFirstStep(job, probe) {
+  const creds = await credentialsFor(job);
+  let site = 'this site';
+  try {
+    site = new URL(probe.url).hostname.replace(/^www\./, '');
+  } catch {
+    // kept
+  }
+  if (!creds.password || !creds.email) {
+    if (job.mode === 'auto') await needsYou(job, `${site} wants a sign-in (set a job-site password on the dashboard, under Answers, to let betaR do it)`);
+    else setStep(job, 'Sign in here');
+    return;
+  }
+  if (Date.now() - (job.accountAt ?? 0) < 10_000) return;
+  job.emailPresses = (job.emailPresses ?? 0) + 1;
+  if (job.emailPresses > 2) {
+    await needsYou(job, `the sign-in on ${site} did not go on after the email${probe.errors[0] ? `: “${probe.errors[0]}”` : ''}`);
+    return;
+  }
+  job.accountAt = Date.now();
+  setStep(job, `Signing in on ${site} (email first)`);
+  await exec(job.tabId, (e) => window.__betaRProbe?.fillEmailNext?.(e), [creds.email]).catch(() => false);
 }
 
 // ---------------------------------------------------------------------------- one look at a tab
@@ -409,6 +464,11 @@ async function tickJob(job) {
     await needsYou(job, `${board}: apply there yourself (${board} blocks accounts that apply by bot)`);
     return;
   }
+  const talent = talentPlatform(probe.url);
+  if (talent && job.mode === 'auto') {
+    await needsYou(job, `${talent} is a talent platform (one profile, tests and interviews, not a form per job): apply there yourself`);
+    return;
+  }
   // The site emailed a code or a link (Greenhouse's security code, a new account's check).
   if (probe.verify && !probe.form) {
     if (job.mode === 'auto') await needsYou(job, 'the site sent a code or a link to the email: enter or open it, then submit');
@@ -418,6 +478,10 @@ async function tickJob(job) {
   // A sign-in or new-account page (Workday, iCIMS…), not an application form with a password box in it.
   if (probe.account && !probe.form) {
     await accountStep(job, probe);
+    return;
+  }
+  if (probe.emailFirst) {
+    await emailFirstStep(job, probe);
     return;
   }
   // The company page shows the application in a frame from the job site: open the form itself.

@@ -11,6 +11,10 @@
  *   6. Workday-style, account exists → Create Account fails, Sign In, 5 steps, Submit, Applied
  *   7. a security code by email   → "Needs you", still Draft
  *   8. a form inside a frame      → the frame's form opened, filled, submitted, Applied
+ *   9. a remote job's questions   → time zone, overlap, start date, referral, felony, age,
+ *                                   communities, language, salary from the post, cover letter,
+ *                                   SMS ticked, job news not ticked → Applied
+ *  10. email first, then password → Apply for this job online, email + Next, password + Sign In → Applied
  *
  *   node test/e2e.mjs            (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
  *
@@ -111,7 +115,7 @@ try {
   let needs = {};
   while (Date.now() < deadline) {
     needs = (await worker.evaluate(() => chrome.storage.local.get('needsYou'))).needsYou ?? {};
-    const applied = [101, 102, 105, 106, 108].every((n) => status(n) === 'Applied');
+    const applied = [101, 102, 105, 106, 108, 109, 110].every((n) => status(n) === 'Applied');
     if (applied && Object.keys(needs).length >= 2) break;
     await sleep(3000);
   }
@@ -156,6 +160,28 @@ try {
   const seven = Object.values(needs).find((n) => n.company === 'Vandelay');
   check(Boolean(seven) && /code or a link/i.test(seven.reason), `job 7 is under Needs you — ${seven?.reason}`);
   check(status(108) === 'Applied' && Boolean(fake.submissions['/embed/8/submit']), `job 8 (form in a frame) is Applied — ${status(108)}`);
+
+  // Job 9: a remote job's questions.
+  check(status(109) === 'Applied', `job 9 (remote questions) is Applied — ${status(109)}`);
+  const nine = fake.submissions['/jobs/9/submit'] || '';
+  const field = (name) => [...nine.matchAll(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`, 'g'))].map((m) => m[1]);
+  const startDay = field('start')[0] || '';
+  check(field('tz')[0] === 'Pacific Time (US & Canada)', `job 9: time zone = ${field('tz')[0]}`);
+  check(field('overlap')[0] === '4 hours or more', `job 9: overlap = ${field('overlap')[0]}`);
+  check(field('wfh')[0] === 'Yes', `job 9: works from where they live = ${field('wfh')[0]}`);
+  check(/^\d{4}-\d\d-\d\d$/.test(startDay) && Date.parse(startDay) > Date.now() - 86_400_000, `job 9: start date = ${startDay} (tomorrow, or the next Monday)`);
+  check(field('referred')[0] === 'No' && (field('referrer')[0] ?? '') === '', `job 9: referred = ${field('referred')[0]}, referrer box empty (“${field('referrer')[0]}”)`);
+  check(field('felony')[0] === 'No' && field('ofac')[0] === 'No', `job 9: felony = ${field('felony')[0]}, sanctioned countries = ${field('ofac')[0]}`);
+  check(field('age')[0] === '30-39', `job 9: age range = ${field('age')[0]}`);
+  check(field('communities').join(',') === 'Parent', `job 9: communities = ${field('communities').join(',')}`);
+  check(field('language')[0] === 'English', `job 9: primary language = ${field('language')[0]}`);
+  check(field('salary')[0] === '160000', `job 9: desired salary = ${field('salary')[0]} (the middle of $140,000 - $180,000)`);
+  check(/Dear team/.test(field('cover')[0] || ''), 'job 9: the cover letter box got the cover letter');
+  check(field('sms')[0] === 'yes' && field('news').length === 0, `job 9: text messages ticked (${field('sms')[0]}), job news left unticked (${field('news').length ? 'ticked' : 'empty'})`);
+
+  // Job 10: an email-first sign-in.
+  check(status(110) === 'Applied', `job 10 (email first, then password) is Applied — ${status(110)}`);
+  check(fake.accountLog.includes('icims email') && fake.accountLog.includes('signed in icims'), 'job 10: the email page, then the password page, signed in');
   const one = fake.submissions['/jobs/1/submit'] || '';
   check(/name="first_name"\r\n\r\nJordan/.test(one), 'job 1 sent the first name');
   check(/name="email"\r\n\r\njordan\.tester@example\.com/.test(one), 'job 1 sent the email');
@@ -165,7 +191,7 @@ try {
   check(/name="gender"\r\n\r\nMale/.test(one), 'job 1: gender = Male');
   const two = fake.submissions['/jobs/2/submit'] || '';
   check(/filename="Jordan_Tester_Globex_resume\.pdf"/.test(two) && /name="auth"\r\n\r\nYes/.test(two), 'job 2 (page 2) sent the Resume and work authorization');
-  check((autoApply.count ?? 0) === 5, `this run counted ${autoApply.count} applied (5 expected)`);
+  check((autoApply.count ?? 0) === 7, `this run counted ${autoApply.count} applied (7 expected)`);
 } catch (error) {
   failed = true;
   console.error(error);

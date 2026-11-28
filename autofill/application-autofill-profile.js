@@ -328,6 +328,11 @@
     const eeo = profile.application_answers?.eeo || {};
     const name = splitName(profile.full_name);
 
+    // betaR: altv's confirmed answers and remote-job questions first (autofill/betar-rules.js).
+    const betar = window.BetarRules?.answer?.(question, profile, { questions: formQuestions, job });
+    if (betar?.leave) return null;
+    if (betar) return betar;
+
     // Voluntary EEO: the profile's choice, in the site's wording.
     if (question.kind === "eeo") {
       const value = eeo[question.eeo];

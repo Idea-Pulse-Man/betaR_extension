@@ -58,13 +58,16 @@ On the dashboard's **Auto apply** card, press **Start**.
 | Site | What auto apply does |
 | --- | --- |
 | **Greenhouse**, **Lever**, **Ashby**, **Workable**, **BambooHR**, **Breezy**, **JazzHR**, **SmartRecruiters**, **Recruitee**, **Rippling**… (no account) | fills the form (Apply / "I'm interested" first when the page has none yet) and submits |
-| **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Answers); then each step (Save and Continue) and Submit. Without a password: left for you |
+| **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Answers); then each step (Save and Continue) and Submit. A sign-in that asks for the email first and the password on the next page (iCIMS) too. Without a password: left for you |
+| remote job boards (**We Work Remotely**, **Remote OK**, **Remotive**, **Himalayas**) and job search sites (**Jobright**, **HiringCafe**) | presses the board's Apply button and follows it to the company's form, then as above |
 | a site that **emails a code or a link** (Greenhouse's security code, a new account's email check) | left for you: enter or open it, then submit |
-| **LinkedIn**, **Indeed**, Dice, ZipRecruiter, Glassdoor… | never by auto apply (they block accounts that apply by bot): left for you |
+| **LinkedIn**, **Indeed**, Dice, ZipRecruiter, Glassdoor, Wellfound… | never by auto apply (they block accounts that apply by bot): left for you |
+| talent platforms (**Toptal**, **Turing**, Arc, Andela, Crossover, Upwork…) | not a form per job (one profile, tests and interviews): left for you |
 
 Each company's Workday is its own account. A site that says the account
-exists already is signed in to instead; a sign-in that fails three times is
-left for you with the site's message. Most sites want a password with 8+
+exists already is signed in to instead. A site that says the password is
+wrong is not tried again (a site may lock the account): it is left for you
+with the site's message. Most sites want a password with 8+
 characters, upper and lower case, a number and a symbol.
 
 ### Needs you
@@ -115,9 +118,27 @@ clearance, relocation, salary, notice period, "how did you hear", background
 check, drug screen, previous employment, non-compete, age**, the **voluntary
 EEO** questions (gender, race and Asian group, Hispanic or Latino,
 transgender, sexual orientation, veteran, disability), **education** (school,
-degree, field, years, GPA), links that overrule the Profile's, and the
-**password for job-site accounts** (Workday…; kept only in this Chrome, never
-sent to romva.space or ChatGPT; empty = sign-ins are left for you).
+degree, field, years, GPA), links that overrule the Profile's, **remote
+work** (time zone, working from where you live, hours, overlap with a US
+team's day, home office and internet, open to contract, employment type,
+hourly rate), **more** (age range, communities, name suffix, primary
+language), and the **password for job-site accounts** (Workday…; kept only in
+this Chrome, never sent to romva.space or ChatGPT; empty = sign-ins are left
+for you). A remote answer left empty is *not set*: ChatGPT answers it from the
+job post and the Resume, as altv does for its "not set yet" questions.
+
+Also answered the way altv's confirmed answers say (`autofill/betar-rules.js`,
+on top of JobMach's own rules): start date (tomorrow, or the next Monday from
+Thursday to Sunday), referred by an employee No (a referrer's name never
+typed; **N/A** where required), knows someone at the company No, "if no, type
+N/A", needs authorization / a visa No, source of right to work Citizen,
+country of citizenship United States, sanctioned countries No, the legal
+availability comment, Top Secret / TS/SCI No (willing to obtain Yes), current
+job title, a Work Experience location (city, state, USA), "do you have a
+bachelor's degree" Yes, GPA (also a list of ranges, and "at least 3.0"),
+student No, text messages Yes, felony No, under 18 No, desired salary = the
+middle of the job post's range, a cover letter box = this application's
+cover letter; newsletter / marketing / job-alert boxes are never ticked.
 
 They start from the answers confirmed in `altv/ANSWERS.md` (see
 `apply/answers.js`). They are kept **per Profile** in this Chrome: check them
@@ -148,8 +169,9 @@ log. See altv's README.
 | `apply/pins.js` | which application a tab is for |
 | `apply/romva.js` | romva.space calls with the token, the Apply log |
 | `autofill/*` | JobMach's Autofill (scan, fill, profile answers, confirmation, its window) |
+| `autofill/betar-rules.js` | betaR's answers on top of JobMach's: altv's confirmed answers and remote-job questions |
 | `autofill/page-probe.js` | what auto apply checks on a page (sent, a code by email, a sign-in or new account, a captcha, a form in a frame) and the page's buttons it presses (Apply, Apply Manually, Sign In, Create Account, Next, Submit) |
 | `lib/job-link.js` | JobMach's job-link matching |
 | `dashboard.html`, `dashboard.js` | the dashboard (options page) |
 | `popup.html`, `popup.js` | the popup |
-| `test/` | `node test/unit.mjs`; `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to eight fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, a failing sign-in, an emailed code, a form in a frame, the Apply button) |
+| `test/` | `node test/unit.mjs`; `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to ten fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button) |

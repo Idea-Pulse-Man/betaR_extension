@@ -14,7 +14,7 @@
  * Each card has its own log (Resume: maker.js "makerEvents"; Apply: "events") with Clear.
  */
 
-import { ACCOUNT_FIELDS, DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, LINK_FIELDS, QUESTION_FIELDS, answersFor, normalizeAnswers, saveAnswers } from './apply/answers.js';
+import { ACCOUNT_FIELDS, DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, LINK_FIELDS, MORE_FIELDS, QUESTION_FIELDS, REMOTE_FIELDS, answersFor, normalizeAnswers, saveAnswers } from './apply/answers.js';
 
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 const $ = (id) => document.getElementById(id);
@@ -498,7 +498,7 @@ function answerField(group, field, value) {
     answersTouched = true;
   };
   const input = field.options
-    ? select(value, field.options.map((option) => [option, option]), touch)
+    ? select(value, field.options.map((option) => [option, option || 'Not set: ChatGPT decides']), touch)
     : el('input', { type: field.secret ? 'password' : 'text', value: value ?? '', oninput: touch, autocomplete: field.secret ? 'new-password' : 'off', spellcheck: false });
   input.dataset.group = group;
   input.dataset.key = field.key;
@@ -518,6 +518,11 @@ async function renderAnswers(force = false) {
     ...EDUCATION_FIELDS.map((field) => answerField('education', field, answers.education[field.key])),
     el('h4', { textContent: "Links (empty: the Profile's own)" }),
     ...LINK_FIELDS.map((field) => answerField('links', field, answers.links[field.key])),
+    el('h4', { textContent: 'Remote work' }),
+    ...REMOTE_FIELDS.map((field) => answerField('remote', field, answers.remote[field.key])),
+    el('div', { class: 'muted', style: 'grid-column: 1 / -1; font-size: 12px' }, 'An empty one is not set: ChatGPT answers it from the job post and the Resume.'),
+    el('h4', { textContent: 'More' }),
+    ...MORE_FIELDS.map((field) => answerField('more', field, answers.more[field.key])),
     el('h4', { textContent: 'Job-site accounts (Workday, iCIMS, Taleo…)' }),
     ...ACCOUNT_FIELDS.map((field) => answerField('account', field, answers.account[field.key])),
     el(
@@ -534,7 +539,7 @@ async function renderAnswers(force = false) {
 }
 
 function readAnswersForm() {
-  const out = { questions: {}, eeo: {}, education: {}, links: {}, account: {}, saved: shownAnswers?.saved ?? [] };
+  const out = { questions: {}, eeo: {}, education: {}, links: {}, remote: {}, more: {}, account: {}, saved: shownAnswers?.saved ?? [] };
   for (const node of $('answers').querySelectorAll('[data-group]')) out[node.dataset.group][node.dataset.key] = node.value;
   return normalizeAnswers(out);
 }

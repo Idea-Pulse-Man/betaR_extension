@@ -72,6 +72,31 @@ export const LINK_FIELDS = [
 ];
 
 /**
+ * Remote-job questions (autofill/betar-rules.js). The first four are altv's confirmed
+ * answers; the rest start empty ("not set": ChatGPT decides from the job post), as
+ * altv/ANSWERS.md lists them under "Not set yet".
+ */
+const OPTIONAL_YES_NO = ['', 'Yes', 'No'];
+export const REMOTE_FIELDS = [
+  { key: 'timeZone', label: 'Time zone' },
+  { key: 'workFromHome', label: 'Can work from where you live?', options: YES_NO },
+  { key: 'workHours', label: 'When can you work / shift' },
+  { key: 'overlap', label: "Overlap with a US team's working day" },
+  { key: 'homeOffice', label: 'Home office and reliable internet?', options: OPTIONAL_YES_NO },
+  { key: 'openToContract', label: 'Open to contract (1099 / C2C)?', options: OPTIONAL_YES_NO },
+  { key: 'contractType', label: 'Employment type you want (W-2, 1099, C2C)' },
+  { key: 'hourlyRate', label: 'Hourly rate (USD)' },
+];
+
+/** Other confirmed answers (altv/ANSWERS.md). */
+export const MORE_FIELDS = [
+  { key: 'ageRange', label: 'Age range' },
+  { key: 'communities', label: 'Communities you belong to (comma-separated)' },
+  { key: 'suffix', label: 'Name suffix (Sr, Jr…), when a form asks' },
+  { key: 'primaryLanguage', label: 'Primary language' },
+];
+
+/**
  * Job-site accounts (Workday, iCIMS, Taleo…: one account per company site). With a
  * password, auto apply signs in, or creates the account, with the Profile's email; it is
  * also typed into a password box inside an application form. Kept only in this Chrome,
@@ -115,6 +140,17 @@ export const DEFAULT_ANSWERS = {
     gpa: '3.8',
   },
   links: { linkedin: '', github: '', website: '' },
+  remote: {
+    timeZone: 'Pacific Time',
+    workFromHome: 'Yes',
+    workHours: "I'm flexible",
+    overlap: '4 hours or more',
+    homeOffice: '',
+    openToContract: '',
+    contractType: '',
+    hourlyRate: '',
+  },
+  more: { ageRange: '30-39', communities: 'Parent', suffix: 'Sr', primaryLanguage: 'English' },
   /** Empty: sign-ins and new accounts are left for you. */
   account: { password: '' },
   /** "Save to profile" in the Autofill window: { question, answer } kept for the same question next time. */
@@ -131,7 +167,7 @@ const pick = (field, value, fallback) => {
 /** Saved answers merged over the defaults: every row has a value. */
 export function normalizeAnswers(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
-  const out = { questions: {}, eeo: {}, education: {}, links: {}, account: { password: '' }, saved: [] };
+  const out = { questions: {}, eeo: {}, education: {}, links: {}, remote: {}, more: {}, account: { password: '' }, saved: [] };
   for (const field of QUESTION_FIELDS) out.questions[field.key] = pick(field, source.questions?.[field.key], DEFAULT_ANSWERS.questions[field.key]);
   for (const field of EEO_FIELDS) out.eeo[field.key] = pick(field, source.eeo?.[field.key], DEFAULT_ANSWERS.eeo[field.key]);
   for (const field of EDUCATION_FIELDS) {
@@ -139,6 +175,16 @@ export function normalizeAnswers(raw) {
     out.education[field.key] = value === undefined || value === null ? DEFAULT_ANSWERS.education[field.key] : String(value).trim();
   }
   for (const field of LINK_FIELDS) out.links[field.key] = String(source.links?.[field.key] ?? '').trim();
+  // Remote and "more": a field never saved gets its default; one saved empty stays empty (not set).
+  for (const [group, fields] of [['remote', REMOTE_FIELDS], ['more', MORE_FIELDS]]) {
+    for (const field of fields) {
+      const saved = source[group]?.[field.key];
+      const fallback = DEFAULT_ANSWERS[group][field.key];
+      if (saved === undefined || saved === null) out[group][field.key] = fallback;
+      else if (field.options) out[group][field.key] = field.options.find((option) => option.toLowerCase() === String(saved).trim().toLowerCase()) ?? fallback;
+      else out[group][field.key] = String(saved).trim().slice(0, 200);
+    }
+  }
   // A password is kept as typed (spaces and all), up to 128 characters.
   out.account.password = typeof source.account?.password === 'string' ? source.account.password.slice(0, 128) : '';
   out.saved =(Array.isArray(source.saved) ? source.saved : [])
@@ -197,7 +243,7 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
     current_company: String(a.currentCompany ?? ''),
     currentCompany: String(a.currentCompany ?? ''),
     current_title: String(a.currentTitle ?? ''),
-    application_answers: { questions, eeo: { ...set.eeo }, saved: set.saved },
+    application_answers: { questions, eeo: { ...set.eeo }, remote: { ...set.remote }, more: { ...set.more }, saved: set.saved },
     promptKit: String(promptKit || '').trim(),
   };
 }

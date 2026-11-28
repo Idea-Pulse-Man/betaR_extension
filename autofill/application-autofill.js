@@ -1756,6 +1756,9 @@
         : { status: "skipped", reason: "no answer" };
     }
     if (question.element === "file") return attachFile(question);
+    if (question.kind === "agreement" && window.BetarRules?.isMarketingOptIn?.(question) && !extra.replace) {
+      return { status: "skipped", reason: "a newsletter / marketing box: left unticked" };
+    }
     if (question.kind === "agreement") {
       const prepared = answer?.value != null && answerText(answer).trim() ? answer : agreementAnswer(question);
       return window.JobStrikeFormFill.fill(question, prepared.value, {
@@ -1782,6 +1785,8 @@
     for (const question of state.questions) {
       if (question.kind !== "agreement") continue;
       if (state.prefilled.has(question.id)) continue;
+      // betaR: newsletters, marketing, job alerts are left unticked (altv's confirmed answer: No).
+      if (window.BetarRules?.isMarketingOptIn?.(question)) continue;
       const found = agreementAnswer(question);
       const existing = answerFor(question);
       if (existing && existing.source === "you") continue;

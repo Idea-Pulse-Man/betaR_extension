@@ -90,8 +90,83 @@ assert.equal(withPassword.application_answers.questions.defaultPassword, ' Pa55!
 assert.equal(normalizeAnswers({ account: { password: 'x'.repeat(300) } }).account.password.length, 128);
 console.log('ok   answers normalized; the Profile in JobMach\'s shape; the job-site password');
 
+// --- betaR's answer rules (altv's confirmed answers + remote questions)
+globalThis.window = globalThis;
+await import('../autofill/betar-rules.js');
+const R = globalThis.BetarRules;
+const ruleProfile = profileFor(
+  { fullName: 'Jordan Tester', city: 'Millbrae', state: 'California', country: 'United States', currentTitle: 'Senior Software Engineer' },
+  normalizeAnswers({}),
+  'p1',
+);
+ruleProfile.cover_letter_text = 'Dear team, I would love to join.';
+const ask = (question, profile = ruleProfile) => R.answer({ kind: 'question', required: false, options: [], ...question }, profile);
+const yn = { element: 'radio group', answerStyle: 'Yes or No', options: ['Yes', 'No'] };
+const value = (q) => ask(q)?.value;
+assert.equal(value({ question: 'What time zone are you in?', element: 'dropdown', options: ['Eastern Time', 'Pacific Time (US & Canada)'] }), 'Pacific Time');
+assert.ok(ask({ question: 'Time zone', element: 'dropdown' }).alternatives.includes('Pacific Time (US & Canada)'));
+assert.equal(value({ question: 'Are you able to work during EST business hours?', ...yn }), 'Yes');
+assert.equal(value({ question: 'How many hours of overlap can you have with a US team?', element: 'dropdown', options: ['Less than 2 hours', '2-4 hours', '4 hours or more'] }), '4 hours or more');
+assert.equal(value({ question: 'Can you work from where you live?', ...yn }), 'Yes');
+assert.equal(value({ question: 'When are you available to work? (shift preference)', element: 'text' }), "I'm flexible");
+assert.match(value({ question: 'When can you start?', element: 'text' }), /^\d\d\/\d\d\/\d{4}$/);
+assert.match(value({ question: 'Available start date', element: 'date' }), /^\d{4}-\d\d-\d\d$/);
+assert.equal(ask({ question: 'Start date', element: 'text', section: 'Work Experience 1' }), null, "a past job's start date is not the availability date");
+const day = R.startDate(new Date(2026, 10, 26)); // a Thursday
+assert.equal(day.iso, '2026-11-30', 'Thursday → the next Monday');
+assert.equal(R.startDate(new Date(2026, 10, 24)).iso, '2026-11-25', 'Tuesday → tomorrow');
+assert.equal(value({ question: 'Were you referred by an employee?', ...yn }), 'No');
+assert.equal(ask({ question: "Referrer's full name", element: 'text' }).leave, true, 'an optional referrer box stays empty');
+assert.equal(value({ question: "Referrer's full name", element: 'text', required: true }), 'N/A');
+assert.equal(value({ question: 'Do you know anyone who currently works at Acme?', ...yn }), 'No');
+assert.equal(ask({ question: 'Do you know how to work with Python?', ...yn }), null, 'not a question about people at the company');
+assert.equal(value({ question: 'Have any of your relatives worked for Acme?', ...yn }), 'No');
+assert.equal(value({ question: 'Will you now or in the future require work authorization?', ...yn }), 'No');
+assert.equal(value({ question: 'Country of citizenship', element: 'dropdown', options: ['United States of America', 'Canada'] }), 'United States');
+assert.equal(value({ question: 'Are you a citizen or resident of Cuba, Iran, North Korea, Russia or Syria?', ...yn }), 'No');
+assert.equal(value({ question: 'Do you hold an active TS/SCI clearance?', ...yn }), 'No');
+assert.equal(value({ question: 'Comments about your legal availability to work', element: 'long text' }), 'I am a U.S. citizen, authorized to work in the United States without sponsorship.');
+assert.equal(value({ question: 'Current job title', element: 'text' }), 'Senior Software Engineer');
+assert.equal(value({ question: 'Location', element: 'text', section: 'Work Experience 2' }), 'Millbrae, CA, USA');
+assert.equal(value({ question: "Do you have a bachelor's degree?", ...yn }), 'Yes');
+assert.equal(value({ question: 'Overall GPA', element: 'dropdown', options: ['Below 3.0', '3.0 - 3.49', '3.5 - 4.0'] }), '3.5 - 4.0');
+assert.equal(value({ question: 'Is your GPA at least 3.0?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Are you currently a student?', ...yn }), 'No');
+assert.equal(value({ question: 'Primary language', element: 'text' }), 'English');
+assert.equal(value({ question: 'Do you consent to receive text messages about your application?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Have you ever been convicted of a felony?', ...yn }), 'No');
+assert.equal(value({ question: 'Are you under the age of 18?', ...yn }), 'No');
+assert.equal(value({ question: 'Age range', element: 'dropdown', options: ['18-29', '30-39', '40-49'] }), '30-39');
+assert.deepEqual(value({ question: 'Which of the following communities do you belong to?', element: 'checkbox group', options: ['Parent', 'Veteran', 'Caregiver'] }), ['Parent']);
+assert.equal(value({ question: 'Suffix', element: 'text' }), 'Sr');
+assert.equal(value({ question: 'Cover letter', element: 'long text' }), 'Dear team, I would love to join.');
+assert.equal(ask({ question: 'Hourly rate (USD)', element: 'number' }), null, 'not set: ChatGPT decides');
+assert.equal(ask({ question: 'Do you have a home office with reliable internet?', ...yn }), null, 'not set: ChatGPT decides');
+const setRemote = profileFor({}, normalizeAnswers({ remote: { hourlyRate: '$85/hr', homeOffice: 'Yes', contractType: 'W-2' } }), 'p1');
+assert.equal(ask({ question: 'Hourly rate (USD)', element: 'number' }, setRemote).value, '85');
+assert.equal(ask({ question: 'Do you have a home office with reliable internet?', ...yn }, setRemote).value, 'Yes');
+assert.equal(ask({ question: 'Employment type (W2 / 1099 / C2C)', element: 'dropdown', options: ['W-2', '1099', 'C2C'] }, setRemote).value, 'W-2');
+assert.equal(ask({ question: 'Why do you want to work here?', element: 'long text' }), null, 'an essay is ChatGPT\'s');
+assert.equal(ask({ question: 'I agree to the terms', kind: 'agreement' }), null, "agreements are JobMach's");
+assert.equal(R.isMarketingOptIn({ question: 'Send me news about future job opportunities' }), true);
+assert.equal(R.isMarketingOptIn({ question: 'I agree to the privacy policy' }), false);
+assert.equal(R.isMarketingOptIn({ question: 'I agree to receive text messages about my application' }), false);
+console.log('ok   answer rules: remote, dates, referrals, citizenship, clearance, education, consents, age, communities, cover letter');
+
+// --- Salary from the job post (altv: the middle of the posted range)
+const { salaryMidpoint } = await import('../apply/bridge.js');
+assert.equal(salaryMidpoint('Pay: $120,000 - $180,000 a year'), 150000);
+assert.equal(salaryMidpoint('Salary range $120K–$180K/yr'), 150000);
+assert.equal(salaryMidpoint('$60 - $80 per hour'), null);
+assert.equal(salaryMidpoint('no range'), null);
+console.log('ok   desired salary: the middle of the posted range');
+
 // --- Big job sites are never auto-applied on
-const { bigBoard } = await import('../apply/runner.js');
+const { bigBoard, talentPlatform } = await import('../apply/runner.js');
+assert.equal(talentPlatform('https://www.toptal.com/talent/apply'), 'Toptal');
+assert.equal(talentPlatform('https://developers.turing.com/dashboard/jobs/1'), 'Turing');
+assert.equal(talentPlatform('https://boards.greenhouse.io/acme/jobs/1'), '');
+assert.equal(bigBoard('https://wellfound.com/jobs/123'), 'Wellfound');
 assert.equal(bigBoard('https://www.linkedin.com/jobs/view/123'), 'LinkedIn');
 assert.equal(bigBoard('https://uk.indeed.com/viewjob?jk=1'), 'Indeed');
 assert.equal(bigBoard('https://www.glassdoor.com/job-listing/x'), 'Glassdoor');

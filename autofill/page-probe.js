@@ -13,6 +13,7 @@
  *   window.__betaRProbe.fillAccount(email, password) → the sign-in / new-account boxes filled
  *   window.__betaRProbe.pressAccount(guest) → its Sign In / Create Account button (guest: "Continue as guest" when offered)
  *   window.__betaRProbe.switchToSignIn() → "Sign in" on a new-account form (the account exists already)
+ *   window.__betaRProbe.fillEmailNext(email) → an email-first sign-in (iCIMS…): the email, then Next
  *
  * "Sent" is altv's rule (apply-fill.js submitted()): thank-you wording or a
  * confirmation address, and no application form left on the page; or the
@@ -140,7 +141,7 @@
   /** A job post's Apply button. Workday opens a choice: "Apply Manually" is taken (never LinkedIn's or Indeed's own). */
   const APPLY_FIRST = /^apply manually$/i;
   const APPLY_WORDS =
-    /^(apply|apply now|apply manually|apply for this (job|position|role)|apply to this (job|position|role)|apply to (job|position)|apply (for this job )?online|apply on (the )?company (site|website)|apply here|i'?m interested|start (your |my )?application|begin application)$/i;
+    /^(apply|apply now|apply manually|apply (for|to) (this |the )?(job|position|role|opening)|apply (for this job )?online|apply on (the )?(company|employer'?s?) (site|website)|apply on company page|apply here|i'?m interested|start (your |my )?application|begin application|continue to (the )?application|go to (the )?application)$/i;
   const SIGN_UP_WORDS = /^(create account|create an account|create my account|create your account|register|sign ?up|join|continue)$/i;
   const SIGN_IN_WORDS = /^(sign ?in|log ?in|login|continue|next)$/i;
   const GUEST_WORDS = /^(continue as (a )?guest|apply as (a )?guest|apply without (an )?account|guest|skip( sign ?in)?|no,? thanks)$/i;
@@ -235,6 +236,24 @@
       switchLink,
       exists: /already (exists|registered|in use|associated|taken)|account (already )?exists|(email|e-mail)( address)? (is )?already (registered|in use|taken|exists|associated)|already an account/.test(alerts),
     };
+  }
+
+  /**
+   * A sign-in that asks for the email first and the password on the next page (iCIMS…):
+   * one email box, a Next / Continue button, and a page about signing in.
+   */
+  function emailFirst() {
+    if (passwordBoxes().length) return null;
+    const list = fields();
+    const box = emailBox();
+    if (!box || !list.includes(box) || list.length > 3) return null;
+    const heading = norm(Array.from(document.querySelectorAll('h1, h2, h3, legend, [role=heading]')).filter(visible).map((el) => el.innerText).join(' '));
+    const about = /\b(sign ?in|log ?in|create (an |your )?account|candidate (home|profile|account|login)|returning (user|candidate|applicant)|new (user|candidate|applicant))\b/;
+    if (!about.test(heading) && !/(log ?in|sign ?in|account|auth|candidate|user)/i.test(location.pathname)) return null;
+    const button = clickables().find(
+      (el) => /^(next|continue|submit|sign ?in|log ?in|go)$/.test(label(el)) && (el.tagName === 'BUTTON' || el.type === 'submit' || el.getAttribute('role') === 'button'),
+    );
+    return button ? { box, button } : null;
   }
 
   /** Types a value the way a person would, so the site's own code (React, Workday) takes it. */
@@ -360,6 +379,7 @@
           }
         : null,
       atsFrame: !form ? atsFrame() : null,
+      emailFirst: !form && !account ? Boolean(emailFirst()) : false,
       errors: errors(),
       invalid: invalidCount(),
     };
@@ -386,6 +406,14 @@
     switchToSignIn: () => {
       const form = accountForm();
       return form?.switchLink ? realClick(form.switchLink) : false;
+    },
+    /** An email-first sign-in: the email typed, then Next. */
+    fillEmailNext: (email) => {
+      const step = emailFirst();
+      if (!step || !email) return false;
+      if (step.box.value !== email) setValue(step.box, email);
+      setTimeout(() => realClick(step.button), 400);
+      return true;
     },
   };
 })();

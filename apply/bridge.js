@@ -217,9 +217,32 @@ export function resumeJsonFor(data) {
   return JSON.stringify(work.length && !made.work_experience ? { ...made, work_experience: work } : made);
 }
 
+/**
+ * The middle of the salary range a job post gives ("$120,000 - $180,000", "$120K–$180K/yr"):
+ * altv's answer for "desired salary". null when it gives none (an hourly range is not a salary).
+ */
+export function salaryMidpoint(post) {
+  const money = String.raw`\$\s?(\d{2,3}(?:,\d{3})+(?:\.\d+)?|\d{2,3}(?:\.\d+)?\s?[kK]\b|\d{5,6}(?:\.\d+)?)`;
+  const re = new RegExp(`${money}\\s*(?:-|–|—|to)\\s*${money.replace('\\$\\s?', '\\$?\\s?')}`, 'g');
+  const value = (raw) => {
+    const s = raw.replace(/,/g, '').trim();
+    return /k$/i.test(s) ? Number(s.slice(0, -1)) * 1000 : Number(s);
+  };
+  for (const match of String(post || '').matchAll(re)) {
+    const low = value(match[1]);
+    const high = value(match[2]);
+    if (low >= 20_000 && high >= low && high <= 2_000_000) return Math.round((low + high) / 2);
+  }
+  return null;
+}
+
 /** The application as the Autofill reads it (JobMach's applicationPublic). */
 async function applicationPublic(n, data, status, number) {
   const profile = await profileNow(data.applicant);
+  // This application's own: the cover letter text (a "Cover letter" text box), and the posted salary range's middle.
+  profile.cover_letter_text = String(data.coverLetterText || '');
+  const middle = salaryMidpoint(data.jobDescription);
+  if (middle) profile.application_answers.questions.desiredSalary = String(middle);
   return {
     id: n,
     number: number ?? null, // romva.space's No. (shown in the Autofill window)

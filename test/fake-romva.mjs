@@ -121,6 +121,57 @@ const JOB_PAGES = {
   '/embed/job_app': oneForm('Security Engineer', 'Umbrella', '/embed/8/submit'),
 };
 
+const radios = (name, legend, values = ['Yes', 'No'], required = true) =>
+  `<fieldset><legend>${legend}${required ? ' *' : ''}</legend>${values.map((v, i) => `<label><input type="radio" name="${name}" value="${v}"${required && i === 0 ? ' required' : ''}> ${v}</label>`).join('')}</fieldset>`;
+
+/** A remote job's form: time zone, overlap, start date, referral, background, age, communities, salary, consents. */
+JOB_PAGES['/jobs/9'] = page(
+  'Staff Engineer (Remote) at Nimbus',
+  `<h1>Staff Engineer (Remote)</h1><p>Nimbus · Remote, US</p>
+<form action="/jobs/9/submit" method="post" enctype="multipart/form-data" id="application">
+  <h2>Apply for this job</h2>${contactFields}
+  <label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file" required>
+  <label for="tz">What time zone are you in? *</label>
+  <select id="tz" name="tz" required><option value="">Select...</option><option>Eastern Time</option><option>Central Time</option><option>Pacific Time (US &amp; Canada)</option></select>
+  <label for="overlap">How many hours can you overlap with our US team's working day? *</label>
+  <select id="overlap" name="overlap" required><option value="">Select...</option><option>Less than 2 hours</option><option>2-4 hours</option><option>4 hours or more</option></select>
+  ${radios('wfh', 'Can you work from where you live?')}
+  <label for="start">When can you start? *</label><input id="start" name="start" type="date" required>
+  ${radios('referred', 'Were you referred by an employee?')}
+  <label for="referrer">Referrer's full name</label><input id="referrer" name="referrer">
+  ${radios('felony', 'Have you ever been convicted of a felony?')}
+  <label for="age">Age range *</label>
+  <select id="age" name="age" required><option value="">Select...</option><option>18-29</option><option>30-39</option><option>40-49</option><option>50+</option></select>
+  <fieldset><legend>Which of the following communities do you belong to?</legend>
+    <label><input type="checkbox" name="communities" value="Parent"> Parent</label>
+    <label><input type="checkbox" name="communities" value="Veteran"> Veteran</label>
+    <label><input type="checkbox" name="communities" value="Caregiver"> Caregiver</label>
+  </fieldset>
+  <label for="language">Primary language *</label><input id="language" name="language" required>
+  <label for="salary">Desired salary *</label><input id="salary" name="salary" required>
+  <label for="cover">Cover letter</label><textarea id="cover" name="cover"></textarea>
+  ${radios('ofac', 'Are you a citizen or resident of Cuba, Iran, North Korea, Russia or Syria?')}
+  <label><input type="checkbox" name="sms" value="yes"> I agree to receive text messages about my application</label>
+  <label><input type="checkbox" name="news" value="yes"> I agree to receive news about future job opportunities</label>
+  <button type="submit">Submit Application</button>
+</form>`,
+);
+
+/** An iCIMS-style site: Apply for this job online → the email (Next) → the password (Sign In) → the form. */
+const ICIMS = {
+  job: page('Cloud Engineer at Initrode', '<h1>Cloud Engineer</h1><p>Initrode · Remote</p><a class="button" href="/icims/login">Apply for this job online</a>'),
+  login: page(
+    'Candidate Login — Initrode',
+    '<h1>Candidate Login</h1><form action="/icims/login2" method="post"><label for="email">Email Address</label><input type="email" id="email" name="email"><button type="submit">Next</button></form>',
+  ),
+  password: (email, error = '') =>
+    page(
+      'Sign In — Initrode',
+      `<h1>Sign In</h1>${error ? `<div role="alert" class="error">${error}</div>` : ''}<form action="/icims/signin" method="post"><input type="hidden" name="email" value="${email}"><p>${email}</p><label for="password">Password</label><input type="password" id="password" name="password"><button type="submit">Sign In</button></form>`,
+    ),
+  form: oneForm('Cloud Engineer', 'Initrode', '/icims/submit'),
+};
+
 const THANKS = page('Application submitted', '<h1>Thank you for applying!</h1><p>Your application has been submitted. We will be in touch.</p>');
 
 const CODE_PAGE = page(
@@ -236,11 +287,13 @@ export function startFake() {
       ['66666666-6666-4666-8666-666666666666', 106, 'Globex Workday', 'Senior Engineer', '/wd/globex-wd/job'],
       ['77777777-7777-4777-8777-777777777777', 107, 'Vandelay', 'Site Reliability Engineer', '/jobs/7'],
       ['88888888-8888-4888-8888-888888888888', 108, 'Umbrella', 'Security Engineer', '/jobs/8'],
+      ['99999999-9999-4999-8999-999999999999', 109, 'Nimbus', 'Staff Engineer (Remote)', '/jobs/9'],
+      ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 110, 'Initrode', 'Cloud Engineer', '/icims/job'],
     ].map(([id, number, company, role, path], i) => [id, { id, number, company, role, path, status: 'Draft', createdAt: new Date(Date.now() - (20 - i) * 60_000).toISOString() }]),
   );
   const tenants = { 'acme-wd': 'Acme Workday', 'globex-wd': 'Globex Workday' };
   // Workday accounts by site: Globex's was made before (with the same password), Acme's is new.
-  const accounts = { 'acme-wd': {}, 'globex-wd': { [APPLICANT.email]: PASSWORD } };
+  const accounts = { 'acme-wd': {}, 'globex-wd': { [APPLICANT.email]: PASSWORD }, icims: { [APPLICANT.email]: PASSWORD } };
   const accountLog = []; // "created acme-wd", "signed in globex-wd", "refused …"
   const submissions = {}; // path → raw body
   const calls = [];
@@ -297,7 +350,7 @@ export function startFake() {
           applicant: APPLICANT,
           resume: { name: `Jordan_Tester_${b.company.replace(/\W+/g, '_')}_resume.pdf`, base64: PDF },
           coverLetter: { name: `Jordan_Tester_${b.company.replace(/\W+/g, '_')}_cover_letter.pdf`, base64: PDF },
-          jobDescription: `${b.role} at ${b.company}. Build reliable systems.`,
+          jobDescription: `${b.role} at ${b.company}. Build reliable systems.${b.number === 109 ? ' Pay: $140,000 - $180,000 a year.' : ''}`,
           resumeText: JSON.stringify({ roleTitles: ['Senior Software Engineer', 'Software Engineer'], companies: ['Airbnb', 'PayPal'], bullets: [['Led the payments platform.'], ['Built the risk service.']], summary: 'Engineer.', skills: ['Go', 'TypeScript'] }),
           coverLetterText: 'Dear team, …',
         });
@@ -358,6 +411,25 @@ export function startFake() {
         }
         if (rest === 'done') return html(res, WD_DONE(company));
       }
+
+      // The iCIMS-style site.
+      if (path === '/icims/job') return html(res, ICIMS.job);
+      if (path === '/icims/login') return html(res, ICIMS.login);
+      const form = () => Object.fromEntries(new URLSearchParams(body.toString()));
+      if (path === '/icims/login2' && req.method === 'POST') {
+        accountLog.push('icims email');
+        return html(res, ICIMS.password(form().email || ''));
+      }
+      if (path === '/icims/signin' && req.method === 'POST') {
+        const { email, password } = form();
+        if (accounts.icims[email] !== password) {
+          accountLog.push('refused icims');
+          return html(res, ICIMS.password(email, 'Your password is incorrect.'));
+        }
+        accountLog.push('signed in icims');
+        return redirect(res, '/icims/apply', { 'set-cookie': 'icims=1; Path=/icims; SameSite=Lax' });
+      }
+      if (path === '/icims/apply') return cookies(req).icims === '1' ? html(res, ICIMS.form) : redirect(res, '/icims/login');
 
       if (path === '/jobs/3/login' && req.method === 'POST') return html(res, signInPage('Incorrect email or password.'));
       if (path === '/jobs/7/submit' && req.method === 'POST') {
