@@ -22,10 +22,13 @@ const area = (name) => ({
   },
 });
 const removed = [];
+const listener = { addListener() {}, removeListener() {} };
 globalThis.chrome = {
   storage: { local: area('local'), session: area('session') },
   windows: { create: async () => ({ id: 7, tabs: [{ id: 70 }] }), remove: async (id) => removed.push(id) },
-  tabs: { get: async (id) => ({ id, status: 'complete' }), onUpdated: { addListener() {}, removeListener() {} } },
+  tabs: { get: async (id) => ({ id, status: 'complete' }), onUpdated: listener, onRemoved: listener },
+  webNavigation: { onCreatedNavigationTarget: listener },
+  action: { setBadgeText: async () => undefined, setBadgeBackgroundColor: async () => undefined },
   scripting: { executeScript: async () => [{ result: true }] },
 };
 
@@ -81,7 +84,21 @@ assert.equal(profile.postal_code, '94030');
 assert.equal(profile.application_answers.questions.noticePeriod, '3 weeks', "the Profile's notice period wins over the default");
 assert.equal(profile.education.school, 'University of California - Berkeley');
 assert.equal(profile.promptKit, 'KIT');
-console.log('ok   answers normalized; the Profile in JobMach\'s shape');
+assert.equal(profile.application_answers.questions.defaultPassword, '', 'no job-site password by default');
+const withPassword = profileFor({ email: 'j@x.com' }, normalizeAnswers({ account: { password: ' Pa55!word ' } }), 'p1');
+assert.equal(withPassword.application_answers.questions.defaultPassword, ' Pa55!word ', 'the password is kept as typed, for password boxes');
+assert.equal(normalizeAnswers({ account: { password: 'x'.repeat(300) } }).account.password.length, 128);
+console.log('ok   answers normalized; the Profile in JobMach\'s shape; the job-site password');
+
+// --- Big job sites are never auto-applied on
+const { bigBoard } = await import('../apply/runner.js');
+assert.equal(bigBoard('https://www.linkedin.com/jobs/view/123'), 'LinkedIn');
+assert.equal(bigBoard('https://uk.indeed.com/viewjob?jk=1'), 'Indeed');
+assert.equal(bigBoard('https://www.glassdoor.com/job-listing/x'), 'Glassdoor');
+assert.equal(bigBoard('https://job-boards.greenhouse.io/acme/jobs/1'), '');
+assert.equal(bigBoard('https://notlinkedin.com/jobs'), '');
+assert.equal(bigBoard('not a url'), '');
+console.log('ok   LinkedIn / Indeed / Glassdoor are left for you; Greenhouse is not');
 
 // --- The ChatGPT queue: ask, answer, done
 const task = await ai.enqueue({ applicationId: 9, prompt: 'Answer these', questions: [{ id: 'q1', question: 'Why us?' }] });

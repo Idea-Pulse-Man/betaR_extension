@@ -1,13 +1,19 @@
 /**
  * A fake romva.space for betaR's end-to-end test (test/e2e.mjs): the API routes
- * betaR calls with the token, and three job pages to apply to —
- *   /jobs/1  a one-page form (name, email, phone, Resume, work authorization, sponsorship, EEO)
- *   /jobs/2  a two-page form (Next, then Submit)
- *   /jobs/3  a sign-in page (left for the person)
- *   /jobs/4  a one-page form opened with romva.space's Apply button (filled, the person submits)
- * A submitted form answers "Thank you for applying" and its body is kept, to check what was sent.
+ * betaR calls with the token, and the job pages to apply to —
+ *   /jobs/1   a one-page form (name, email, phone, Resume, work authorization, sponsorship, EEO)
+ *   /jobs/2   a two-page form (Next, then Submit)
+ *   /jobs/3   a sign-in page that never takes the password (left for the person)
+ *   /jobs/4   a one-page form opened with romva.space's Apply button (filled, the person submits)
+ *   /wd/acme-wd/job     a Workday-style site: Apply → Apply Manually → Create Account → 5 steps → Submit
+ *   /wd/globex-wd/job   the same, where the account exists already (Create Account fails → Sign In)
+ *   /jobs/7   a form whose Submit asks for the security code sent to the email (left for the person)
+ *   /jobs/8   a company page showing the application in a frame (opened itself)
+ * A submitted form is kept (its body), to check what was sent.
  */
 import http from 'node:http';
+
+export const PASSWORD = 'Betar!Test-2026';
 
 // A tiny valid PDF ("Resume").
 const PDF = Buffer.from(
@@ -41,7 +47,7 @@ const APPLICANT = {
 };
 
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
-<style>body{font:15px system-ui;max-width:720px;margin:24px auto} label{display:block;margin-top:12px} input,select{display:block;margin-top:4px;padding:6px;width:320px} fieldset{margin-top:12px} fieldset label{display:inline;margin-right:16px} fieldset input{display:inline;width:auto} button{margin-top:18px;padding:8px 18px}</style>
+<style>body{font:15px system-ui;max-width:720px;margin:24px auto} label{display:block;margin-top:12px} input,select{display:block;margin-top:4px;padding:6px;width:320px} input[type=checkbox],input[type=radio]{display:inline;width:auto} fieldset{margin-top:12px} fieldset label{display:inline;margin-right:16px} button{margin-top:18px;padding:8px 18px} [hidden]{display:none!important}</style>
 </head><body>${body}</body></html>`;
 
 const contactFields = `
@@ -60,6 +66,28 @@ const workFields = `
   </fieldset>
   <label for="gender">Gender</label>
   <select id="gender" name="gender"><option value="">Select...</option><option>Male</option><option>Female</option><option>Decline to self-identify</option></select>`;
+
+const oneForm = (title, company, action) =>
+  page(
+    `${title} at ${company}`,
+    `<h1>${title}</h1><p>${company}</p>
+<form action="${action}" method="post" enctype="multipart/form-data" id="application">
+  <h2>Apply for this job</h2>${contactFields}${workFields}
+  <button type="submit">Submit Application</button>
+</form>`,
+  );
+
+const signInPage = (error) =>
+  page(
+    'Platform Engineer at Initech',
+    `<h1>Sign in to apply</h1><p>Initech careers</p>
+<form action="/jobs/3/login" method="post">
+  ${error ? `<div role="alert" class="error">${error}</div>` : ''}
+  <label for="user">Email</label><input id="user" name="user" type="email">
+  <label for="pass">Password</label><input id="pass" name="pass" type="password">
+  <button type="submit">Sign in</button>
+</form>`,
+  );
 
 const JOB_PAGES = {
   '/jobs/1': page(
@@ -87,26 +115,115 @@ const JOB_PAGES = {
   <button type="submit">Submit</button>
 </form>`,
   ),
-  '/jobs/4': page(
-    'Data Engineer at Hooli',
-    `<h1>Data Engineer</h1><p>Hooli · Mountain View</p>
-<form action="/jobs/4/submit" method="post" enctype="multipart/form-data" id="application">
-  <h2>Apply for this job</h2>${contactFields}${workFields}
-  <button type="submit">Submit Application</button>
-</form>`,
-  ),
-  '/jobs/3': page(
-    'Platform Engineer at Initech',
-    `<h1>Sign in to apply</h1><p>Initech careers</p>
-<form action="/jobs/3/login" method="post">
-  <label for="user">Email</label><input id="user" name="user" type="email">
-  <label for="pass">Password</label><input id="pass" name="pass" type="password">
-  <button type="submit">Sign in</button>
-</form>`,
-  ),
+  '/jobs/3': signInPage(''),
+  '/jobs/4': oneForm('Data Engineer', 'Hooli', '/jobs/4/submit'),
+  '/jobs/7': oneForm('Site Reliability Engineer', 'Vandelay', '/jobs/7/submit'),
+  '/embed/job_app': oneForm('Security Engineer', 'Umbrella', '/embed/8/submit'),
 };
 
 const THANKS = page('Application submitted', '<h1>Thank you for applying!</h1><p>Your application has been submitted. We will be in touch.</p>');
+
+const CODE_PAGE = page(
+  'Verify your application',
+  `<h1>Almost done</h1><p>Please enter the 8-character security code we sent to your email to verify your application.</p>
+<form action="/jobs/7/code" method="post"><label for="security_code">Security code</label><input id="security_code" name="security_code" maxlength="8"><button type="submit">Submit</button></form>`,
+);
+
+const COMPANY_FRAME_PAGE = (base) =>
+  page('Careers at Umbrella', `<h1>Careers at Umbrella</h1><p>Security Engineer</p><iframe src="${base}/embed/job_app?for=umbrella&token=8" width="760" height="1100" style="border:0"></iframe>`);
+
+// ---------------------------------------------------------------- a Workday-style site
+const WD_STEPS = ['My Information', 'My Experience', 'Application Questions', 'Voluntary Disclosures', 'Review'];
+
+/** Workday's buttons sit under a transparent "click_filter" that takes the click. */
+const wdButton = (id, text, onclick) =>
+  `<div style="position:relative;display:inline-block;margin-top:18px"><button type="button" data-automation-id="${id}" style="margin:0">${text}</button><div data-automation-id="click_filter" role="button" aria-label="${text}" style="position:absolute;inset:0;cursor:pointer" onclick="${onclick}"></div></div>`;
+
+function wdPage(tenant, company, title, body) {
+  return page(`${title} — ${company} Careers`, `<div data-automation-id="wdHeader"><b>${company}</b> careers</div>${body}`);
+}
+
+function wdJob(tenant, company) {
+  return wdPage(
+    tenant,
+    company,
+    'Senior Engineer',
+    `<h1>Senior Engineer</h1><p>${company} · Remote, US</p><p>Build things.</p>
+<a href="#" role="button" data-automation-id="adventureButton" onclick="document.getElementById('choices').hidden=false;return false;">Apply</a>
+<div id="choices" hidden data-automation-id="applyAdventurePage" style="margin-top:12px">
+  <a role="button" data-automation-id="autofillWithResume" href="/wd/${tenant}/resume">Autofill with Resume</a> ·
+  <a role="button" data-automation-id="applyManually" href="/wd/${tenant}/login">Apply Manually</a>
+</div>`,
+  );
+}
+
+function wdAccount(tenant, company, kind) {
+  const post = (path) =>
+    `(async()=>{const e=document.querySelector('[data-automation-id=email]').value,p=document.querySelector('[data-automation-id=password]').value;` +
+    (kind === 'create'
+      ? `const v=document.querySelector('[data-automation-id=verifyPassword]').value,a=document.querySelector('[data-automation-id=createAccountCheckbox]').checked;const err=document.getElementById('err');if(!e||!p||p!==v||!a){err.textContent='Fill in every field and agree to the terms.';err.hidden=false;return;}`
+      : `const err=document.getElementById('err');`) +
+    `const r=await fetch('${path}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:e,password:p})});const d=await r.json();if(r.ok){location.href='/wd/${tenant}/apply/1';}else{err.textContent=d.error;err.hidden=false;}})()`;
+  return kind === 'create'
+    ? wdPage(
+        tenant,
+        company,
+        'Create Account',
+        `<div data-automation-id="createAccountPage"><h2>Create Account</h2>
+<div id="err" role="alert" data-automation-id="errorMessage" hidden></div>
+<label for="email">Email Address*</label><input type="email" id="email" data-automation-id="email">
+<label for="password">Password*</label><input type="password" id="password" data-automation-id="password">
+<label for="verifyPassword">Verify New Password*</label><input type="password" id="verifyPassword" data-automation-id="verifyPassword">
+<label><input type="checkbox" data-automation-id="createAccountCheckbox"> Yes, I have read and consent to the terms and conditions</label>
+${wdButton('createAccountSubmitButton', 'Create Account', post(`/wd/${tenant}/create`))}
+<p>Already have an account? <button type="button" data-automation-id="signInLink" onclick="location.href='/wd/${tenant}/signin'">Sign In</button></p></div>`,
+      )
+    : wdPage(
+        tenant,
+        company,
+        'Sign In',
+        `<div data-automation-id="signInPage"><h2>Sign In</h2>
+<div id="err" role="alert" data-automation-id="errorMessage" hidden></div>
+<label for="email">Email Address*</label><input type="email" id="email" data-automation-id="email">
+<label for="password">Password*</label><input type="password" id="password" data-automation-id="password">
+${wdButton('signInSubmitButton', 'Sign In', post(`/wd/${tenant}/signin`))}
+<p>Don't have an account? <button type="button" data-automation-id="createAccountLink" onclick="location.href='/wd/${tenant}/login'">Create Account</button></p></div>`,
+      );
+}
+
+function wdStep(tenant, company, n) {
+  const progress = `<div data-automation-id="progressBar"><div data-automation-id="progressBarActiveStep"><label>current step ${n} of 5</label><label>${WD_STEPS[n - 1]}</label></div></div>`;
+  const next = (text) => `<button type="submit" data-automation-id="pageFooterNextButton">${text}</button>`;
+  const bodies = {
+    1: `<label for="source">How Did You Hear About Us?*</label><select id="source" name="source" required><option value="">Select One</option><option>Indeed</option><option>LinkedIn</option><option>Company Career Site</option><option>Other</option></select>
+<fieldset><legend>Have you previously worked for ${company}?*</legend><label><input type="radio" name="previous" value="Yes" required> Yes</label><label><input type="radio" name="previous" value="No"> No</label></fieldset>
+<label for="legalNameSection_firstName">First Name*</label><input id="legalNameSection_firstName" name="first" required>
+<label for="legalNameSection_lastName">Last Name*</label><input id="legalNameSection_lastName" name="last" required>
+<label for="addressSection_addressLine1">Address Line 1*</label><input id="addressSection_addressLine1" name="address" required>
+<label for="addressSection_city">City*</label><input id="addressSection_city" name="city" required>
+<label for="addressSection_countryRegion">State*</label><select id="addressSection_countryRegion" name="state" required><option value="">Select One</option><option>Arizona</option><option>California</option><option>New York</option><option>Texas</option></select>
+<label for="addressSection_postalCode">Postal Code*</label><input id="addressSection_postalCode" name="zip" required>
+<label for="phone-number">Phone Number*</label><input id="phone-number" name="phone" type="tel" required>
+${next('Save and Continue')}`,
+    2: `<label for="resumeUpload">Resume/CV*</label><input id="resumeUpload" name="resume" type="file" required data-automation-id="file-upload-input-ref">
+<label for="linkedInAccount">LinkedIn</label><input id="linkedInAccount" name="linkedin">
+${next('Save and Continue')}`,
+    3: `<label for="q1">Are you legally authorized to work in the United States?*</label><select id="q1" name="authorized" required><option value="">Select One</option><option>Yes</option><option>No</option></select>
+<label for="q2">Will you now or in the future require sponsorship for employment visa status?*</label><select id="q2" name="sponsorship" required><option value="">Select One</option><option>Yes</option><option>No</option></select>
+${next('Save and Continue')}`,
+    4: `<label for="gender">Gender</label><select id="gender" name="gender"><option value="">Select One</option><option>Male</option><option>Female</option><option>I do not wish to self-identify</option></select>
+<label for="ethnicity">Ethnicity</label><select id="ethnicity" name="ethnicity"><option value="">Select One</option><option>Asian (United States of America)</option><option>White (United States of America)</option><option>Black or African American (United States of America)</option><option>I do not wish to answer</option></select>
+<label for="veteran">Veteran Status</label><select id="veteran" name="veteran"><option value="">Select One</option><option>I am not a protected veteran</option><option>I identify as one or more of the classifications of protected veteran</option><option>I do not wish to self-identify</option></select>
+<label><input type="checkbox" name="terms" value="yes" required> I have read and consent to the terms and conditions*</label>
+${next('Save and Continue')}`,
+    5: `<p>Review your application, then submit it.</p>${next('Submit')}`,
+  };
+  const multipart = n === 2 ? ' enctype="multipart/form-data"' : '';
+  return wdPage(tenant, company, WD_STEPS[n - 1], `${progress}<h2>${WD_STEPS[n - 1]}</h2><form action="/wd/${tenant}/apply/${n}" method="post"${multipart}>${bodies[n]}</form>`);
+}
+
+const WD_DONE = (company) =>
+  page(`Application Submitted — ${company}`, '<h1>Application Submitted</h1><p>You have successfully applied. We will review your application.</p>');
 
 export function startFake() {
   const bids = new Map(
@@ -115,8 +232,16 @@ export function startFake() {
       ['22222222-2222-4222-8222-222222222222', 102, 'Globex', 'Backend Engineer', '/jobs/2'],
       ['33333333-3333-4333-8333-333333333333', 103, 'Initech', 'Platform Engineer', '/jobs/3'],
       ['44444444-4444-4444-8444-444444444444', 104, 'Hooli', 'Data Engineer', '/jobs/4'],
-    ].map(([id, number, company, role, path], i) => [id, { id, number, company, role, path, status: 'Draft', createdAt: new Date(Date.now() - (10 - i) * 60_000).toISOString() }]),
+      ['55555555-5555-4555-8555-555555555555', 105, 'Acme Workday', 'Senior Engineer', '/wd/acme-wd/job'],
+      ['66666666-6666-4666-8666-666666666666', 106, 'Globex Workday', 'Senior Engineer', '/wd/globex-wd/job'],
+      ['77777777-7777-4777-8777-777777777777', 107, 'Vandelay', 'Site Reliability Engineer', '/jobs/7'],
+      ['88888888-8888-4888-8888-888888888888', 108, 'Umbrella', 'Security Engineer', '/jobs/8'],
+    ].map(([id, number, company, role, path], i) => [id, { id, number, company, role, path, status: 'Draft', createdAt: new Date(Date.now() - (20 - i) * 60_000).toISOString() }]),
   );
+  const tenants = { 'acme-wd': 'Acme Workday', 'globex-wd': 'Globex Workday' };
+  // Workday accounts by site: Globex's was made before (with the same password), Acme's is new.
+  const accounts = { 'acme-wd': {}, 'globex-wd': { [APPLICANT.email]: PASSWORD } };
+  const accountLog = []; // "created acme-wd", "signed in globex-wd", "refused …"
   const submissions = {}; // path → raw body
   const calls = [];
   let base = '';
@@ -125,6 +250,15 @@ export function startFake() {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(data));
   };
+  const html = (res, body, status = 200, headers = {}) => {
+    res.writeHead(status, { 'content-type': 'text/html', ...headers });
+    res.end(body);
+  };
+  const redirect = (res, to, headers = {}) => {
+    res.writeHead(303, { location: to, ...headers });
+    res.end();
+  };
+  const cookies = (req) => Object.fromEntries(String(req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => c.split('=')));
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, base || 'http://127.0.0.1');
@@ -183,16 +317,60 @@ export function startFake() {
       if (/^\/api\/profiles\/[^/]+\/prompts$/.test(path)) return json(res, 200, { resumePrompt: 'x', hasOwnTemplate: true });
       if (path.startsWith('/api/')) return json(res, 404, { error: { message: `fake has no ${path}` } });
 
+      // The Workday-style sites.
+      if ((m = /^\/wd\/([a-z-]+)\/(.+)$/.exec(path)) && tenants[m[1]]) {
+        const tenant = m[1];
+        const company = tenants[tenant];
+        const rest = m[2];
+        const signedIn = cookies(req)[`wd_${tenant}`] === '1';
+        const cookie = { 'set-cookie': `wd_${tenant}=1; Path=/wd/${tenant}; SameSite=Lax` };
+        if (rest === 'job') return html(res, wdJob(tenant, company));
+        if (rest === 'login') return signedIn ? redirect(res, `/wd/${tenant}/apply/1`) : html(res, wdAccount(tenant, company, 'create'));
+        if (rest === 'signin' && req.method === 'GET') return html(res, wdAccount(tenant, company, 'signin'));
+        if ((rest === 'create' || rest === 'signin') && req.method === 'POST') {
+          const { email, password } = JSON.parse(body.toString() || '{}');
+          if (rest === 'create') {
+            if (accounts[tenant][email]) {
+              accountLog.push(`exists ${tenant}`);
+              return json(res, 409, { error: 'An account already exists for this email address. Sign in instead.' });
+            }
+            accounts[tenant][email] = password;
+            accountLog.push(`created ${tenant}`);
+            res.writeHead(200, { 'content-type': 'application/json', ...cookie });
+            return res.end('{"ok":true}');
+          }
+          if (accounts[tenant][email] !== password) {
+            accountLog.push(`refused ${tenant}`);
+            return json(res, 401, { error: 'Wrong email address or password.' });
+          }
+          accountLog.push(`signed in ${tenant}`);
+          res.writeHead(200, { 'content-type': 'application/json', ...cookie });
+          return res.end('{"ok":true}');
+        }
+        if ((m = /^apply\/(\d)$/.exec(rest))) {
+          const n = Number(m[1]);
+          if (!signedIn) return redirect(res, `/wd/${tenant}/login`);
+          if (req.method === 'POST') {
+            submissions[`/wd/${tenant}/apply/${n}`] = body.toString('latin1');
+            return n === 5 ? redirect(res, `/wd/${tenant}/done`) : redirect(res, `/wd/${tenant}/apply/${n + 1}`);
+          }
+          return html(res, wdStep(tenant, company, n));
+        }
+        if (rest === 'done') return html(res, WD_DONE(company));
+      }
+
+      if (path === '/jobs/3/login' && req.method === 'POST') return html(res, signInPage('Incorrect email or password.'));
+      if (path === '/jobs/7/submit' && req.method === 'POST') {
+        submissions[path] = body.toString('latin1');
+        return html(res, CODE_PAGE);
+      }
+      if (path === '/jobs/8') return html(res, COMPANY_FRAME_PAGE(base));
       if (/\/submit$/.test(path) && req.method === 'POST') {
         submissions[path] = body.toString('latin1');
-        res.writeHead(200, { 'content-type': 'text/html' });
-        return res.end(THANKS);
+        return html(res, THANKS);
       }
-      const html = JOB_PAGES[path];
-      if (html) {
-        res.writeHead(200, { 'content-type': 'text/html' });
-        return res.end(html);
-      }
+      const known = JOB_PAGES[path];
+      if (known) return html(res, known);
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('not found');
     });
@@ -201,7 +379,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, bids, submissions, calls, close: () => server.close() });
+      resolve({ url: base, bids, submissions, calls, accounts, accountLog, close: () => server.close() });
     });
   });
 }

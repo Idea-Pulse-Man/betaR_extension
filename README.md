@@ -45,11 +45,27 @@ On the dashboard's **Auto apply** card, press **Start**.
   2. Required questions still empty go to **ChatGPT** (a small window opens
      and closes by itself) with the job post, the Resume and the Profile.
   3. betaR presses **Next** or **Submit**.
-- A job post with no form yet: betaR presses its **Apply** button first. A
-  form that opens in a new tab is followed there.
+- A job post with no form yet: betaR presses its **Apply** button first
+  (Workday: **Apply Manually**). A form that opens in a new tab is followed
+  there; a company page that shows the form in a frame from the job site
+  (iCIMS, an embedded Greenhouse…) gets the form opened in the tab itself.
 - When the site says the application was sent ("Thank you for applying"…),
   it becomes **Applied** on romva.space (only from Draft) and the tab closes.
 - Then the next one, after the pause you set.
+
+### Job sites
+
+| Site | What auto apply does |
+| --- | --- |
+| **Greenhouse**, **Lever**, **Ashby**, **Workable**, **BambooHR**, **Breezy**, **JazzHR**, **SmartRecruiters**, **Recruitee**, **Rippling**… (no account) | fills the form (Apply / "I'm interested" first when the page has none yet) and submits |
+| **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Answers); then each step (Save and Continue) and Submit. Without a password: left for you |
+| a site that **emails a code or a link** (Greenhouse's security code, a new account's email check) | left for you: enter or open it, then submit |
+| **LinkedIn**, **Indeed**, Dice, ZipRecruiter, Glassdoor… | never by auto apply (they block accounts that apply by bot): left for you |
+
+Each company's Workday is its own account. A site that says the account
+exists already is signed in to instead; a sign-in that fails three times is
+left for you with the site's message. Most sites want a password with 8+
+characters, upper and lower case, a number and a symbol.
 
 ### Needs you
 
@@ -59,7 +75,9 @@ with the next one:
 
 | Why | What to do |
 | --- | --- |
-| the site wants a **sign-in** or a new account | sign in on that tab, go to the form, press **Alt+B** |
+| the site wants a **sign-in** or a new account (no job-site password set), or the sign-in failed | sign in on that tab, go to the form, press **Alt+B** |
+| the site **emailed a code or a link** | enter or open it, then submit |
+| **LinkedIn / Indeed**'s own apply | apply there yourself |
 | a **captcha** | solve it, then submit |
 | a **required question** nobody could answer | answer it, then submit |
 | the site **did not take the form** (it shows an error) | fix the field it names, then submit |
@@ -97,7 +115,9 @@ clearance, relocation, salary, notice period, "how did you hear", background
 check, drug screen, previous employment, non-compete, age**, the **voluntary
 EEO** questions (gender, race and Asian group, Hispanic or Latino,
 transgender, sexual orientation, veteran, disability), **education** (school,
-degree, field, years, GPA) and links that overrule the Profile's.
+degree, field, years, GPA), links that overrule the Profile's, and the
+**password for job-site accounts** (Workday…; kept only in this Chrome, never
+sent to romva.space or ChatGPT; empty = sign-ins are left for you).
 
 They start from the answers confirmed in `altv/ANSWERS.md` (see
 `apply/answers.js`). They are kept **per Profile** in this Chrome: check them
@@ -128,8 +148,8 @@ log. See altv's README.
 | `apply/pins.js` | which application a tab is for |
 | `apply/romva.js` | romva.space calls with the token, the Apply log |
 | `autofill/*` | JobMach's Autofill (scan, fill, profile answers, confirmation, its window) |
-| `autofill/page-probe.js` | what auto apply checks on a page (sent, sign-in, captcha, Submit button) |
+| `autofill/page-probe.js` | what auto apply checks on a page (sent, a code by email, a sign-in or new account, a captcha, a form in a frame) and the page's buttons it presses (Apply, Apply Manually, Sign In, Create Account, Next, Submit) |
 | `lib/job-link.js` | JobMach's job-link matching |
 | `dashboard.html`, `dashboard.js` | the dashboard (options page) |
 | `popup.html`, `popup.js` | the popup |
-| `test/` | `node test/unit.mjs`; `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to four fake jobs |
+| `test/` | `node test/unit.mjs`; `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to eight fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, a failing sign-in, an emailed code, a form in a frame, the Apply button) |

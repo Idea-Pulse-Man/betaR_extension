@@ -1,10 +1,16 @@
 /**
  * betaR end to end: loads the extension into Chrome (puppeteer-core, Chrome's own
  * Extensions.loadUnpacked), points it at a fake romva.space (test/fake-romva.mjs)
- * and runs auto apply over its three jobs:
+ * and applies to its jobs:
+ *   4. romva.space's Apply button → filled, not submitted; the person submits → Applied
+ *   then auto apply:
  *   1. a one-page form            → filled, submitted, Applied on romva.space
  *   2. a two-page form            → Next, filled, submitted, Applied
- *   3. a sign-in page             → left under "Needs you", still Draft
+ *   3. a sign-in that fails       → three tries, then "Needs you", still Draft
+ *   5. Workday-style, new account → Apply, Apply Manually, Create Account, 5 steps, Submit, Applied
+ *   6. Workday-style, account exists → Create Account fails, Sign In, 5 steps, Submit, Applied
+ *   7. a security code by email   → "Needs you", still Draft
+ *   8. a form inside a frame      → the frame's form opened, filled, submitted, Applied
  *
  *   node test/e2e.mjs            (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
  *
@@ -15,7 +21,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startFake } from './fake-romva.mjs';
+import { PASSWORD, startFake } from './fake-romva.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -48,12 +54,15 @@ try {
   const swTarget = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${id}/`), { timeout: 20_000 });
   const worker = await swTarget.worker();
   await worker.evaluate(
-    (apiUrl) =>
+    (apiUrl, password) =>
       chrome.storage.local.set({
         settings: { token: 'rmv_test', apiUrl },
-        autoApplySettings: { submit: true, limit: 5, pauseSec: 1, maxMinutes: 4 },
+        autoApplySettings: { submit: true, limit: 10, pauseSec: 1, maxMinutes: 5 },
+        // The job-site password for the token's Profile (the dashboard's Answers card).
+        answers: { 'prof-1': { account: { password } } },
       }),
     fake.url,
+    PASSWORD,
   );
 
   const dashboard = await browser.newPage();
@@ -98,12 +107,13 @@ try {
   check(started?.ok === true, `auto apply started (${JSON.stringify(started)})`);
 
   const status = (n) => [...fake.bids.values()].find((b) => b.number === n)?.status;
-  const deadline = Date.now() + 240_000;
+  const deadline = Date.now() + 600_000;
   let needs = {};
   while (Date.now() < deadline) {
     needs = (await worker.evaluate(() => chrome.storage.local.get('needsYou'))).needsYou ?? {};
-    if (status(101) === 'Applied' && status(102) === 'Applied' && Object.keys(needs).length >= 1) break;
-    await sleep(2000);
+    const applied = [101, 102, 105, 106, 108].every((n) => status(n) === 'Applied');
+    if (applied && Object.keys(needs).length >= 2) break;
+    await sleep(3000);
   }
   await sleep(1500);
   await dashboard.bringToFront();
@@ -127,9 +137,25 @@ try {
 
   check(status(101) === 'Applied', `job 1 (one page) is Applied on romva.space — ${status(101)}`);
   check(status(102) === 'Applied', `job 2 (two pages) is Applied on romva.space — ${status(102)}`);
-  check(status(103) === 'Draft', `job 3 (sign-in) is still Draft — ${status(103)}`);
+  check(status(103) === 'Draft', `job 3 (sign-in that fails) is still Draft — ${status(103)}`);
   const three = Object.values(needs).find((n) => n.company === 'Initech');
-  check(Boolean(three) && /sign in/i.test(three.reason), `job 3 is under Needs you — ${three?.reason}`);
+  check(Boolean(three) && /could not sign in/i.test(three.reason) && /incorrect email or password/i.test(three.reason), `job 3 is under Needs you — ${three?.reason}`);
+  check(status(105) === 'Applied', `job 5 (Workday-style, new account) is Applied — ${status(105)}`);
+  check(status(106) === 'Applied', `job 6 (Workday-style, account exists) is Applied — ${status(106)}`);
+  check(fake.accountLog.includes('created acme-wd'), `job 5 created the account (${fake.accountLog.join(', ')})`);
+  check(fake.accountLog.includes('exists globex-wd') && fake.accountLog.includes('signed in globex-wd'), 'job 6 found the account and signed in');
+  const wd1 = fake.submissions['/wd/acme-wd/apply/1'] || '';
+  check(/first=Jordan/.test(wd1) && /city=Millbrae/.test(wd1) && /state=California/.test(wd1) && /zip=94030/.test(wd1), `Workday step 1 sent name and address (${wd1.slice(0, 160)})`);
+  check(/previous=No/.test(wd1), 'Workday step 1: previously worked here = No');
+  check(/source=[A-Za-z]/.test(wd1), `Workday step 1: how did you hear = ${(/source=([^&]*)/.exec(wd1) || [])[1]}`);
+  check(/filename="Jordan_Tester_Acme_Workday_resume\.pdf"/.test(fake.submissions['/wd/acme-wd/apply/2'] || ''), 'Workday step 2 sent the Resume');
+  check(/authorized=Yes/.test(fake.submissions['/wd/acme-wd/apply/3'] || '') && /sponsorship=No/.test(fake.submissions['/wd/acme-wd/apply/3'] || ''), 'Workday step 3: authorized Yes, sponsorship No');
+  const wd4 = decodeURIComponent((fake.submissions['/wd/acme-wd/apply/4'] || '').replace(/\+/g, ' '));
+  check(/gender=Male/.test(wd4) && /ethnicity=Asian/.test(wd4) && /veteran=I am not a protected veteran/.test(wd4) && /terms=yes/.test(wd4), `Workday step 4: EEO and terms (${wd4})`);
+  check(status(107) === 'Draft', `job 7 (security code) is still Draft — ${status(107)}`);
+  const seven = Object.values(needs).find((n) => n.company === 'Vandelay');
+  check(Boolean(seven) && /code or a link/i.test(seven.reason), `job 7 is under Needs you — ${seven?.reason}`);
+  check(status(108) === 'Applied' && Boolean(fake.submissions['/embed/8/submit']), `job 8 (form in a frame) is Applied — ${status(108)}`);
   const one = fake.submissions['/jobs/1/submit'] || '';
   check(/name="first_name"\r\n\r\nJordan/.test(one), 'job 1 sent the first name');
   check(/name="email"\r\n\r\njordan\.tester@example\.com/.test(one), 'job 1 sent the email');
@@ -139,7 +165,7 @@ try {
   check(/name="gender"\r\n\r\nMale/.test(one), 'job 1: gender = Male');
   const two = fake.submissions['/jobs/2/submit'] || '';
   check(/filename="Jordan_Tester_Globex_resume\.pdf"/.test(two) && /name="auth"\r\n\r\nYes/.test(two), 'job 2 (page 2) sent the Resume and work authorization');
-  check((autoApply.count ?? 0) >= 2, `this run counted ${autoApply.count} applied`);
+  check((autoApply.count ?? 0) === 5, `this run counted ${autoApply.count} applied (5 expected)`);
 } catch (error) {
   failed = true;
   console.error(error);

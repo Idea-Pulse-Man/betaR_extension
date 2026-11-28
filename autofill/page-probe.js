@@ -1,13 +1,18 @@
 /**
  * betaR — what the auto-apply loop needs to know about a job page, and its
  * hands for the page's own buttons. Put in the page (top frame) by the
- * background when needed; it fills nothing itself (the Autofill does).
+ * background when needed. It fills no application questions itself (the
+ * Autofill does); it only types the sign-in of a job-site account.
  *
- *   window.__betaRProbe.state()        → { sent, password, signIn, captcha, form, fields,
- *                                          submit: { kind, label } | null, apply: label | null,
- *                                          errors: [text], invalid, url, title, ready }
- *   window.__betaRProbe.press(kind)    → the Submit / Next button pressed ('submit' | 'next'), true / false
- *   window.__betaRProbe.pressApply()   → the "Apply" button of a job post (no form yet) pressed
+ *   window.__betaRProbe.state()          → { sent, verify, password, signIn, captcha, form, fields,
+ *                                            submit: { kind, label } | null, apply: label | null,
+ *                                            account: { kind, button, exists, canSwitch, guest } | null,
+ *                                            atsFrame: url | null, errors: [text], invalid, url, title, ready }
+ *   window.__betaRProbe.press(kind)      → the Submit / Next button pressed ('submit' | 'next')
+ *   window.__betaRProbe.pressApply()     → a job post's Apply button (Workday: "Apply Manually" first)
+ *   window.__betaRProbe.fillAccount(email, password) → the sign-in / new-account boxes filled
+ *   window.__betaRProbe.pressAccount(guest) → its Sign In / Create Account button (guest: "Continue as guest" when offered)
+ *   window.__betaRProbe.switchToSignIn() → "Sign in" on a new-account form (the account exists already)
  *
  * "Sent" is altv's rule (apply-fill.js submitted()): thank-you wording or a
  * confirmation address, and no application form left on the page; or the
@@ -18,6 +23,7 @@
   if (window.__betaRProbe?.version === VERSION) return;
 
   const norm = (text) => String(text ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const pageText = (max = 8000) => norm(`${document.title} ${(document.body?.innerText || '').slice(0, max)}`);
 
   function visible(el) {
     if (!el || el.disabled) return false;
@@ -49,7 +55,7 @@
     });
   }
 
-  const passwordShown = () => Array.from(document.querySelectorAll('input[type=password]')).some(visible);
+  const passwordBoxes = () => Array.from(document.querySelectorAll('input[type=password]')).filter((el) => visible(el) && !isOurs(el));
 
   const SENT_WORDS = new RegExp(
     [
@@ -76,6 +82,22 @@
     return confirm?.level === 'auto';
   }
 
+  /** The site wants something from the applicant's email: a code to type, or a link to open (Greenhouse's security code, a new account's email check). */
+  const VERIFY_WORDS =
+    /verify your (email|e-mail|account|identity)|verification (email|e-mail|link|code)|confirm your (email|e-mail)|check your (email|e-mail|inbox)|we('ve| have)? (just )?sent (you )?(an? )?(email|e-mail|code|link)|code (was )?sent to (your|the) (email|e-mail)|security code|enter the (\d+[- ])?(character |digit )?code|activate your account|one[- ]time (pass)?code/;
+
+  function verify() {
+    if (!VERIFY_WORDS.test(pageText(6000))) return false;
+    const codeBox = Array.from(document.querySelectorAll('input')).some(
+      (el) =>
+        visible(el) &&
+        !isOurs(el) &&
+        el.type !== 'password' &&
+        (el.autocomplete === 'one-time-code' || /\b(code|otp|pin|token|passcode)\b/i.test(`${el.name} ${el.id} ${el.getAttribute('aria-label') || ''} ${el.placeholder || ''}`.replace(/[_-]/g, ' '))),
+    );
+    return codeBox || (fields().length === 0 && passwordBoxes().length === 0);
+  }
+
   /** A captcha that wants a person: a challenge, or an "I'm not a robot" box (not the small invisible-reCAPTCHA badge). */
   function captcha() {
     for (const frame of document.querySelectorAll('iframe')) {
@@ -89,12 +111,40 @@
     return false;
   }
 
+  /** A company page showing the application in a frame from the job site (iCIMS, an embedded Greenhouse…): its address. */
+  const ATS_HOSTS =
+    /greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|icims\.com|jobvite\.com|bamboohr\.com|applytojob\.com|breezy\.hr|recruitee\.com|teamtailor\.com|taleo\.net|successfactors\.(com|eu)|ultipro\.com|paylocity\.com|rippling\.com|dayforcehcm\.com|adp\.com|jazzhr\.com|pinpointhq\.com|personio\.(de|com)|dover\.(io|com)/i;
+
+  function atsFrame() {
+    for (const frame of document.querySelectorAll('iframe')) {
+      const src = String(frame.src || '');
+      if (!/^https?:/i.test(src) || !visible(frame)) continue;
+      const rect = frame.getBoundingClientRect();
+      if (rect.width < 300 || rect.height < 200) continue;
+      let url;
+      try {
+        url = new URL(src);
+      } catch {
+        continue;
+      }
+      if (ATS_HOSTS.test(url.hostname) || /job_app|\/apply\b|\/embed\/job|in_iframe=1/i.test(url.pathname + url.search)) return url.href;
+    }
+    return null;
+  }
+
   // ------------------------------------------------------------------ the page's buttons
   const BUTTON = 'button, input[type=submit], input[type=button], [role=button], a.button, a.btn, a[class*="button" i], a[class*="btn" i], [data-automation-id*="Button" i]';
   const SUBMIT_WORDS = /^(submit|submit (my |your |the )?application|submit & apply|submit and apply|send( my| your)? application|send|apply|apply now|complete( my| your)? application|finish( application)?|submit and finish|review and submit|submit application now)$/i;
   const NEXT_WORDS = /^(next|next step|next page|continue|save (and|&) continue|save (and|&) next|proceed|continue to (the )?next step|continue application|review|review application|go to review)$/i;
   const NEVER = /linkedin|indeed|google|glassdoor|seek|dice|ziprecruiter|facebook|github|\bback\b|previous|cancel|draft|save for later|sign ?in|log ?in|sign ?up|create account|upload|autofill|browse|add (another|more)|\bremove\b|\bdelete\b|\bedit\b|withdraw|share|refer/i;
-  const APPLY_WORDS = /^(apply|apply now|apply for this (job|position|role)|apply to this (job|position|role)|apply on company site|i'?m interested|start (your |my )?application|begin application|easy apply)$/i;
+  /** A job post's Apply button. Workday opens a choice: "Apply Manually" is taken (never LinkedIn's or Indeed's own). */
+  const APPLY_FIRST = /^apply manually$/i;
+  const APPLY_WORDS =
+    /^(apply|apply now|apply manually|apply for this (job|position|role)|apply to this (job|position|role)|apply to (job|position)|apply (for this job )?online|apply on (the )?company (site|website)|apply here|i'?m interested|start (your |my )?application|begin application)$/i;
+  const SIGN_UP_WORDS = /^(create account|create an account|create my account|create your account|register|sign ?up|join|continue)$/i;
+  const SIGN_IN_WORDS = /^(sign ?in|log ?in|login|continue|next)$/i;
+  const GUEST_WORDS = /^(continue as (a )?guest|apply as (a )?guest|apply without (an )?account|guest|skip( sign ?in)?|no,? thanks)$/i;
+  const SWITCH_WORDS = /^(sign ?in|log ?in|already have an account\??( sign ?in| log ?in)?|i already have an account)$/i;
 
   const label = (el) => norm(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/[›»→>]+$/, '').trim();
 
@@ -102,6 +152,11 @@
     return Array.from(document.querySelectorAll(BUTTON)).filter(
       (el) => visible(el) && !isOurs(el) && !inChrome(el) && el.getAttribute('aria-disabled') !== 'true' && !el.closest('[aria-hidden="true"]'),
     );
+  }
+
+  /** Buttons and links: what a person could press. */
+  function clickables() {
+    return buttons().concat(Array.from(document.querySelectorAll('a')).filter((el) => visible(el) && !isOurs(el) && !inChrome(el)));
   }
 
   /** The form's own Submit (else Next) button: in a form, a submit button, near the end of the page. */
@@ -124,7 +179,7 @@
         score = 3;
       }
       const automation = String(el.getAttribute('data-automation-id') || '');
-      if (/next|continue|submit/i.test(automation)) {
+      if (/next|continue|submit/i.test(automation) && !/sign|account|login/i.test(automation)) {
         kind ??= /submit/i.test(automation) ? 'submit' : 'next';
         score += 3;
       }
@@ -137,16 +192,113 @@
     return best;
   }
 
-  /** A job post with no form yet: its Apply button. */
+  /** A job post with no form yet: its Apply button ("Apply Manually" before any other). */
   function applyButton() {
-    return buttons()
-      .concat(Array.from(document.querySelectorAll('a')).filter((el) => visible(el) && !isOurs(el) && !inChrome(el)))
-      .find((el) => {
-        const words = label(el);
-        return words && words.length <= 40 && APPLY_WORDS.test(words) && !/linkedin|indeed|seek|glassdoor/i.test(words);
-      });
+    const list = clickables().filter((el) => {
+      const words = label(el);
+      return words && words.length <= 40 && APPLY_WORDS.test(words) && !/linkedin|indeed|seek|glassdoor|easy apply/i.test(words);
+    });
+    return list.find((el) => APPLY_FIRST.test(label(el))) ?? list[0] ?? null;
   }
 
+  // ------------------------------------------------------------------ job-site accounts
+  function emailBox() {
+    const candidates = Array.from(document.querySelectorAll('input')).filter((el) => visible(el) && !isOurs(el) && !['password', 'hidden', 'checkbox', 'radio'].includes(el.type));
+    return (
+      candidates.find((el) => el.type === 'email') ??
+      candidates.find((el) => /e-?mail|user ?name|login|user ?id/i.test(`${el.name} ${el.id} ${el.autocomplete} ${el.getAttribute('aria-label') || ''} ${el.placeholder || ''} ${el.getAttribute('data-automation-id') || ''}`)) ??
+      null
+    );
+  }
+
+  /** The sign-in or new-account form on the page (a password box), with its button. */
+  function accountForm() {
+    const boxes = passwordBoxes();
+    if (!boxes.length) return null;
+    const all = clickables();
+    const words = (el) => label(el);
+    const guest = all.find((el) => GUEST_WORDS.test(words(el))) ?? null;
+    const signUpButton = all.find((el) => SIGN_UP_WORDS.test(words(el)) && words(el) !== 'continue') ?? null;
+    const signInButton = all.find((el) => SIGN_IN_WORDS.test(words(el)) && !/^(continue|next)$/.test(words(el)) && (el.tagName === 'BUTTON' || el.type === 'submit' || el.getAttribute('role') === 'button')) ?? null;
+    // Two password boxes (password + verify) is a new account; one is a sign-in, unless only "Create Account" is offered.
+    const kind = boxes.length >= 2 || (signUpButton && !signInButton) ? 'signup' : 'signin';
+    const continueButton = all.find((el) => /^(continue|next|submit)$/.test(words(el)) && (el.tagName === 'BUTTON' || el.type === 'submit' || el.getAttribute('role') === 'button')) ?? null;
+    const button = kind === 'signup' ? signUpButton ?? continueButton : signInButton ?? continueButton;
+    const switchLink = kind === 'signup' ? all.find((el) => el !== button && SWITCH_WORDS.test(words(el))) ?? null : null;
+    // Only what the site says went wrong: the form's own "Already have an account? Sign in" is not it.
+    const alerts = norm(errors().join(' '));
+    return {
+      kind,
+      boxes,
+      guest,
+      button,
+      switchLink,
+      exists: /already (exists|registered|in use|associated|taken)|account (already )?exists|(email|e-mail)( address)? (is )?already (registered|in use|taken|exists|associated)|already an account/.test(alerts),
+    };
+  }
+
+  /** Types a value the way a person would, so the site's own code (React, Workday) takes it. */
+  function setValue(el, value) {
+    el.focus();
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  }
+
+  function fillAccount(email, password) {
+    const form = accountForm();
+    if (!form) return { ok: false };
+    const box = emailBox();
+    if (box && email && box.value !== email) setValue(box, email);
+    for (const pw of form.boxes) if (pw.value !== password) setValue(pw, password);
+    // A new account's "I agree" / privacy tick box.
+    let ticked = 0;
+    for (const check of document.querySelectorAll('input[type=checkbox], [role=checkbox]')) {
+      if (isOurs(check)) continue;
+      const on = check.checked ?? check.getAttribute('aria-checked') === 'true';
+      if (on) continue;
+      const near = norm(`${check.closest('label')?.innerText || ''} ${check.id ? document.querySelector(`label[for="${CSS.escape(check.id)}"]`)?.innerText || '' : ''} ${check.getAttribute('aria-label') || ''} ${check.getAttribute('data-automation-id') || ''} ${check.parentElement?.innerText || ''}`);
+      if (/agree|accept|consent|terms|privacy|acknowledge|createaccountcheckbox/.test(near) && !/marketing|newsletter|news|offers|updates|text messages|sms/.test(near)) {
+        realClick(check);
+        ticked += 1;
+      }
+    }
+    return { ok: true, email: Boolean(box), passwords: form.boxes.length, ticked };
+  }
+
+  // ------------------------------------------------------------------ pressing
+  /** Workday puts a transparent "click_filter" over its buttons: that is what takes the click. */
+  function clickTarget(el) {
+    const filter = el.parentElement?.querySelector?.(':scope > [data-automation-id="click_filter"]');
+    return filter && visible(filter) ? filter : el;
+  }
+
+  /** A press as a mouse makes it (some sites listen for the mouse going down, not only for the click). */
+  function realClick(el) {
+    const target = clickTarget(el);
+    try {
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
+    } catch {
+      // older pages
+    }
+    const rect = target.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, composed: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, button: 0 };
+    try {
+      target.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true }));
+      target.dispatchEvent(new MouseEvent('mousedown', at));
+      target.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }));
+      target.dispatchEvent(new MouseEvent('mouseup', at));
+    } catch {
+      // no pointer events here
+    }
+    target.click();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ what is wrong
   /** What the site says is wrong with the form (after a Submit that did not go through). */
   function errors() {
     const found = [];
@@ -178,35 +330,39 @@
 
   function state() {
     const list = fields();
-    const text = norm(`${document.title} ${(document.body?.innerText || '').slice(0, 5000)}`);
-    const form = list.some((el) => el.type === 'file' || el.tagName === 'TEXTAREA') || list.length >= 4;
+    const text = pageText(5000);
+    const passwords = passwordBoxes();
+    const form = list.filter((el) => el.type !== 'password').some((el) => el.type === 'file' || el.tagName === 'TEXTAREA') || list.length - passwords.length >= 4;
     const button = submitButton();
+    const account = accountForm();
+    const apply = !form ? applyButton() : null;
     return {
       url: location.href,
       title: document.title,
       ready: document.readyState === 'complete',
       fields: list.length,
       form,
-      password: passwordShown(),
+      password: passwords.length > 0,
       signIn: /\b(sign ?in|log ?in|sign ?up|create (an |your )?account|register)\b/.test(text),
       sent: sent(),
+      verify: verify(),
       captcha: captcha(),
       submit: button ? { kind: button.kind, label: button.words } : null,
-      apply: !form ? label(applyButton() || document.createElement('i')) || null : null,
+      apply: apply ? label(apply) : null,
+      account: account
+        ? {
+            kind: account.kind,
+            button: account.button ? label(account.button) : null,
+            guest: account.guest ? label(account.guest) : null,
+            exists: account.exists,
+            canSwitch: Boolean(account.switchLink),
+            filled: Boolean(emailBox()?.value) && account.boxes.every((box) => box.value),
+          }
+        : null,
+      atsFrame: !form ? atsFrame() : null,
       errors: errors(),
       invalid: invalidCount(),
     };
-  }
-
-  function pressElement(el) {
-    if (!el) return false;
-    try {
-      el.scrollIntoView({ block: 'center', behavior: 'instant' });
-    } catch {
-      // older pages
-    }
-    el.click();
-    return true;
   }
 
   window.__betaRProbe = {
@@ -215,8 +371,21 @@
     press: (kind) => {
       const button = submitButton();
       if (!button || (kind && button.kind !== kind)) return false;
-      return pressElement(button.el);
+      return realClick(button.el);
     },
-    pressApply: () => pressElement(applyButton()),
+    pressApply: () => {
+      const button = applyButton();
+      return button ? realClick(button) : false;
+    },
+    fillAccount,
+    pressAccount: (guest = false) => {
+      const form = accountForm();
+      const button = (guest && form?.guest) || form?.button;
+      return button ? realClick(button) : false;
+    },
+    switchToSignIn: () => {
+      const form = accountForm();
+      return form?.switchLink ? realClick(form.switchLink) : false;
+    },
   };
 })();

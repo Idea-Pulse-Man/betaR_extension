@@ -71,6 +71,14 @@ export const LINK_FIELDS = [
   { key: 'website', label: 'Portfolio / website' },
 ];
 
+/**
+ * Job-site accounts (Workday, iCIMS, Taleo…: one account per company site). With a
+ * password, auto apply signs in, or creates the account, with the Profile's email; it is
+ * also typed into a password box inside an application form. Kept only in this Chrome,
+ * never sent to romva.space or to ChatGPT (JobMach's prompt drops every *password* key).
+ */
+export const ACCOUNT_FIELDS = [{ key: 'password', label: 'Password for job-site accounts', secret: true }];
+
 /** The confirmed answers (altv/ANSWERS.md): where a Profile has set nothing else. */
 export const DEFAULT_ANSWERS = {
   questions: {
@@ -107,6 +115,8 @@ export const DEFAULT_ANSWERS = {
     gpa: '3.8',
   },
   links: { linkedin: '', github: '', website: '' },
+  /** Empty: sign-ins and new accounts are left for you. */
+  account: { password: '' },
   /** "Save to profile" in the Autofill window: { question, answer } kept for the same question next time. */
   saved: [],
 };
@@ -121,7 +131,7 @@ const pick = (field, value, fallback) => {
 /** Saved answers merged over the defaults: every row has a value. */
 export function normalizeAnswers(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
-  const out = { questions: {}, eeo: {}, education: {}, links: {}, saved: [] };
+  const out = { questions: {}, eeo: {}, education: {}, links: {}, account: { password: '' }, saved: [] };
   for (const field of QUESTION_FIELDS) out.questions[field.key] = pick(field, source.questions?.[field.key], DEFAULT_ANSWERS.questions[field.key]);
   for (const field of EEO_FIELDS) out.eeo[field.key] = pick(field, source.eeo?.[field.key], DEFAULT_ANSWERS.eeo[field.key]);
   for (const field of EDUCATION_FIELDS) {
@@ -129,7 +139,9 @@ export function normalizeAnswers(raw) {
     out.education[field.key] = value === undefined || value === null ? DEFAULT_ANSWERS.education[field.key] : String(value).trim();
   }
   for (const field of LINK_FIELDS) out.links[field.key] = String(source.links?.[field.key] ?? '').trim();
-  out.saved = (Array.isArray(source.saved) ? source.saved : [])
+  // A password is kept as typed (spaces and all), up to 128 characters.
+  out.account.password = typeof source.account?.password === 'string' ? source.account.password.slice(0, 128) : '';
+  out.saved =(Array.isArray(source.saved) ? source.saved : [])
     .filter((item) => item && String(item.question ?? '').trim())
     .slice(0, 50)
     .map((item) => ({ question: String(item.question).trim().slice(0, 600), answer: item.answer }));
@@ -158,7 +170,8 @@ export async function saveAnswers(profileId, answers) {
 export function profileFor(applicant, answers, profileId, promptKit = '') {
   const a = applicant && typeof applicant === 'object' ? applicant : {};
   const set = normalizeAnswers(answers);
-  const questions = { ...set.questions };
+  // JobMach types `defaultPassword` into password boxes (and never puts it in a ChatGPT prompt).
+  const questions = { ...set.questions, defaultPassword: set.account.password };
   // The Profile's notice period wins over the default "2 weeks" when it has one.
   if (String(a.noticePeriod ?? '').trim() && questions.noticePeriod === DEFAULT_ANSWERS.questions.noticePeriod) {
     questions.noticePeriod = String(a.noticePeriod).trim();

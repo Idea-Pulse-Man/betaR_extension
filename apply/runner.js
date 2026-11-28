@@ -10,10 +10,14 @@
  * - **auto**: auto apply's. The Ready applications on romva.space (Drafts of
  *   the last 14 days with a job link, Resume and cover letter) one after
  *   another, in a window of their own: each job opens, its form is filled page
- *   by page and submitted by itself. One that needs a person — a sign-in, a
- *   captcha, a required question nobody could answer, a form the site would not
- *   take, no Submit button — is left open for you under "Needs you", and the
- *   next one starts.
+ *   by page and submitted by itself. On the way: a job post's Apply button
+ *   (Workday: "Apply Manually"), a form shown in a frame from the job site
+ *   (opened itself), and a sign-in or new account (Workday, iCIMS…) with the
+ *   Profile's email and the job-site password set on the dashboard. One that
+ *   needs a person — no password set, an emailed code or link, a captcha, a
+ *   required question nobody could answer, a form the site would not take, no
+ *   Submit button, LinkedIn / Indeed's own Easy Apply — is left open for you
+ *   under "Needs you", and the next one starts.
  *
  * When the site says the application was sent, it becomes Applied on
  * romva.space (from Draft only) and the tab closes.
@@ -23,7 +27,8 @@
  */
 
 import { api, note, sleep, within } from './romva.js';
-import { dataFor, dropData, markApplied, numberFor, onApplied } from './bridge.js';
+import { dataFor, dropData, markApplied, numberFor, onApplied, tokenProfile } from './bridge.js';
+import { answersFor } from './answers.js';
 import { setPin } from './pins.js';
 
 const TICK_MS = 2500;
@@ -272,6 +277,105 @@ async function needsYou(job, reason) {
   if (job.mode === 'auto') await scheduleNext();
 }
 
+// ---------------------------------------------------------------------------- job-site accounts
+const BIG_BOARDS = {
+  'linkedin.com': 'LinkedIn',
+  'indeed.com': 'Indeed',
+  'dice.com': 'Dice',
+  'ziprecruiter.com': 'ZipRecruiter',
+  'glassdoor.com': 'Glassdoor',
+  'monster.com': 'Monster',
+  'careerbuilder.com': 'CareerBuilder',
+  'simplyhired.com': 'SimplyHired',
+};
+
+/** The big job site a page is on (LinkedIn, Indeed…), or ''. */
+export function bigBoard(url) {
+  let host = '';
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+  const hit = Object.keys(BIG_BOARDS).find((domain) => host === domain || host.endsWith(`.${domain}`));
+  return hit ? BIG_BOARDS[hit] : '';
+}
+
+/** The sign-in for job-site accounts: the Profile's email and the password set on the dashboard (Answers). */
+async function credentialsFor(job) {
+  const data = await dataFor(job.bidId).catch(() => null);
+  const owner = await tokenProfile().catch(() => null);
+  const answers = await answersFor(owner?.id || '_default');
+  return { email: String(data?.applicant?.email || ''), password: answers.account.password };
+}
+
+/**
+ * A sign-in or new-account page. With a job-site password set: "Continue as guest" when
+ * offered, else the email and password typed and Create Account / Sign In pressed — an
+ * account that exists already is signed in to instead. Without one: left for you.
+ * On a tab opened with romva.space's Apply button, the boxes are filled and you press it.
+ */
+async function accountStep(job, probe) {
+  const account = probe.account;
+  const site = (() => {
+    try {
+      return new URL(probe.url).hostname.replace(/^www\./, '');
+    } catch {
+      return 'this site';
+    }
+  })();
+  if (account.guest && job.mode === 'auto' && (job.guestPresses ?? 0) < 2) {
+    if (Date.now() - (job.accountAt ?? 0) < 8000) return;
+    job.guestPresses = (job.guestPresses ?? 0) + 1;
+    job.accountAt = Date.now();
+    setStep(job, `Pressed “${account.guest}”`);
+    await exec(job.tabId, () => window.__betaRProbe?.pressAccount?.(true)).catch(() => false);
+    return;
+  }
+  const creds = await credentialsFor(job);
+  if (!creds.password || !creds.email) {
+    const why = !creds.email ? 'the Profile has no email' : 'set a job-site password on the dashboard (Answers) to let betaR do it';
+    if (job.mode === 'auto') await needsYou(job, `${site} wants a sign-in or a new account (${why})`);
+    else setStep(job, 'Sign in or create an account here');
+    return;
+  }
+  if (job.mode !== 'auto') {
+    if (!account.filled && Date.now() - (job.accountAt ?? 0) > 15_000) {
+      job.accountAt = Date.now();
+      await exec(job.tabId, (e, p) => window.__betaRProbe?.fillAccount?.(e, p), [creds.email, creds.password]).catch(() => null);
+    }
+    setStep(job, account.kind === 'signup' ? 'Account form filled: press Create Account' : 'Sign-in filled: press Sign In');
+    return;
+  }
+  if (!account.button) {
+    await needsYou(job, `no ${account.kind === 'signup' ? 'Create Account' : 'Sign In'} button found on ${site}`);
+    return;
+  }
+  // Pressed a moment ago: the site is still answering.
+  if (Date.now() - (job.accountAt ?? 0) < 12_000) {
+    setStep(job, 'Waiting for the site');
+    return;
+  }
+  if (account.kind === 'signup' && account.exists && account.canSwitch && !job.switchedToSignIn) {
+    job.switchedToSignIn = true;
+    job.accountAt = Date.now();
+    setStep(job, 'The account exists: signing in');
+    await exec(job.tabId, () => window.__betaRProbe?.switchToSignIn?.()).catch(() => false);
+    return;
+  }
+  job.accountPresses = (job.accountPresses ?? 0) + 1;
+  if (job.accountPresses > 3) {
+    await needsYou(job, `could not ${account.kind === 'signup' ? 'create the account' : 'sign in'} on ${site}${probe.errors[0] ? `: “${probe.errors[0]}”` : ''}`);
+    return;
+  }
+  job.accountAt = Date.now();
+  await exec(job.tabId, (e, p) => window.__betaRProbe?.fillAccount?.(e, p), [creds.email, creds.password]).catch(() => null);
+  await sleep(600);
+  await exec(job.tabId, () => window.__betaRProbe?.pressAccount?.(false)).catch(() => false);
+  setStep(job, account.kind === 'signup' ? `Creating an account on ${site}` : `Signing in on ${site}`);
+  if (job.accountPresses === 1) await note(`${account.kind === 'signup' ? 'Creating an account' : 'Signing in'} on ${site} — ${label(job)}`);
+}
+
 // ---------------------------------------------------------------------------- one look at a tab
 async function tickJob(job) {
   const tab = await chrome.tabs.get(job.tabId).catch(() => null);
@@ -299,16 +403,37 @@ async function tickJob(job) {
     await finishSent(job);
     return;
   }
+  // LinkedIn, Indeed…: their own "Easy Apply" is never done by auto apply (they block accounts that apply by bot).
+  const board = bigBoard(probe.url);
+  if (board && job.mode === 'auto') {
+    await needsYou(job, `${board}: apply there yourself (${board} blocks accounts that apply by bot)`);
+    return;
+  }
+  // The site emailed a code or a link (Greenhouse's security code, a new account's check).
+  if (probe.verify && !probe.form) {
+    if (job.mode === 'auto') await needsYou(job, 'the site sent a code or a link to the email: enter or open it, then submit');
+    else setStep(job, 'The site emailed a code or a link: finish it here');
+    return;
+  }
+  // A sign-in or new-account page (Workday, iCIMS…), not an application form with a password box in it.
+  if (probe.account && !probe.form) {
+    await accountStep(job, probe);
+    return;
+  }
+  // The company page shows the application in a frame from the job site: open the form itself.
+  if (probe.atsFrame && !job.frameOpened) {
+    job.frameOpened = true;
+    job.pageAt = Date.now();
+    setStep(job, 'Opening the form from its frame');
+    await chrome.tabs.update(job.tabId, { url: probe.atsFrame }).catch(() => undefined);
+    return;
+  }
   if (!autofill) {
     // The Autofill is not on this page yet (it was open before betaR loaded): put it in.
     if (probe.ready && Date.now() - job.injectAt > 15_000) {
       job.injectAt = Date.now();
       await injectAutofill(job.tabId).catch(() => undefined);
     }
-    return;
-  }
-  if (probe.password) {
-    await needsYou(job, 'this site wants you to sign in or create an account');
     return;
   }
   if (probe.captcha) {

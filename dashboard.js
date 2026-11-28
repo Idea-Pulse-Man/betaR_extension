@@ -14,7 +14,7 @@
  * Each card has its own log (Resume: maker.js "makerEvents"; Apply: "events") with Clear.
  */
 
-import { DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, LINK_FIELDS, QUESTION_FIELDS, answersFor, normalizeAnswers, saveAnswers } from './apply/answers.js';
+import { ACCOUNT_FIELDS, DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, LINK_FIELDS, QUESTION_FIELDS, answersFor, normalizeAnswers, saveAnswers } from './apply/answers.js';
 
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 const $ = (id) => document.getElementById(id);
@@ -497,7 +497,9 @@ function answerField(group, field, value) {
   const touch = () => {
     answersTouched = true;
   };
-  const input = field.options ? select(value, field.options.map((option) => [option, option]), touch) : el('input', { type: 'text', value: value ?? '', oninput: touch });
+  const input = field.options
+    ? select(value, field.options.map((option) => [option, option]), touch)
+    : el('input', { type: field.secret ? 'password' : 'text', value: value ?? '', oninput: touch, autocomplete: field.secret ? 'new-password' : 'off', spellcheck: false });
   input.dataset.group = group;
   input.dataset.key = field.key;
   return el('label', {}, field.label, input);
@@ -516,6 +518,15 @@ async function renderAnswers(force = false) {
     ...EDUCATION_FIELDS.map((field) => answerField('education', field, answers.education[field.key])),
     el('h4', { textContent: "Links (empty: the Profile's own)" }),
     ...LINK_FIELDS.map((field) => answerField('links', field, answers.links[field.key])),
+    el('h4', { textContent: 'Job-site accounts (Workday, iCIMS, Taleo…)' }),
+    ...ACCOUNT_FIELDS.map((field) => answerField('account', field, answers.account[field.key])),
+    el(
+      'div',
+      { class: 'muted', style: 'grid-column: span 2; font-size: 12px; align-self: end' },
+      answers.account.password
+        ? "Auto apply signs in, or creates the account, with the Profile's email and this password. Kept only in this Chrome."
+        : 'Empty: a site that wants a sign-in or a new account is left for you. With a password, auto apply signs in or creates the account itself (8+ characters, upper and lower case, a number and a symbol suit most sites).',
+    ),
   );
   const profile = me?.token?.profile;
   const saved = answers.saved.length ? ` · ${answers.saved.length} answer(s) saved from the Autofill window` : '';
@@ -523,7 +534,7 @@ async function renderAnswers(force = false) {
 }
 
 function readAnswersForm() {
-  const out = { questions: {}, eeo: {}, education: {}, links: {}, saved: shownAnswers?.saved ?? [] };
+  const out = { questions: {}, eeo: {}, education: {}, links: {}, account: {}, saved: shownAnswers?.saved ?? [] };
   for (const node of $('answers').querySelectorAll('[data-group]')) out[node.dataset.group][node.dataset.key] = node.value;
   return normalizeAnswers(out);
 }
