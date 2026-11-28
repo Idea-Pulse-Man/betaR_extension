@@ -1,0 +1,644 @@
+/**
+ * betaR — Apply: the job tabs being filled, and auto apply.
+ *
+ * Two kinds of tab, looked at every few seconds while there are any:
+ *
+ * - **assist**: opened by romva.space's Apply button (or the romva hub app's
+ *   Apply). Each page of the form is filled by the Autofill (JobMach's:
+ *   Profile, Resume and cover letter, ChatGPT for the rest); you check it and
+ *   submit.
+ * - **auto**: auto apply's. The Ready applications on romva.space (Drafts of
+ *   the last 14 days with a job link, Resume and cover letter) one after
+ *   another, in a window of their own: each job opens, its form is filled page
+ *   by page and submitted by itself. One that needs a person — a sign-in, a
+ *   captcha, a required question nobody could answer, a form the site would not
+ *   take, no Submit button — is left open for you under "Needs you", and the
+ *   next one starts.
+ *
+ * When the site says the application was sent, it becomes Applied on
+ * romva.space (from Draft only) and the tab closes.
+ *
+ * Kept across worker restarts: the tabs in storage.session ("applyJobs"), auto
+ * apply's state, settings and the Needs you list in storage.local.
+ */
+
+import { api, note, sleep, within } from './romva.js';
+import { dataFor, dropData, markApplied, numberFor, onApplied } from './bridge.js';
+import { setPin } from './pins.js';
+
+const TICK_MS = 2500;
+/** A page is left alone this long after it loads (the site draws its form). */
+const SETTLE_MS = 3000;
+/** No form, and no Apply button to press, for this long: nothing to fill here. */
+const NO_FORM_AFTER_MS = 30_000;
+/** After Submit / Next, the site has this long to show the next page. */
+const SUBMIT_WAIT_MS = 15_000;
+/** At most this many Submit / Next presses on one application (a form of many pages). */
+const MAX_PRESSES = 15;
+/** A page the Autofill could not finish is filled again at most this many times. */
+const MAX_KICKS = 3;
+/** Needs you entries are remembered this long. */
+const KEEP_DAYS = 14;
+
+const NOT_A_FORM = /chatgpt\.com|chat\.openai\.com|romva\.space|claude\.ai|chat\.deepseek\.com|gemini\.google\.com|chromewebstore\.google\.com/i;
+
+export const AUTO_DEFAULTS = { submit: true, limit: 25, pauseSec: 20, maxMinutes: 12 };
+
+/** The Autofill's files, as in the manifest (put in a tab that was open before betaR loaded). */
+const AUTOFILL_FILES = [
+  'autofill/job-url.js',
+  'autofill/application-autofill-kit.js',
+  'autofill/application-autofill-scan.js',
+  'autofill/application-autofill-fill.js',
+  'autofill/application-autofill-profile.js',
+  'autofill/application-autofill-extra.js',
+  'autofill/application-autofill-confirm.js',
+  'autofill/application-autofill.js',
+];
+
+// ---------------------------------------------------------------------------- state
+/** tabId → job (see newJob). */
+const jobs = new Map();
+
+const loaded = (async () => {
+  const { applyJobs = {} } = await chrome.storage.session.get('applyJobs').catch(() => ({}));
+  for (const job of Object.values(applyJobs)) jobs.set(job.tabId, job);
+})();
+
+async function saveJobs() {
+  await chrome.storage.session.set({ applyJobs: Object.fromEntries(jobs) }).catch(() => undefined);
+}
+
+export async function autoSettings() {
+  const { autoApplySettings } = await chrome.storage.local.get('autoApplySettings');
+  const s = { ...AUTO_DEFAULTS, ...(autoApplySettings ?? {}) };
+  return {
+    submit: s.submit !== false,
+    limit: Math.min(500, Math.max(1, Number(s.limit) || AUTO_DEFAULTS.limit)),
+    pauseSec: Math.min(600, Math.max(0, Number(s.pauseSec) || 0)),
+    maxMinutes: Math.min(60, Math.max(2, Number(s.maxMinutes) || AUTO_DEFAULTS.maxMinutes)),
+  };
+}
+
+export async function saveAutoSettings(patch) {
+  const current = await autoSettings();
+  await chrome.storage.local.set({ autoApplySettings: { ...current, ...(patch ?? {}) } });
+  return autoSettings();
+}
+
+async function readAuto() {
+  const { autoApply } = await chrome.storage.local.get('autoApply');
+  return { running: false, count: 0, tried: [], note: '', nextAt: 0, windowId: null, ...(autoApply ?? {}) };
+}
+
+async function writeAuto(changes) {
+  const auto = { ...(await readAuto()), ...changes };
+  await chrome.storage.local.set({ autoApply: auto });
+  return auto;
+}
+
+async function readNeeds() {
+  const { needsYou = {} } = await chrome.storage.local.get('needsYou');
+  const cutoff = Date.now() - KEEP_DAYS * 24 * 60 * 60_000;
+  return Object.fromEntries(Object.entries(needsYou).filter(([, item]) => item?.at >= cutoff));
+}
+
+async function writeNeeds(list) {
+  await chrome.storage.local.set({ needsYou: list });
+  // The badge: how many applications wait for you.
+  const count = Object.keys(list).length;
+  await chrome.action.setBadgeText({ text: count ? String(count) : '' }).catch(() => undefined);
+  await chrome.action.setBadgeBackgroundColor({ color: '#d97706' }).catch(() => undefined);
+}
+
+function newJob(info, n, tabId, mode) {
+  const now = Date.now();
+  return {
+    bidId: info.bidId,
+    n,
+    number: info.number ?? null,
+    company: info.company ?? '',
+    role: info.role ?? '',
+    jobUrl: info.jobUrl ?? '',
+    mode, // 'auto' | 'assist'
+    tabId,
+    startedAt: now,
+    pageAt: now,
+    lastUrl: '',
+    kickedFingerprint: '',
+    kickAt: 0,
+    kicks: 0,
+    presses: 0,
+    pressedFingerprint: '',
+    pressedAt: 0,
+    samePage: 0,
+    applyPresses: 0,
+    applyAt: 0,
+    injectAt: 0,
+    step: 'Opening the job',
+  };
+}
+
+const label = (job) => `${job.company} — ${job.role}`;
+
+function setStep(job, step) {
+  job.step = step;
+}
+
+// ---------------------------------------------------------------------------- in the page
+async function exec(tabId, func, args = [], ms = 8000) {
+  const [out] = await within(chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func, args }), ms);
+  return out?.result;
+}
+
+async function injectAutofill(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['autofill/application-autofill-page.js'], world: 'MAIN' }).catch(() => undefined);
+  await chrome.scripting.executeScript({ target: { tabId }, files: AUTOFILL_FILES });
+}
+
+/** The probe (autofill/page-probe.js), put in when missing or from an older betaR. */
+async function ensureProbe(tabId) {
+  const version = await exec(tabId, () => window.__betaRProbe?.version ?? null, [], 3000);
+  if (version !== chrome.runtime.getManifest().version) {
+    await within(chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['autofill/page-probe.js'] }), 5000);
+  }
+}
+
+/** What is on the tab now: the probe's state and the Autofill's summary (null: navigating, or not a page). */
+async function lookAt(tabId) {
+  try {
+    await ensureProbe(tabId);
+    const result = await exec(
+      tabId,
+      () => ({ probe: window.__betaRProbe?.state?.() ?? null, autofill: window.JobStrikeApplicationAutofill?.summary?.() ?? null }),
+      [],
+      8000,
+    );
+    return result?.probe ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Presses Autofill on the tab (the Autofill is put in first when it is not there). */
+async function runAutofill(tabId) {
+  const started = await exec(tabId, () => {
+    const autofill = window.JobStrikeApplicationAutofill;
+    if (!autofill?.run) return false;
+    void autofill.run();
+    return true;
+  }).catch(() => false);
+  if (started) return true;
+  await injectAutofill(tabId).catch(() => undefined);
+  await sleep(400);
+  return exec(tabId, () => {
+    const autofill = window.JobStrikeApplicationAutofill;
+    if (!autofill?.run) return false;
+    void autofill.run();
+    return true;
+  }).catch(() => false);
+}
+
+async function press(tabId, kind) {
+  return exec(tabId, (k) => (k === 'apply' ? window.__betaRProbe?.pressApply?.() : window.__betaRProbe?.press?.(k)) ?? false, [kind]).catch(() => false);
+}
+
+/** A note in the tab's Autofill window. */
+async function notice(tabId, text) {
+  await exec(tabId, (t) => window.JobStrikeApplicationAutofill?.notice?.(t), [text], 4000).catch(() => undefined);
+}
+
+// ---------------------------------------------------------------------------- ends of a job
+async function dropJob(job) {
+  if (jobs.get(job.tabId) === job) jobs.delete(job.tabId);
+  await saveJobs();
+  dropData(job.bidId);
+}
+
+/** Sent: Applied on romva.space (the Autofill may have done it already: `already`), the tab closed. */
+async function finishSent(job, { already = false } = {}) {
+  if (job.done) return; // the page's confirmation and the Autofill's own "Applied" can both report it
+  job.done = true;
+  await dropJob(job);
+  let result = { ok: true, text: '' };
+  if (!already) {
+    result = await markApplied(job.bidId);
+    await note(`Sent — ${label(job)}. ${result.text}`, result.ok ? 'ok' : 'warn');
+  }
+  await notice(job.tabId, `Sent. ${result.text}${result.ok ? ' This tab closes in a moment.' : ' This tab stays open.'}`);
+  if (result.ok) setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 2500);
+  else await parkNeeds(job, result.text);
+  if (job.mode === 'auto') {
+    const auto = await readAuto();
+    await writeAuto({ count: (auto.count ?? 0) + (result.ok ? 1 : 0) });
+    await scheduleNext();
+  }
+}
+
+/** Closed by you (or the site): no longer filled; nothing changes on romva.space. */
+async function tabClosed(job) {
+  if (job.done) return;
+  job.done = true;
+  await dropJob(job);
+  await note(`Tab closed — ${label(job)}`);
+  if (job.mode === 'auto') await scheduleNext();
+}
+
+async function parkNeeds(job, reason) {
+  const list = await readNeeds();
+  list[job.bidId] = {
+    bidId: job.bidId,
+    n: job.n,
+    number: job.number,
+    company: job.company,
+    role: job.role,
+    jobUrl: job.jobUrl,
+    tabId: job.tabId,
+    reason,
+    mode: job.mode,
+    at: Date.now(),
+  };
+  await writeNeeds(list);
+}
+
+/** Left open for you, with why; auto apply goes on with the next one. */
+async function needsYou(job, reason) {
+  if (job.done) return;
+  job.done = true;
+  await dropJob(job);
+  await parkNeeds(job, reason);
+  await notice(job.tabId, `betaR left this application for you: ${reason}. Finish it here (press Alt+B on the form to fill it again).`);
+  await note(`Needs you — ${label(job)}: ${reason}`, 'warn');
+  if (job.mode === 'auto') await scheduleNext();
+}
+
+// ---------------------------------------------------------------------------- one look at a tab
+async function tickJob(job) {
+  const tab = await chrome.tabs.get(job.tabId).catch(() => null);
+  if (!tab) {
+    await tabClosed(job);
+    return;
+  }
+  if (!/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url || '')) return; // loading, or not a job page
+  const settings = await autoSettings();
+  if (job.mode === 'auto' && Date.now() - job.startedAt > settings.maxMinutes * 60_000) {
+    await needsYou(job, `it took longer than ${settings.maxMinutes} minutes`);
+    return;
+  }
+
+  const look = await lookAt(job.tabId);
+  if (!look || jobs.get(job.tabId) !== job) return;
+  const { probe, autofill } = look;
+  if (probe.url !== job.lastUrl) {
+    job.lastUrl = probe.url;
+    job.pageAt = Date.now();
+    job.applyPresses = 0;
+  }
+
+  if (probe.sent) {
+    await finishSent(job);
+    return;
+  }
+  if (!autofill) {
+    // The Autofill is not on this page yet (it was open before betaR loaded): put it in.
+    if (probe.ready && Date.now() - job.injectAt > 15_000) {
+      job.injectAt = Date.now();
+      await injectAutofill(job.tabId).catch(() => undefined);
+    }
+    return;
+  }
+  if (probe.password) {
+    await needsYou(job, 'this site wants you to sign in or create an account');
+    return;
+  }
+  if (probe.captcha) {
+    if (job.mode === 'auto') await needsYou(job, 'a captcha wants a person');
+    else setStep(job, 'A captcha: solve it on the page');
+    return;
+  }
+  if (autofill.running || autofill.filling || autofill.waiting) {
+    setStep(job, autofill.waiting ? 'Waiting for ChatGPT' : 'Filling the form');
+    return;
+  }
+  if (Date.now() - job.pageAt < SETTLE_MS) return;
+
+  // A later page with nothing to fill (Review and submit): straight to its Submit / Next button.
+  const reviewPage = !autofill.hasQuestions && !probe.form && job.presses > 0 && Boolean(probe.submit);
+  if (!autofill.filledPage && !reviewPage) {
+    if (autofill.hasQuestions || probe.form) {
+      if (job.kickedFingerprint === autofill.fingerprint && Date.now() - job.kickAt < 45_000) return;
+      job.kicks = job.kickedFingerprint === autofill.fingerprint ? job.kicks + 1 : 1;
+      if (job.kicks > MAX_KICKS) {
+        if (job.mode === 'auto') await needsYou(job, `Autofill could not finish this page (${autofill.status || 'no reason given'})`);
+        return;
+      }
+      job.kickedFingerprint = autofill.fingerprint;
+      job.kickAt = Date.now();
+      setStep(job, 'Filling the form');
+      await runAutofill(job.tabId);
+      return;
+    }
+    // No form on this page: a job post's Apply button, if it has one.
+    if (probe.apply && job.applyPresses < 2 && Date.now() - job.applyAt > 8000) {
+      job.applyPresses += 1;
+      job.applyAt = Date.now();
+      setStep(job, `Pressed “${probe.apply}”`);
+      await press(job.tabId, 'apply');
+      return;
+    }
+    if (Date.now() - job.pageAt > NO_FORM_AFTER_MS) {
+      if (job.mode === 'auto') await needsYou(job, probe.signIn ? 'no application form here (sign in first?)' : 'no application form on this page');
+      else setStep(job, 'No application form on this page yet');
+    }
+    return;
+  }
+
+  // This page is filled.
+  if (job.mode !== 'auto') {
+    setStep(job, 'Filled: check the form and submit it');
+    return;
+  }
+  if (autofill.requiredLeft > 0) {
+    await needsYou(job, `${autofill.requiredLeft} required question(s) left: ${autofill.requiredLeftNames.join('; ')}`);
+    return;
+  }
+  if (!settings.submit) {
+    await needsYou(job, 'filled — check it and submit it (Submit by itself is off)');
+    return;
+  }
+  if (job.pressedFingerprint === autofill.fingerprint) {
+    // Pressed here before and still the same page.
+    if (Date.now() - job.pressedAt < SUBMIT_WAIT_MS) {
+      setStep(job, 'Waiting for the site');
+      return;
+    }
+    job.samePage += 1;
+    if (probe.errors.length || probe.invalid || job.samePage >= 2) {
+      await needsYou(job, `the site did not take the form${probe.errors[0] ? `: “${probe.errors[0]}”` : probe.invalid ? ` (${probe.invalid} field(s) marked wrong)` : ''}`);
+      return;
+    }
+  } else {
+    job.samePage = 0;
+  }
+  if (!probe.submit) {
+    await needsYou(job, 'no Submit or Next button found on this page');
+    return;
+  }
+  if (job.presses >= MAX_PRESSES) {
+    await needsYou(job, `still not sent after ${MAX_PRESSES} pages`);
+    return;
+  }
+  job.presses += 1;
+  job.pressedFingerprint = autofill.fingerprint;
+  job.pressedAt = Date.now();
+  setStep(job, probe.submit.kind === 'submit' ? `Submitted (“${probe.submit.label}”)` : `Next page (“${probe.submit.label}”)`);
+  const pressed = await press(job.tabId, probe.submit.kind);
+  if (!pressed) await needsYou(job, `could not press “${probe.submit.label}”`);
+  else if (probe.submit.kind === 'submit') await note(`Submitted — ${label(job)}`);
+}
+
+// ---------------------------------------------------------------------------- the loop
+let pumping = false;
+
+/** Looks at every job tab every few seconds while there are any; starts auto apply's next job when it is time. */
+export async function pump() {
+  await loaded;
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (;;) {
+      await Promise.all([...jobs.values()].map((job) => tickJob(job).catch((error) => console.warn('betaR apply:', error))));
+      await saveJobs();
+      await maybeNext();
+      if (!jobs.size) break;
+      await sleep(TICK_MS);
+    }
+  } finally {
+    pumping = false;
+  }
+}
+
+const autoJob = () => [...jobs.values()].find((job) => job.mode === 'auto') ?? null;
+
+async function scheduleNext() {
+  const { pauseSec } = await autoSettings();
+  await writeAuto({ nextAt: Date.now() + pauseSec * 1000 });
+  setTimeout(() => void pump(), pauseSec * 1000 + 100);
+}
+
+async function maybeNext() {
+  const auto = await readAuto();
+  if (!auto.running || autoJob() || Date.now() < (auto.nextAt ?? 0)) return;
+  await nextJob(auto);
+}
+
+/** A tab in auto apply's own window (made when missing), in front within it. */
+async function openInAutoWindow(url) {
+  const auto = await readAuto();
+  if (auto.windowId) {
+    try {
+      await chrome.windows.get(auto.windowId);
+      return await chrome.tabs.create({ windowId: auto.windowId, url, active: true });
+    } catch {
+      // The window was closed.
+    }
+  }
+  const win = await chrome.windows.create({ url, focused: true, type: 'normal', width: 1320, height: 920 });
+  await writeAuto({ windowId: win.id });
+  return win.tabs[0];
+}
+
+async function nextJob(auto) {
+  const settings = await autoSettings();
+  if ((auto.count ?? 0) >= settings.limit) {
+    await stopAuto(`Applied to ${auto.count} applications: this run's limit.`);
+    return;
+  }
+  const needs = await readNeeds();
+  const skip = [...new Set([...(auto.tried ?? []), ...Object.keys(needs)])].slice(-150);
+  let ready;
+  try {
+    ready = (await api(`/api/auto-make/apply/next?limit=10&skip=${skip.join(',')}`))?.jobs ?? [];
+  } catch (error) {
+    await writeAuto({ note: `romva.space: ${error.message} Trying again in a minute.`, nextAt: Date.now() + 60_000 });
+    if (error.status === 401) await stopAuto(error.message);
+    return;
+  }
+  const open = new Set([...jobs.values()].map((job) => job.bidId));
+  const pick = ready.find((job) => !skip.includes(job.bidId) && !open.has(job.bidId));
+  if (!pick) {
+    if (auto.note !== 'waiting') await note('Auto apply: no Ready applications left. betaR looks again every 2 minutes.');
+    await writeAuto({ note: 'waiting', nextAt: Date.now() + 120_000 });
+    return;
+  }
+  await writeAuto({ tried: [...(auto.tried ?? []), pick.bidId].slice(-500), note: '' });
+  let data;
+  try {
+    data = await dataFor(pick.bidId, { fresh: true });
+  } catch (error) {
+    await note(`Auto apply could not load ${pick.company} — ${pick.role} (${error.message})`, 'error');
+    await scheduleNext();
+    return;
+  }
+  if (!data.jobUrl) {
+    await note(`Auto apply skipped ${pick.company} — ${pick.role}: it has no job link.`, 'warn');
+    await scheduleNext();
+    return;
+  }
+  const n = await numberFor(pick.bidId);
+  const tab = await openInAutoWindow(data.jobUrl);
+  await setPin(tab.id, n);
+  jobs.set(tab.id, newJob({ ...pick, ...data }, n, tab.id, 'auto'));
+  await saveJobs();
+  await note(`Auto apply: ${data.company} — ${data.role}`);
+}
+
+export async function startAuto() {
+  await loaded;
+  const auto = await readAuto();
+  if (auto.running) return { ok: true, already: true };
+  await writeAuto({ running: true, startedAt: Date.now(), count: 0, tried: [], note: '', nextAt: 0 });
+  const { submit, limit } = await autoSettings();
+  await note(`Auto apply started: up to ${limit} applications, ${submit ? 'each submitted by itself' : 'each left for you to submit'}.`, 'ok');
+  void pump();
+  return { ok: true };
+}
+
+export async function stopAuto(reason = 'Stopped.') {
+  await loaded;
+  const auto = await readAuto();
+  await writeAuto({ running: false, nextAt: 0, note: '' });
+  const job = autoJob();
+  if (job) await needsYou(job, 'auto apply was stopped while it was on this one');
+  if (auto.running) await note(`Auto apply stopped: ${reason} (${auto.count ?? 0} applied in this run)`, 'warn');
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------- one application, by hand
+/** romva.space's Apply button (or the romva hub app's): the job opens, and each page is filled for you to submit. */
+export async function applyOne(bidId, fromTab) {
+  await loaded;
+  const open = [...jobs.values()].find((job) => job.bidId === bidId) ?? Object.values(await readNeeds()).find((job) => job.bidId === bidId);
+  if (open && (await chrome.tabs.get(open.tabId).catch(() => null))) {
+    const tab = await chrome.tabs.update(open.tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+    return { ok: true, alreadyOpen: true };
+  }
+  let data;
+  try {
+    data = await dataFor(bidId, { fresh: true });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!data.jobUrl) return { ok: false, error: 'This application has no job link.' };
+  const n = await numberFor(bidId);
+  const tab = await chrome.tabs.create({
+    url: data.jobUrl,
+    active: true,
+    ...(fromTab?.id ? { openerTabId: fromTab.id, windowId: fromTab.windowId } : {}),
+  });
+  await setPin(tab.id, n);
+  const needs = await readNeeds();
+  if (needs[bidId]) {
+    delete needs[bidId];
+    await writeNeeds(needs);
+  }
+  jobs.set(tab.id, newJob({ bidId, ...data }, n, tab.id, 'assist'));
+  await saveJobs();
+  await note(`Opened ${data.company} — ${data.role}`);
+  void pump();
+  return { ok: true };
+}
+
+/** Alt+B (or the popup's Fill this tab): fill the form on this tab now. */
+export async function fillTab(tab) {
+  await loaded;
+  if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
+  const job = jobs.get(tab.id);
+  if (job) {
+    job.kickedFingerprint = '';
+    job.kicks = 0;
+    job.kickAt = Date.now();
+    await saveJobs();
+    await runAutofill(tab.id);
+    return;
+  }
+  // One left for you in this tab (you signed in, or answered what was left): filled page by page again, for you to submit.
+  const needs = await readNeeds();
+  const parked = Object.values(needs).find((item) => item.tabId === tab.id);
+  if (parked?.n) {
+    delete needs[parked.bidId];
+    await writeNeeds(needs);
+    await setPin(tab.id, parked.n);
+    const again = newJob(parked, parked.n, tab.id, 'assist');
+    again.kickAt = Date.now();
+    jobs.set(tab.id, again);
+    await saveJobs();
+    await note(`Filling ${label(parked)} again`);
+    void pump();
+  }
+  // Otherwise the Autofill finds the job itself (the tab's pin, the page's link, else its job picker).
+  await runAutofill(tab.id);
+}
+
+export async function forgetNeeds(bidId) {
+  const needs = await readNeeds();
+  if (bidId) delete needs[bidId];
+  else for (const key of Object.keys(needs)) delete needs[key];
+  await writeNeeds(needs);
+}
+
+// ---------------------------------------------------------------------------- events
+/** The Autofill marked it Applied itself (it saw the confirmation page): the job is done. */
+onApplied((bidId) => {
+  void loaded.then(async () => {
+    const job = [...jobs.values()].find((j) => j.bidId === bidId);
+    if (job) await finishSent(job, { already: true });
+  });
+});
+
+/** Every page a job tab loads is a new page of the form: looked at again. */
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status !== 'complete' && !info.url) return;
+  void loaded.then(() => {
+    const job = jobs.get(tabId);
+    if (!job) return;
+    job.pageAt = Date.now();
+    void pump();
+  });
+});
+
+/** A job page that opens the application in a new tab ("Apply" on the company's site): the job moves there. */
+chrome.webNavigation?.onCreatedNavigationTarget.addListener((details) => {
+  void loaded.then(async () => {
+    const job = jobs.get(details.sourceTabId);
+    if (!job) return;
+    jobs.delete(details.sourceTabId);
+    job.tabId = details.tabId;
+    job.pageAt = Date.now();
+    job.lastUrl = '';
+    jobs.set(details.tabId, job);
+    await setPin(details.tabId, job.n);
+    await saveJobs();
+    if (job.mode === 'auto') setTimeout(() => chrome.tabs.remove(details.sourceTabId).catch(() => undefined), 1500);
+    void pump();
+  });
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void loaded.then(async () => {
+    const job = jobs.get(tabId);
+    if (job) await tabClosed(job);
+  });
+});
+
+/** Closing auto apply's window stops auto apply. */
+export async function onWindowRemoved(windowId) {
+  const auto = await readAuto();
+  if (auto.windowId !== windowId) return;
+  await writeAuto({ windowId: null });
+  if (auto.running) await stopAuto('its window was closed');
+}
+
+/** The badge after a restart. */
+void readNeeds().then(writeNeeds);

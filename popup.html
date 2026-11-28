@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>betaR</title>
+  <style>
+    :root { --bg: #ffffff; --fg: #111827; --muted: #6b7280; --line: #e5e7eb; --accent: #10b981; --warn: #d97706; --err: #dc2626; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f172a; --fg: #e5e7eb; --muted: #94a3b8; --line: #1e293b; --accent: #34d399; --warn: #fbbf24; --err: #f87171; }
+    }
+    body { margin: 0; width: 360px; font: 13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--fg); }
+    header { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    h1 { font-size: 14px; margin: 0; }
+    section { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+    .muted { color: var(--muted); }
+    .ok { color: var(--accent); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+    kbd { font: 12px ui-monospace, Consolas, monospace; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+    button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #062e22; font-weight: 600; }
+    button.danger { border-color: var(--err); color: var(--err); }
+    button.link { border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+    input[type=text], input[type=password] { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
+    ul, ol { margin: 0; padding: 0 0 0 16px; max-height: 160px; overflow: auto; }
+    li { margin: 3px 0; }
+    ul.events { list-style: none; padding: 0; }
+    .job { display: flex; justify-content: space-between; gap: 6px; }
+    .job span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tile { display: flex; gap: 8px; align-items: center; text-align: left; padding: 8px; border-radius: 10px; min-width: 0; }
+    .tile > span:last-child { min-width: 0; }
+    .tile small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+    .logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; }
+    .logo svg { width: 18px; height: 18px; }
+    .logo.resume { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+    .logo.apply { background: color-mix(in srgb, #3b82f6 18%, transparent); color: #3b82f6; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>betaR</h1>
+    <span>Key: <kbd id="shortcut">…</kbd></span>
+  </header>
+  <section class="tiles">
+    <button class="tile" id="resumeTile" title="Open the dashboard">
+      <span class="logo resume" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" />
+          <path d="M8.5 13h4M8.5 16.5h6" /><path d="M17.5 11.2l.6 1.3 1.3.6-1.3.6-.6 1.3-.6-1.3-1.3-.6 1.3-.6z" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <span><strong>Resume</strong><small id="resumeTileState">…</small></span>
+    </button>
+    <button class="tile" id="applyTile" title="Open the dashboard">
+      <span class="logo apply" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.5 2.5L10.5 13.5" /><path d="M21.5 2.5l-7 19-4-8-8-4z" />
+        </svg>
+      </span>
+      <span><strong>Auto apply</strong><small id="applyTileState">…</small></span>
+    </button>
+  </section>
+  <section style="padding-top:0;display:flex;gap:8px">
+    <button class="primary" id="openDashboard" style="flex:1">Open dashboard</button>
+    <button id="autoToggle" style="flex:1">Start auto apply</button>
+  </section>
+  <section>
+    <div class="row"><span>Profile</span><span id="account" class="muted">…</span></div>
+    <div id="tokenHelp" class="muted" hidden style="margin:2px 0 6px">
+      Paste the Romva token for your Profile below (the Super Admin makes it on romva.space → Tokens). No sign-in is needed.
+    </div>
+    <div class="row"><span>ChatGPT</span><span id="chatgpt" class="muted">…</span></div>
+    <div class="row" id="chatgptRow" hidden>
+      <button class="primary" id="chatgptSignIn">Sign in to ChatGPT</button>
+      <span class="muted" id="chatgptHelp">answers the form's questions</span>
+    </div>
+    <div id="shortcutHelp" class="warn" hidden>
+      No key is set (another extension may use Alt+B).
+      <button class="link" id="openShortcuts">Set it in Chrome's shortcuts</button>
+    </div>
+    <div class="row">
+      <button class="primary" id="fillTab">Fill this tab</button>
+      <span class="muted">same as the key</span>
+    </div>
+  </section>
+  <section>
+    <div class="row"><strong>Filling now</strong><span id="openCount" class="muted"></span></div>
+    <ul id="open" class="muted"></ul>
+  </section>
+  <section>
+    <div class="row"><strong>Needs you</strong><span id="waitCount" class="muted"></span></div>
+    <ul id="waiting"></ul>
+    <div class="muted" style="margin-top:4px">Finish it on its tab (sign in, answer what is left, submit); the key fills a form again.</div>
+  </section>
+  <section>
+    <strong>Recent</strong>
+    <ul id="events" class="muted events"></ul>
+  </section>
+  <section>
+    <div class="row"><span>Romva token</span></div>
+    <input type="password" id="token" placeholder="rmv_…" autocomplete="off" spellcheck="false" />
+    <div class="row" style="margin-top:8px"><span>romva.space address</span></div>
+    <input type="text" id="apiUrl" />
+    <div class="muted" style="margin-top:6px">Auto apply submits each form by itself (turn that off on the dashboard to submit yourself). A sent application becomes Applied on romva.space.</div>
+  </section>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

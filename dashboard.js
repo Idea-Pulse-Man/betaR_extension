@@ -1,0 +1,714 @@
+/**
+ * betaR's dashboard (the extension's options page, and "Open dashboard" in the
+ * popup): its two parts side by side, as in Romva Apply (altv).
+ *
+ * - Resume: this computer's Resume maker (altv's, unchanged) — what it is doing
+ *   now (maker.js keeps it in storage.session "maker"), which AI sites are signed
+ *   in, and its Start window: order, start No., the Method, each line's AI with
+ *   that AI's settings. Start / Stop save them on romva.space for this computer
+ *   (PUT /api/auto-make/computers/:worker, with the token). The Profile is the token's.
+ * - Auto apply: Start / Stop, its options, the next Ready applications, the tabs
+ *   being filled and the ones that need you (apply/runner.js keeps them).
+ * - Answers: what the Autofill puts in work authorization, EEO and education
+ *   questions for this Profile (apply/answers.js).
+ * Each card has its own log (Resume: maker.js "makerEvents"; Apply: "events") with Clear.
+ */
+
+import { DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, LINK_FIELDS, QUESTION_FIELDS, answersFor, normalizeAnswers, saveAnswers } from './apply/answers.js';
+
+const DEFAULTS = { apiUrl: 'https://www.romva.space' };
+const $ = (id) => document.getElementById(id);
+const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
+
+const AIS = [
+  ['chatgpt', 'ChatGPT'],
+  ['claude', 'Claude'],
+  ['deepseek', 'DeepSeek'],
+  ['gemini', 'Gemini'],
+];
+const NAMES = Object.fromEntries(AIS);
+const CHATGPT_MODELS = {
+  chat: ['GPT-6', 'GPT-6.2', 'GPT-5.6 Sol'],
+  work: ['GPT-6 Sol', 'GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6.1 Sol', 'GPT-6.1 Terra', 'GPT-6 Astra', 'GPT-6 Luna', 'GPT-5.6 Sol', 'Default'],
+};
+const CLAUDE_MODELS = ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'];
+const SITE_DEFAULTS = {
+  chatgpt: { mode: 'chat', model: 'GPT-6', effort: 'high' },
+  claude: { model: 'Opus 5.5', thinking: true },
+  deepseek: { deepThink: true, search: true },
+  gemini: {},
+};
+const SITE_HOME = {
+  chatgpt: 'https://chatgpt.com/',
+  claude: 'https://claude.ai/new',
+  deepseek: 'https://chat.deepseek.com/',
+  gemini: 'https://gemini.google.com/app',
+};
+
+// ---------------------------------------------------------------------------- settings and calls
+async function settings() {
+  const { settings: saved } = await chrome.storage.local.get('settings');
+  return { ...DEFAULTS, ...(saved ?? {}) };
+}
+
+async function saveSettings(patch) {
+  await chrome.storage.local.set({ settings: { ...(await settings()), ...patch } });
+}
+
+/** A call to romva.space with the Romva token (no sign-in, no cookies). */
+async function call(path, { method = 'GET', body } = {}) {
+  const { apiUrl, token } = await settings();
+  if (!token) throw Object.assign(new Error('No Romva token: paste it under Settings.'), { noToken: true });
+  const response = await fetch(`${apiUrl.replace(/\/+$/, '')}${path}`, {
+    method,
+    credentials: 'omit',
+    headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw Object.assign(new Error(data?.error?.message || `romva.space answered ${response.status}`), { status: response.status });
+  return data;
+}
+
+// ---------------------------------------------------------------------------- state
+let me = null; // /api/auth/me with the token: its Profile
+let worker = ''; // this computer's name (maker.js)
+let computer = null; // this computer's row on romva.space
+let order = 'up';
+let method = 'one'; // 'one': the Resume prompt; 'two': Step 1 (information) → Step 2 (Resume)
+let prompts = null; // the Profile's prompts (/api/profiles/:id/prompts): what the Method needs
+let touched = false; // the form was changed here: not overwritten by the server's copy
+const parts = { draft: startPart('deepseek'), resume: startPart('chatgpt'), letter: startPart('chatgpt') };
+
+/** A line: its AI, and every AI's settings as last set on it (saved ones first). */
+function startPart(site, own, models) {
+  const bySite = {};
+  for (const [id] of AIS) bySite[id] = { ...SITE_DEFAULTS[id], ...(models?.[id] ?? {}), ...(id === site ? (own ?? {}) : {}) };
+  return { site, bySite };
+}
+
+const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const minutes = (from) => {
+  const m = Math.max(0, Math.round((Date.now() - from) / 60_000));
+  return m < 1 ? 'just now' : `${m} min`;
+};
+const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'Step 1' : 'Resume');
+/** The step in words, as romva.space names it ("Step 2 of 2 · Resume"…). */
+const stepText = (task) => task.label || stepName(task.step);
+
+/** The lines of the table for the Method: Step 1 and Step 2, or the Resume; then the cover letter. */
+const lines = () =>
+  method === 'two'
+    ? [['draft', 'Step 1 · information'], ['resume', 'Step 2 · Resume'], ['letter', 'Cover letter']]
+    : [['resume', 'Resume'], ['letter', 'Cover letter']];
+
+/** What the Profile lacks for the Method (its prompts, its own template): empty when it can make Resumes that way. */
+function missingPrompts() {
+  if (!prompts) return [];
+  const needs =
+    method === 'two'
+      ? [!prompts.resumeStep1Prompt?.trim() && 'Step 1 prompt', !prompts.resumeStep2Prompt?.trim() && 'Step 2 prompt']
+      : [!prompts.resumePrompt?.trim() && 'Resume prompt'];
+  return [...needs, !prompts.hasOwnTemplate && 'Resume template'].filter(Boolean);
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === 'class') node.className = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+}
+
+function setDot(id, kind) {
+  $(id).className = `dot${kind ? ` ${kind}` : ''}`;
+}
+
+// ---------------------------------------------------------------------------- the AI table
+function select(value, options, onChange) {
+  const node = el('select', { onchange: (event) => onChange(event.target.value) });
+  for (const [key, label] of options) node.append(el('option', { value: key, textContent: label, selected: key === value }));
+  if (!options.some(([key]) => key === value) && value) node.append(el('option', { value, textContent: value, selected: true }));
+  return node;
+}
+
+function check(label, on, onChange) {
+  return el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: on, onchange: (event) => onChange(event.target.checked) }), label);
+}
+
+function renderParts() {
+  const rows = [];
+  for (const [key, title] of lines()) {
+    const part = parts[key];
+    const options = part.bySite[part.site];
+    const set = (changes) => {
+      touched = true;
+      part.bySite[part.site] = { ...options, ...changes };
+      renderParts();
+    };
+    const settingsCell = el('div', { class: 'opts' });
+    if (part.site === 'chatgpt') {
+      const mode = String(options.mode || 'chat');
+      settingsCell.append(
+        select(mode, [['chat', 'Chat'], ['work', 'Work']], (value) => set({ mode: value, model: CHATGPT_MODELS[value]?.[0] ?? '' })),
+        select(String(options.model || ''), (CHATGPT_MODELS[mode] ?? []).map((name) => [name, name]), (value) => set({ model: value })),
+        select(String(options.effort || 'high'), [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], (value) => set({ effort: value })),
+      );
+    } else if (part.site === 'claude') {
+      settingsCell.append(
+        select(String(options.model || CLAUDE_MODELS[0]), CLAUDE_MODELS.map((name) => [name, name]), (value) => set({ model: value })),
+        check('Extended thinking', options.thinking !== false, (on) => set({ thinking: on })),
+      );
+    } else if (part.site === 'deepseek') {
+      settingsCell.append(
+        check('DeepThink', options.deepThink !== false, (on) => set({ deepThink: on })),
+        check('Search', options.search !== false, (on) => set({ search: on })),
+      );
+    } else {
+      settingsCell.append(el('span', { class: 'muted', textContent: "Gemini's own default model" }));
+    }
+    rows.push(
+      el(
+        'tr',
+        {},
+        el('td', { class: 'part', textContent: title }),
+        el(
+          'td',
+          { class: 'ai' },
+          select(part.site, AIS, (value) => {
+            touched = true;
+            part.site = value;
+            renderParts();
+            void renderSites();
+          }),
+        ),
+        el('td', {}, settingsCell),
+      ),
+    );
+  }
+  $('parts').replaceChildren(...rows);
+}
+
+function renderMethod() {
+  $('methodOne').className = method === 'one' ? 'on' : '';
+  $('methodTwo').className = method === 'two' ? 'on' : '';
+  $('methodNote').textContent =
+    method === 'one'
+      ? "One AI writes the Resume with the Profile's Resume prompt."
+      : "Step 1's AI writes the information the Resume needs (company, role, experience); Step 2's AI writes the Resume from it. Each step uses its own prompt from the Profile.";
+  const missing = missingPrompts();
+  $('promptsMsg').hidden = missing.length === 0;
+  $('promptsMsg').textContent = !missing.length
+    ? ''
+    : method === 'two'
+      ? `This Profile has no ${missing.join(' or ')} for Two steps. Add them on romva.space (Profiles → Prompts & Template), or choose One step.`
+      : `This Profile has no ${missing.join(' or ')} yet. Add it on romva.space (Profiles → Prompts & Template).`;
+  renderParts();
+}
+
+function renderOrder() {
+  $('up').className = order === 'up' ? 'on' : '';
+  $('down').className = order === 'down' ? 'on' : '';
+  $('startFrom').placeholder = order === 'up' ? 'lowest' : 'highest';
+  $('orderNote').textContent =
+    (order === 'up' ? 'From the start No. up (450, 451, 452…)' : 'From the start No. down (450, 449, 448…)') +
+    '. Past the end it carries on with what is left. Several computers can work on one Profile from different points: no Resume is made twice.';
+}
+
+/** The form from this computer's saved choices (unless changed here). */
+function fillForm() {
+  if (touched || !computer) return;
+  const choices = computer.choices ?? {};
+  order = computer.order === 'down' ? 'down' : 'up';
+  $('startFrom').value = computer.startFrom ? String(computer.startFrom) : '';
+  method = choices.method === 'two' ? 'two' : 'one';
+  parts.draft = startPart(choices.draftAi ?? 'deepseek', choices.parts?.draft, choices.models);
+  parts.resume = startPart(choices.ai ?? 'chatgpt', choices.parts?.resume, choices.models);
+  parts.letter = startPart(choices.letterAi ?? choices.ai ?? 'chatgpt', choices.parts?.letter, choices.models);
+  renderOrder();
+  renderMethod();
+  // The sign-in chips follow the AIs now chosen.
+  void renderSites();
+}
+
+// ---------------------------------------------------------------------------- the AI sites
+async function siteState(site) {
+  try {
+    if (site === 'chatgpt') {
+      const response = await fetch('https://chatgpt.com/api/auth/session', { credentials: 'include', cache: 'no-store' });
+      if (!response.ok) return 'unknown';
+      const session = await response.json();
+      return session?.user ? 'in' : 'out';
+    }
+    if (site === 'claude') {
+      const response = await fetch('https://claude.ai/api/organizations', { credentials: 'include', cache: 'no-store' });
+      if (response.status === 401 || response.status === 403) return 'out';
+      if (!response.ok) return 'unknown';
+      const organizations = await response.json();
+      return Array.isArray(organizations) && organizations.length ? 'in' : 'unknown';
+    }
+  } catch {
+    return 'unknown';
+  }
+  return 'unknown';
+}
+
+async function renderSites() {
+  const used = [...new Set(lines().map(([key]) => parts[key].site))];
+  const states = await Promise.all(used.map(siteState));
+  $('sites').replaceChildren(
+    ...used.map((site, i) => {
+      const state = states[i];
+      const kind = state === 'in' ? 'ok' : state === 'out' ? 'err' : '';
+      const text = state === 'in' ? 'signed in' : state === 'out' ? 'signed out: sign in' : 'open to check';
+      return el(
+        'a',
+        { href: SITE_HOME[site], target: '_blank', title: `Open ${NAMES[site]} in this Chrome` },
+        el('span', { class: 'pill' }, el('span', { class: `dot ${kind}` }), `${NAMES[site]} · ${text}`),
+      );
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------- the Resume card
+async function renderResume() {
+  const { maker = {} } = await chrome.storage.session.get('maker');
+  const running = Boolean(computer?.running);
+  const now = $('resumeNow');
+  let headline;
+  let detail;
+  let dot;
+  if (maker.taskId) {
+    headline = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${stepText(maker)}`;
+    detail = `with ${NAMES[maker.site] ?? maker.site} · ${minutes(maker.startedAt ?? Date.now())}`;
+    dot = 'busy';
+  } else if (maker.waiting && (maker.pausedUntil ?? 0) > Date.now()) {
+    headline = 'Waiting';
+    detail = `${maker.waiting} Tries again at ${time(maker.pausedUntil)}.`;
+    dot = 'warn';
+  } else if (running) {
+    headline = 'Ready';
+    detail = 'Waiting for the next application (it asks romva.space every 30 seconds).';
+    dot = 'ok';
+  } else {
+    headline = computer ? 'Stopped' : 'Not started yet';
+    detail = 'Choose below and press Start.';
+    dot = '';
+  }
+  const last = maker.last
+    ? el(
+        'div',
+        { class: maker.last.ok ? 'muted' : 'err', style: 'font-size:12px;margin-top:4px' },
+        `Last: #${maker.last.number ?? '?'} ${maker.last.company ?? ''} — ${stepText(maker.last)} ${maker.last.ok ? 'handed in' : `failed: ${maker.last.error ?? ''}`} at ${time(maker.last.at)}`,
+      )
+    : null;
+  // (altv passes `last` even when it is null, which shows "null" after the detail.)
+  now.replaceChildren(...[el('strong', { textContent: headline }), el('span', { class: 'muted', textContent: detail }), last].filter(Boolean));
+  $('resumeState').textContent = maker.taskId ? 'Working' : running ? 'Running' : 'Stopped';
+  setDot('resumeDot', running || maker.taskId ? dot || 'ok' : '');
+  $('start').textContent = running ? 'Save and keep running' : 'Start';
+  // Blocked while the Profile has no prompts for the Method (romva.space refuses it too).
+  $('start').disabled = !me || !worker || missingPrompts().length > 0;
+  $('stop').disabled = !running;
+  if (computer?.status?.note && !maker.taskId) {
+    // Stopped by romva.space (the Profile lost its prompts), or why it waits.
+    $('resumeMsg').className = computer.status.stopped ? 'msg err' : 'msg muted';
+    $('resumeMsg').textContent = computer.status.stopped ? `Stopped by romva.space: ${computer.status.note}` : computer.status.note;
+  }
+}
+
+// ---------------------------------------------------------------------------- the Auto apply card
+async function focusTab(tabId) {
+  try {
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const row = (text, ...actions) => el('li', {}, el('span', { textContent: text, title: text }), actions.length ? el('span', { style: 'display:flex;gap:10px' }, ...actions) : null);
+const link = (text, onClick) => el('button', { class: 'link', textContent: text, onclick: onClick });
+
+const AUTO_DEFAULTS = { submit: true, limit: 25, pauseSec: 20, maxMinutes: 12 };
+async function autoSettings() {
+  const { autoApplySettings } = await chrome.storage.local.get('autoApplySettings');
+  return { ...AUTO_DEFAULTS, ...(autoApplySettings ?? {}) };
+}
+
+let optionsTouched = false; // a number being typed: not overwritten meanwhile
+
+function renderOptNote(s) {
+  $('optNote').textContent =
+    s.submit !== false
+      ? 'Each form is filled and submitted by itself. One that needs you (a sign-in, a captcha, a question nobody could answer, a form the site would not take) stays open under Needs you, and the next one starts.'
+      : 'Each form is filled, then left open for you to check and submit; the next one starts.';
+}
+
+async function renderOptions() {
+  if (optionsTouched) return;
+  const s = await autoSettings();
+  $('optSubmit').checked = s.submit !== false;
+  $('optLimit').value = String(s.limit);
+  $('optPause').value = String(s.pauseSec);
+  $('optMinutes').value = String(s.maxMinutes);
+  renderOptNote(s);
+}
+
+async function saveOptions() {
+  const settings = {
+    submit: $('optSubmit').checked,
+    limit: Number($('optLimit').value),
+    pauseSec: Number($('optPause').value),
+    maxMinutes: Number($('optMinutes').value),
+  };
+  const answer = await send({ type: 'auto-settings', settings });
+  optionsTouched = false;
+  if (answer?.settings) renderOptNote(answer.settings);
+  await renderOptions();
+}
+
+async function renderApply() {
+  const { applyJobs = {} } = await chrome.storage.session.get('applyJobs');
+  const { autoApply = {}, needsYou = {} } = await chrome.storage.local.get(['autoApply', 'needsYou']);
+  const settings = await autoSettings();
+  const open = Object.values(applyJobs);
+  const current = open.find((job) => job.mode === 'auto') ?? null;
+  const needs = Object.values(needsYou).sort((a, b) => b.at - a.at);
+  const running = Boolean(autoApply.running);
+
+  let headline;
+  let detail;
+  let dot;
+  if (current) {
+    headline = `${current.company} — ${current.role}`;
+    detail = `${current.step || 'Working'} · ${minutes(current.startedAt ?? Date.now())}`;
+    dot = 'busy';
+  } else if (running && autoApply.note === 'waiting') {
+    headline = 'Waiting for Ready applications';
+    detail = 'None left: betaR looks again every 2 minutes (the Resume maker makes more).';
+    dot = 'warn';
+  } else if (running && autoApply.note) {
+    headline = 'Waiting';
+    detail = autoApply.note;
+    dot = 'warn';
+  } else if (running) {
+    const wait = Math.ceil(((autoApply.nextAt ?? 0) - Date.now()) / 1000);
+    headline = 'Next application';
+    detail = wait > 0 ? `starts in ${wait} s` : 'starting…';
+    dot = 'ok';
+  } else {
+    headline = 'Stopped';
+    detail = me ? 'Press Start: betaR applies to the Ready applications on romva.space, one after another.' : 'Paste the Romva token under Settings first.';
+    dot = '';
+  }
+  const count = running
+    ? el('div', { class: 'muted', style: 'font-size:12px;margin-top:4px' }, `This run: ${autoApply.count ?? 0} of ${settings.limit} applied`)
+    : null;
+  $('applyNow').replaceChildren(...[el('strong', { textContent: headline }), el('span', { class: 'muted', textContent: detail }), count].filter(Boolean));
+  $('applyState').textContent = running ? (current ? 'Applying' : 'Running') : needs.length ? `${needs.length} need you` : 'Stopped';
+  setDot('applyDot', running ? dot || 'ok' : needs.length ? 'warn' : '');
+  $('autoStart').disabled = running || !me;
+  $('autoStop').disabled = !running;
+
+  $('open').replaceChildren(
+    ...(open.length
+      ? open.map((job) => row(`${job.mode === 'auto' ? 'Auto · ' : ''}${job.company} — ${job.role}${job.step ? ` · ${job.step}` : ''}`, link('Show', () => focusTab(job.tabId))))
+      : [row('Nothing. Start auto apply, press Apply on romva.space, or the key on a form.')]),
+  );
+  $('needs').replaceChildren(
+    ...(needs.length
+      ? needs.map((job) =>
+          row(
+            `${job.company} — ${job.role}: ${job.reason}`,
+            link('Open', async () => {
+              if (!(await focusTab(job.tabId))) await chrome.tabs.create({ url: job.jobUrl });
+            }),
+            link('Forget', () => send({ type: 'needs-forget', bidId: job.bidId })),
+          ),
+        )
+      : [row('None.')]),
+  );
+  $('needsCount').textContent = needs.length ? `(${needs.length})` : '';
+  $('forgetAll').hidden = needs.length < 2;
+  const [command] = (await chrome.commands.getAll()).filter((c) => c.name === 'fill-form');
+  $('shortcut').textContent = command?.shortcut || 'not set';
+}
+
+/** Next up again shortly (several changes in a row ask romva.space once). */
+let nextTimer = 0;
+function nextSoon() {
+  clearTimeout(nextTimer);
+  nextTimer = setTimeout(() => void renderNext(), 1500);
+}
+
+/** The next Ready applications on romva.space (what auto apply takes next). */
+async function renderNext() {
+  if (!me) {
+    $('nextUp').replaceChildren(row('Paste the Romva token under Settings.'));
+    $('nextCount').textContent = '';
+    return;
+  }
+  const { autoApply = {}, needsYou = {} } = await chrome.storage.local.get(['autoApply', 'needsYou']);
+  const skip = [...new Set([...(autoApply.running ? autoApply.tried ?? [] : []), ...Object.keys(needsYou)])].slice(-150);
+  try {
+    const ready = (await call(`/api/auto-make/apply/next?limit=5&skip=${skip.join(',')}`))?.jobs ?? [];
+    $('nextUp').replaceChildren(
+      ...(ready.length
+        ? ready.map((job) => row(`#${job.number ?? '?'} ${job.company} — ${job.role}`, link('Open', () => send({ type: 'apply-one', bidId: job.bidId }))))
+        : [row('No Ready application (a Draft of the last 14 days with a job link, its Resume and its cover letter).')]),
+    );
+    $('nextCount').textContent = ready.length ? `(${ready.length}${ready.length === 5 ? '+' : ''})` : '';
+  } catch (error) {
+    $('nextUp').replaceChildren(row(error.message));
+    $('nextCount').textContent = '';
+  }
+}
+
+// ---------------------------------------------------------------------------- the two logs
+const logItems = (entries) =>
+  entries.length
+    ? entries.map((event) =>
+        el(
+          'li',
+          { class: event.kind === 'error' ? 'err' : event.kind === 'warn' ? 'warn' : event.kind === 'ok' ? 'ok' : '' },
+          el('span', { textContent: `${time(event.at)}  ${event.text}`, title: event.text }),
+        ),
+      )
+    : [row('Nothing yet.')];
+
+async function renderLogs() {
+  const { events = [], makerEvents = [] } = await chrome.storage.local.get(['events', 'makerEvents']);
+  $('resumeLog').replaceChildren(...logItems(makerEvents));
+  $('applyLog').replaceChildren(...logItems(events));
+}
+
+// ---------------------------------------------------------------------------- the Answers card
+let answersTouched = false;
+let shownAnswers = null;
+const answerProfileId = () => me?.token?.profile?.id || '_default';
+
+function answerField(group, field, value) {
+  const touch = () => {
+    answersTouched = true;
+  };
+  const input = field.options ? select(value, field.options.map((option) => [option, option]), touch) : el('input', { type: 'text', value: value ?? '', oninput: touch });
+  input.dataset.group = group;
+  input.dataset.key = field.key;
+  return el('label', {}, field.label, input);
+}
+
+async function renderAnswers(force = false) {
+  if (answersTouched && !force) return;
+  const answers = await answersFor(answerProfileId());
+  shownAnswers = answers;
+  $('answers').replaceChildren(
+    el('h4', { textContent: 'Work eligibility' }),
+    ...QUESTION_FIELDS.map((field) => answerField('questions', field, answers.questions[field.key])),
+    el('h4', { textContent: 'Voluntary EEO' }),
+    ...EEO_FIELDS.map((field) => answerField('eeo', field, answers.eeo[field.key])),
+    el('h4', { textContent: 'Education' }),
+    ...EDUCATION_FIELDS.map((field) => answerField('education', field, answers.education[field.key])),
+    el('h4', { textContent: "Links (empty: the Profile's own)" }),
+    ...LINK_FIELDS.map((field) => answerField('links', field, answers.links[field.key])),
+  );
+  const profile = me?.token?.profile;
+  const saved = answers.saved.length ? ` · ${answers.saved.length} answer(s) saved from the Autofill window` : '';
+  $('answersWho').textContent = `${profile ? `${profile.name}: ` : ''}what the form gets for work authorization, sponsorship, EEO and education questions${saved}`;
+}
+
+function readAnswersForm() {
+  const out = { questions: {}, eeo: {}, education: {}, links: {}, saved: shownAnswers?.saved ?? [] };
+  for (const node of $('answers').querySelectorAll('[data-group]')) out[node.dataset.group][node.dataset.key] = node.value;
+  return normalizeAnswers(out);
+}
+
+
+// ---------------------------------------------------------------------------- romva.space
+async function loadServer() {
+  const current = await settings();
+  if (document.activeElement !== $('token')) $('token').value = current.token ?? '';
+  if (document.activeElement !== $('apiUrl')) $('apiUrl').value = current.apiUrl;
+  const answer = await send({ type: 'maker-worker' });
+  worker = answer?.worker ?? '';
+  $('worker').textContent = worker || 'this computer';
+  try {
+    me = await call('/api/auth/me');
+    const profile = me?.token?.profile;
+    $('profile').textContent = profile ? `Profile: ${profile.name}` : 'Token works';
+    const expiresAt = me?.token?.expiresAt ? new Date(me.token.expiresAt) : null;
+    const days = expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000) : null;
+    setDot('profileDot', days !== null && days <= 7 ? 'warn' : 'ok');
+    $('profile').title = expiresAt ? `The token expires ${expiresAt.toLocaleDateString()}` : '';
+    $('who').textContent = profile ? `Resumes and applications for ${profile.name}, on ${(await settings()).apiUrl.replace(/^https?:\/\//, '')}` : '';
+    $('tokenNotice').hidden = true;
+    // The Profile's prompts: what the Method needs (the token may read its own Profile's).
+    prompts = profile?.id ? await call(`/api/profiles/${encodeURIComponent(profile.id)}/prompts`).catch(() => null) : null;
+    const rows = await call('/api/auto-make/computers');
+    computer = (Array.isArray(rows) ? rows : []).find((r) => r.worker === worker) ?? null;
+    setDot('computerDot', computer?.online ? 'ok' : computer ? 'warn' : '');
+    fillForm();
+    await renderAnswers();
+  } catch (error) {
+    me = null;
+    computer = null;
+    $('profile').textContent = error.noToken ? 'No token' : error.status === 401 ? 'Token refused' : 'Cannot reach romva.space';
+    $('profile').title = error.message;
+    setDot('profileDot', 'err');
+    setDot('computerDot', '');
+    $('who').textContent = error.message;
+    $('tokenNotice').hidden = !error.noToken && error.status !== 401;
+  }
+  await renderResume();
+  const hadMe = loadServer.hadMe;
+  loadServer.hadMe = Boolean(me);
+  await renderApply();
+  if (!hadMe && me) void renderNext();
+}
+
+async function save(running) {
+  $('resumeMsg').className = 'msg muted';
+  $('resumeMsg').textContent = running ? 'Starting…' : 'Stopping…';
+  try {
+    const draft = parts.draft.bySite[parts.draft.site];
+    const resume = parts.resume.bySite[parts.resume.site];
+    const letter = parts.letter.bySite[parts.letter.site];
+    const number = Number($('startFrom').value);
+    const body = {
+      running,
+      profileId: me?.token?.profile?.id ?? null,
+      order,
+      startFrom: Number.isInteger(number) && number > 0 ? number : null,
+      choices: {
+        method,
+        ai: parts.resume.site,
+        draftAi: parts.draft.site,
+        letterAi: parts.letter.site,
+        // Per AI too, for what reads only that: the Resume's settings win when two lines use one AI.
+        models: {
+          ...SITE_DEFAULTS,
+          ...(method === 'two' ? { [parts.draft.site]: draft } : {}),
+          [parts.letter.site]: letter,
+          [parts.resume.site]: resume,
+        },
+        parts: { draft, resume, letter },
+      },
+    };
+    computer = await call(`/api/auto-make/computers/${encodeURIComponent(worker)}`, { method: 'PUT', body });
+    touched = false;
+    if (running) await send({ type: 'maker-run' });
+    $('resumeMsg').textContent = running ? 'Running: it starts on the next application now.' : 'Stopped.';
+  } catch (error) {
+    $('resumeMsg').className = 'msg err';
+    $('resumeMsg').textContent = `Could not ${running ? 'start' : 'stop'}: ${error.message}`;
+  }
+  await renderResume();
+}
+
+// ---------------------------------------------------------------------------- events
+$('version').textContent = chrome.runtime.getManifest().version;
+$('up').addEventListener('click', () => {
+  touched = true;
+  order = 'up';
+  renderOrder();
+});
+$('down').addEventListener('click', () => {
+  touched = true;
+  order = 'down';
+  renderOrder();
+});
+$('startFrom').addEventListener('input', () => {
+  touched = true;
+});
+for (const [id, value] of [['methodOne', 'one'], ['methodTwo', 'two']]) {
+  $(id).addEventListener('click', () => {
+    touched = true;
+    method = value;
+    renderMethod();
+    void renderSites();
+    void renderResume();
+  });
+}
+$('start').addEventListener('click', () => save(true));
+$('stop').addEventListener('click', () => save(false));
+$('shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+$('clearResumeLog').addEventListener('click', () => chrome.storage.local.set({ makerEvents: [] }));
+$('clearApplyLog').addEventListener('click', () => chrome.storage.local.set({ events: [] }));
+$('optSubmit').addEventListener('change', () => {
+  optionsTouched = true;
+  void saveOptions();
+});
+for (const id of ['optLimit', 'optPause', 'optMinutes']) {
+  $(id).addEventListener('input', () => {
+    optionsTouched = true;
+  });
+  $(id).addEventListener('change', () => void saveOptions());
+}
+$('autoStart').addEventListener('click', async () => {
+  $('autoMsg').className = 'msg muted';
+  $('autoMsg').textContent = 'Starting…';
+  const answer = await send({ type: 'auto-start' });
+  $('autoMsg').className = answer?.ok ? 'msg muted' : 'msg err';
+  $('autoMsg').textContent = answer?.ok ? 'Running: keep its window open (and not minimized).' : `Could not start: ${answer?.error ?? 'no answer from betaR'}`;
+  await renderApply();
+});
+$('autoStop').addEventListener('click', async () => {
+  $('autoMsg').className = 'msg muted';
+  $('autoMsg').textContent = 'Stopping…';
+  const answer = await send({ type: 'auto-stop' });
+  $('autoMsg').textContent = answer?.ok ? 'Stopped.' : `Could not stop: ${answer?.error ?? 'no answer from betaR'}`;
+  await renderApply();
+});
+$('forgetAll').addEventListener('click', async () => {
+  const { needsYou = {} } = await chrome.storage.local.get('needsYou');
+  const count = Object.keys(needsYou).length;
+  if (!count || !window.confirm(`Forget all ${count} applications that need you? Their tabs stay open; nothing changes on romva.space.`)) return;
+  await send({ type: 'needs-forget-all' });
+});
+$('answersSave').addEventListener('click', async () => {
+  await saveAnswers(answerProfileId(), readAnswersForm());
+  answersTouched = false;
+  $('answersMsg').textContent = 'Saved: the next form gets these answers.';
+  await renderAnswers(true);
+});
+$('answersReset').addEventListener('click', async () => {
+  if (!window.confirm('Put every answer back to the confirmed answers? Answers saved from the Autofill window are kept.')) return;
+  await saveAnswers(answerProfileId(), { ...DEFAULT_ANSWERS, saved: shownAnswers?.saved ?? [] });
+  answersTouched = false;
+  $('answersMsg').textContent = 'Back to the confirmed answers.';
+  await renderAnswers(true);
+});
+$('token').addEventListener('change', async (event) => {
+  await saveSettings({ token: event.target.value.trim() });
+  await loadServer();
+});
+$('apiUrl').addEventListener('change', async (event) => {
+  await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });
+  await loadServer();
+});
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.maker) void renderResume();
+  if (changes.applyJobs || changes.autoApply || changes.needsYou || changes.autoApplySettings) void renderApply();
+  if (changes.needsYou || changes.autoApply?.newValue?.tried?.length !== changes.autoApply?.oldValue?.tried?.length) nextSoon();
+  if (changes.autoApplySettings) void renderOptions();
+  if (changes.events || changes.makerEvents) void renderLogs();
+});
+
+renderOrder();
+renderParts();
+void loadServer();
+void renderSites();
+void renderApply();
+void renderOptions();
+void renderLogs();
+void renderNext();
+setInterval(loadServer, 15_000);
+setInterval(renderApply, 5_000);
+setInterval(renderNext, 30_000);
+setInterval(renderResume, 10_000);
+setInterval(renderSites, 60_000);

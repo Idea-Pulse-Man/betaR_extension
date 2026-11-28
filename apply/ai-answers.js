@@ -1,0 +1,288 @@
+/**
+ * betaR — ChatGPT's answers to an application form's open questions.
+ *
+ * The Autofill window on the job page (JobMach's) builds the prompt from its
+ * prompt kit (autofill/application-autofill-kit.js: the job post, the Resume
+ * JSON, the Profile and the questions) and queues it (POST
+ * /api/autogen/answer-tasks, served by apply/bridge.js). Here each one is asked
+ * in a new temporary ChatGPT chat, in a small window of its own that closes by
+ * itself (chatgpt.js, as altv does), its JSON answer is read, and the Autofill
+ * picks it up (GET /api/autogen/answer-tasks/:id) and fills the form.
+ *
+ * One chat at a time; the others wait their turn. Kept in storage.session, so
+ * a restarted worker still knows the chat it is waiting for.
+ */
+
+import { note } from './romva.js';
+
+const CHAT_URL = 'https://chatgpt.com/?temporary-chat=true';
+const KEY = 'answerTasks';
+/** A little over chatgpt.js's own 10 minutes for an answer. */
+const ANSWER_LIMIT_MS = 12 * 60_000;
+/** Finished tasks are forgotten after this long. */
+const KEEP_MS = 2 * 60 * 60_000;
+
+let cache = null;
+
+async function load() {
+  if (!cache) {
+    const stored = await chrome.storage.session.get(KEY).catch(() => ({}));
+    cache = stored?.[KEY] && typeof stored[KEY] === 'object' ? stored[KEY] : { next: 1, tasks: {} };
+    cache.tasks ??= {};
+    cache.next ??= 1;
+  }
+  return cache;
+}
+
+async function store() {
+  const all = await load();
+  const cutoff = Date.now() - KEEP_MS;
+  for (const [id, task] of Object.entries(all.tasks)) {
+    if (['completed', 'failed', 'cancelled'].includes(task.status) && (task.finishedAt ?? 0) < cutoff) delete all.tasks[id];
+  }
+  await chrome.storage.session.set({ [KEY]: all }).catch(() => undefined);
+}
+
+function publicTask(task, ahead = 0) {
+  return {
+    id: task.id,
+    applicationId: task.applicationId,
+    status: task.status,
+    error: task.error || '',
+    answers: task.answers || null,
+    questions: Array.isArray(task.questions) ? task.questions : [],
+    createdAt: task.createdAt,
+    claimedAt: task.claimedAt || null,
+    queueAhead: ahead,
+  };
+}
+
+export async function enqueue({ applicationId, prompt, questions, label = '' }) {
+  const all = await load();
+  const id = all.next++;
+  all.tasks[id] = {
+    id,
+    applicationId,
+    prompt: String(prompt || ''),
+    questions: Array.isArray(questions) ? questions : [],
+    label,
+    status: 'queued',
+    createdAt: new Date().toISOString(),
+    answers: null,
+    error: '',
+  };
+  await store();
+  void pump();
+  return publicTask(all.tasks[id]);
+}
+
+export async function getTask(id) {
+  const all = await load();
+  const task = all.tasks[id];
+  if (!task) return null;
+  const ahead = task.status === 'queued' ? Object.values(all.tasks).filter((t) => t.status === 'queued' && t.id < task.id).length : 0;
+  return publicTask(task, ahead);
+}
+
+/** Questions still being asked for this application (the dashboard says "asking ChatGPT"). */
+export async function busyFor(applicationId) {
+  const all = await load();
+  return Object.values(all.tasks).some((t) => t.applicationId === applicationId && (t.status === 'queued' || t.status === 'generating'));
+}
+
+async function finish(task, changes) {
+  Object.assign(task, changes, { finishedAt: Date.now() });
+  const windowId = task.windowId;
+  task.windowId = null; // first, so closing it is not taken for a closed window
+  if (windowId) await chrome.windows.remove(windowId).catch(() => undefined);
+  await store();
+  void pump();
+}
+
+export async function cancel(id) {
+  const all = await load();
+  const task = all.tasks[id];
+  if (!task || !['queued', 'generating'].includes(task.status)) return;
+  await finish(task, { status: 'cancelled' });
+}
+
+function waitForTabLoaded(tabId, timeoutMs = 60_000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      reject(new Error('chatgpt.com did not load.'));
+    }, timeoutMs);
+    function listener(id, info) {
+      if (id === tabId && info.status === 'complete') {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.get(tabId).then((tab) => {
+      if (tab.status === 'complete') listener(tabId, { status: 'complete' });
+    }, () => undefined);
+  });
+}
+
+/**
+ * A new temporary ChatGPT chat with the message; the answer comes back later as a
+ * runtime message (chatgpt-answer / chatgpt-error). A visible, unfocused window rather
+ * than a background tab: a hidden page may be slowed.
+ */
+async function startChat(message, requestId) {
+  const win = await chrome.windows.create({ url: CHAT_URL, type: 'popup', focused: false, width: 520, height: 720, left: 40, top: 40 });
+  const tabId = win.tabs[0].id;
+  try {
+    await waitForTabLoaded(tabId);
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['chatgpt.js'] });
+    await chrome.scripting.executeScript({ target: { tabId }, func: (text, id) => window.__romvaAsk(text, id), args: [message, requestId] });
+  } catch (error) {
+    await chrome.windows.remove(win.id).catch(() => undefined);
+    throw error;
+  }
+  return win.id;
+}
+
+let pumping = false;
+
+/** Starts the next waiting question set, unless one is being answered. */
+export async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    const all = await load();
+    const tasks = Object.values(all.tasks);
+    if (tasks.some((t) => t.status === 'generating')) return;
+    const next = tasks.filter((t) => t.status === 'queued').sort((a, b) => a.id - b.id)[0];
+    if (!next) return;
+    next.status = 'generating';
+    next.claimedAt = new Date().toISOString();
+    next.startedAt = Date.now();
+    next.requestId = `betar-answer-${next.id}-${crypto.randomUUID()}`;
+    await store();
+    try {
+      const windowId = await startChat(next.prompt, next.requestId);
+      if (next.status === 'generating') {
+        next.windowId = windowId;
+        await store();
+      } else {
+        await chrome.windows.remove(windowId).catch(() => undefined); // cancelled meanwhile
+      }
+    } catch (error) {
+      await finish(next, { status: 'failed', error: `ChatGPT could not be asked: ${error.message}` });
+      await note(`ChatGPT could not be asked: ${error.message}`, 'error');
+    }
+  } finally {
+    pumping = false;
+  }
+}
+
+/** The first JSON value in ChatGPT's answer: the whole text, a ```json block, or the outermost {…}. */
+export function extractJson(text) {
+  const raw = String(text ?? '').trim();
+  const tries = [];
+  const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) tries.push(fence[1]);
+  tries.push(raw);
+  const first = raw.indexOf('{');
+  const last = raw.lastIndexOf('}');
+  if (first >= 0 && last > first) tries.push(raw.slice(first, last + 1));
+  for (const candidate of tries) {
+    try {
+      return JSON.parse(candidate.trim());
+    } catch {
+      // the next one
+    }
+  }
+  // Balanced braces from each "{": an answer with words around the JSON.
+  for (let start = raw.indexOf('{'); start >= 0; start = raw.indexOf('{', start + 1)) {
+    let depth = 0;
+    let inString = false;
+    for (let i = start; i < raw.length; i++) {
+      const c = raw[i];
+      if (inString) {
+        if (c === '\\') i++;
+        else if (c === '"') inString = false;
+      } else if (c === '"') inString = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) {
+        try {
+          return JSON.parse(raw.slice(start, i + 1));
+        } catch {
+          break;
+        }
+      }
+    }
+  }
+  throw new Error("ChatGPT's answer was not the JSON asked for.");
+}
+
+/** ChatGPT's answer in the shape the Autofill reads: { applicationId, answers: [{ id, value, alternatives, confidence }] }. */
+export function parseAnswers(text, applicationId) {
+  const data = extractJson(text);
+  const list = Array.isArray(data) ? data : Array.isArray(data?.answers) ? data.answers : null;
+  if (!list) throw new Error("ChatGPT's answer had no list of answers.");
+  const answers = list
+    .filter((item) => item && typeof item === 'object' && String(item.id ?? '').trim())
+    .map((item) => ({
+      id: String(item.id),
+      value: item.value ?? item.answer ?? '',
+      alternatives: Array.isArray(item.alternatives) ? item.alternatives : [],
+      confidence: item.confidence || 'high',
+    }));
+  return { applicationId, answers };
+}
+
+/** chatgpt.js answered (or could not). False: not one of these chats. */
+export async function onChatMessage(message, sender) {
+  const all = await load();
+  const task = Object.values(all.tasks).find((t) => t.requestId && t.requestId === message.requestId);
+  if (!task) return false;
+  if (task.status !== 'generating') {
+    // Cancelled or given up meanwhile: only the chat is closed.
+    const windowId = task.windowId ?? sender.tab?.windowId;
+    task.windowId = null;
+    if (windowId) await chrome.windows.remove(windowId).catch(() => undefined);
+    await store();
+    return true;
+  }
+  if (!task.windowId && sender.tab?.windowId) task.windowId = sender.tab.windowId;
+  if (message.type === 'chatgpt-error') {
+    // ChatGPT itself (signed out, a "verify you are human" check): the popup shows it by its Sign in button.
+    if (message.unavailable) await chrome.storage.local.set({ chatgptProblem: message.error });
+    await note(`ChatGPT could not answer: ${message.error}`, 'error');
+    await finish(task, { status: 'failed', error: String(message.error || 'ChatGPT could not answer.') });
+    return true;
+  }
+  await chrome.storage.local.remove('chatgptProblem');
+  try {
+    const answers = parseAnswers(message.answer, task.applicationId);
+    await finish(task, { status: 'completed', answers });
+    await note(`ChatGPT answered ${answers.answers.length} of ${task.questions.length} question(s)`);
+  } catch (error) {
+    await finish(task, { status: 'failed', error: error.message });
+    await note(error.message, 'error');
+  }
+  return true;
+}
+
+/** The ChatGPT window closed by hand: that question set failed (the Autofill says so; Check again asks once more). */
+export async function onWindowRemoved(windowId) {
+  const all = await load();
+  const task = Object.values(all.tasks).find((t) => t.status === 'generating' && t.windowId === windowId);
+  if (task) await finish(task, { status: 'failed', error: 'The ChatGPT window was closed.' });
+}
+
+/** A chat that never answered is given up; the next one starts. */
+export async function checkTimeouts() {
+  const all = await load();
+  for (const task of Object.values(all.tasks)) {
+    if (task.status === 'generating' && Date.now() - (task.startedAt ?? 0) > ANSWER_LIMIT_MS) {
+      await finish(task, { status: 'failed', error: 'ChatGPT took too long to answer.' });
+      await note('ChatGPT took too long to answer.', 'error');
+    }
+  }
+  void pump();
+}
