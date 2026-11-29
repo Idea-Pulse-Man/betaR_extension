@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>betaR Defaults mockup</title>
+<style>
+  .t-dark{--bg:#0b1120;--card:#111827;--fg:#e5e7eb;--muted:#94a3b8;--line:#1f2937;--soft:#0f172a;--green:#34d399;--green-ink:#052e22;--blue:#60a5fa;--amber:#fbbf24;--red:#f87171;--purple:#c4b5fd;--chip-green:rgba(52,211,153,.14);--chip-blue:rgba(96,165,250,.16);--chip-amber:rgba(251,191,36,.16);--chip-purple:rgba(196,181,253,.16);--chip-gray:rgba(148,163,184,.16);--chip-red:rgba(248,113,113,.16)}
+  .t-light{--bg:#f6f7f9;--card:#ffffff;--fg:#0f172a;--muted:#5b6b80;--line:#e2e8f0;--soft:#f1f5f9;--green:#047857;--green-ink:#ecfdf5;--blue:#1d4ed8;--amber:#b45309;--red:#b91c1c;--purple:#6d28d9;--chip-green:#d1fae5;--chip-blue:#dbeafe;--chip-amber:#fef3c7;--chip-purple:#ede9fe;--chip-gray:#e2e8f0;--chip-red:#fee2e2}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  a{color:var(--blue)}
+  button,select,input{font:inherit}
+  .wrap{max-width:1320px;margin:0 auto;padding:20px 20px 48px;display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+  .muted{color:var(--muted)}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+  .btn{padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+  .btn.primary{background:var(--green);border-color:var(--green);color:var(--green-ink);font-weight:600}
+  .btn.small{padding:3px 10px;font-size:12px}
+  .btn.dashed{border-style:dashed;background:none;font-size:12px;padding:5px 12px}
+  .btn:disabled{opacity:.5;cursor:default}
+  .chip{padding:1px 8px;border-radius:999px;font-size:12px;white-space:nowrap}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:9px 0;border-bottom:1px dashed var(--line)}
+  .row label{flex:1 1 260px;min-width:0}
+  .row .val{flex:1 1 240px;min-width:0}
+  .row .val input,.row .val select{width:100%;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--fg)}
+  .row .side{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;min-width:150px}
+  .views{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .views .btn.on{background:var(--soft);font-weight:700;border-color:var(--green)}
+  .tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line)}
+  .tabs button{border:0;background:none;padding:10px 14px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}
+  .tabs button.on{color:var(--fg);border-bottom-color:var(--green);font-weight:700}
+  .layout{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+  .menu{flex:1 1 240px;max-width:280px;min-width:220px;padding:10px;display:flex;flex-direction:column;gap:10px}
+  .menu h4{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:4px 8px;font-weight:600}
+  .menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-radius:8px;padding:8px 10px;cursor:pointer;background:transparent;color:var(--fg)}
+  .menu button.on{background:var(--soft);font-weight:700}
+  .menu .badge{margin-left:auto;font-size:11px;color:var(--muted)}
+  main.content{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:14px}
+  h1{margin:0;font-size:20px} h2{margin:0;font-size:15px}
+  pre{margin:0;max-height:420px;overflow:auto;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{border:0;padding:6px 12px;cursor:pointer;background:var(--card);color:var(--fg)}
+  .grid3{display:grid;grid-template-columns:minmax(180px,1.4fr) minmax(140px,1fr) minmax(140px,1fr);min-width:560px}
+  .grid3 > div{padding:9px 12px;border-bottom:1px solid var(--line)}
+  .static{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+  .steps{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+  .steps > .card{flex:1 1 260px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+  code,.mono{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+</style>
+</head>
+<body class="t-dark">
+<div class="wrap">
+  <div class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 14px">
+    <b>betaR · shared answer defaults</b>
+    <span class="muted" style="font-size:13px">Mockup, not built yet. Sample person: Jordan Tester (made up).</span>
+    <div class="views" style="margin-left:auto" id="views"></div>
+    <button class="btn small" data-act="theme">Light / dark</button>
+  </div>
+  <div id="app"></div>
+</div>
+
+<template id="first-load">
+  <div class="static">
+    <div><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">First time on this computer</div>
+    <h1 style="font-size:24px">Paste the token: the Profile and its defaults load</h1></div>
+    <div class="steps">
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <b>1 · Settings → Romva token</b>
+        <label class="muted" for="tok" style="font-size:12px">Romva token</label>
+        <input id="tok" type="password" value="rmv_0123456789abcdef" style="padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--fg)">
+        <div class="muted" style="font-size:13px">The Super Admin makes it on romva.space → Tokens. One token = one Profile.</div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:6px">
+        <b>2 · betaR loads</b>
+        <div><b style="color:var(--green)">✓</b> Profile: Jordan Tester (name, email, phone, address, links)</div>
+        <div><b style="color:var(--green)">✓</b> Defaults: version 12 from romva.space, saved today 10:41 by chrome · 0fde9aef</div>
+        <div><b style="color:var(--green)">✓</b> 12 job sites' default forms</div>
+        <div><b style="color:var(--green)">✓</b> 5 saved answers</div>
+        <div><b style="color:var(--green)">✓</b> Job-site password (encrypted on romva.space)</div>
+        <div class="muted" style="font-size:13px">A copy stays in this Chrome, so auto apply works even if romva.space is slow.</div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <b>3 · Defaults page</b>
+        <div style="padding:10px 12px;border-radius:10px;background:var(--chip-amber);color:var(--amber)">2 personal fields are not on the Profile: Preferred name, Portfolio / website. They are highlighted for you to fill in.</div>
+        <div style="padding:10px 12px;border-radius:10px;background:var(--chip-green);color:var(--green)">Everything else is filled: from the Profile, the common answers, and each site's own answers.</div>
+        <button class="btn primary" data-act="view" data-arg="defaults" style="align-self:flex-start;margin-top:auto">Open Defaults</button>
+      </div>
+    </div>
+    <div class="muted" style="font-size:13px">No defaults on romva.space yet for this Profile? betaR uploads this computer's current Answers (1.2.0) as version 1, so nothing typed before is lost.</div>
+  </div>
+</template>
+
+<template id="clash">
+  <div class="static">
+    <div><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">When two bidders change the same answer</div>
+    <h1 style="font-size:24px">Nothing is overwritten without being seen</h1></div>
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--chip-red);color:var(--red)">
+      <span class="dot" style="width:10px;height:10px;background:var(--red)"></span>
+      <span><b>Saved meanwhile on romva.space: version 13 by Qt app · Maria.</b> 2 of your unsaved changes are on the same answers.</span>
+    </div>
+    <div class="card" style="padding:0;overflow-x:auto">
+      <div class="grid3">
+        <div class="muted" style="font-size:12px">Answer</div><div class="muted" style="font-size:12px">Yours (this computer)</div><div class="muted" style="font-size:12px">On romva.space (v13, Maria)</div>
+        <div>All sites · Desired salary</div><div><span class="chip" style="border:1px solid var(--green);background:var(--chip-green);color:var(--fg);padding:4px 10px">155000</span></div><div><span class="chip" style="border:1px solid var(--line);padding:4px 10px">160000</span></div>
+        <div style="border-bottom:0">Workday · How Did You Hear About Us?</div><div style="border-bottom:0"><span class="chip" style="border:1px solid var(--line);padding:4px 10px">LinkedIn</span></div><div style="border-bottom:0"><span class="chip" style="border:1px solid var(--green);background:var(--chip-green);color:var(--fg);padding:4px 10px">Company Career Site</span></div>
+      </div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn primary">Save my choices as v14</button><button class="btn">Keep all mine</button><button class="btn">Take all theirs</button></div>
+    <div class="muted" style="font-size:13px;border-top:1px dashed var(--line);padding-top:12px">How it works: every save carries the version it started from. romva.space refuses a save made on an older version (409) and sends the newer one back; betaR shows only the answers both of you changed. Your other changes, and theirs, are kept as they are. Try it live on the Defaults page: "Another bidder saves on romva.space".</div>
+  </div>
+</template>
+
+<template id="plan">
+  <div class="static" style="font-size:15px;line-height:1.6">
+    <div><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">Plan · not built yet</div>
+    <h1 style="font-size:30px;line-height:1.2">Shared answer defaults in betaR</h1>
+    <p class="muted" style="margin:6px 0 0">Each job site gets a default form in its own words. Pasting the token fills it from the Profile; bidders edit it on the dashboard; Save sends it to romva.space as JSON, and every other betaR on that Profile loads the same answers.</p></div>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">How it flows</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <span class="card" style="padding:8px 12px">Paste the token</span><span class="muted">›</span>
+        <span class="card" style="padding:8px 12px">Load the Profile and the defaults (GET)</span><span class="muted">›</span>
+        <span class="card" style="padding:8px 12px">Edit on the Defaults page</span><span class="muted">›</span>
+        <span class="card" style="padding:8px 12px">Save: PUT with the version it started from</span><span class="muted">›</span>
+        <span class="card" style="padding:8px 12px">Every betaR on the Profile loads it</span><span class="muted">›</span>
+        <span class="card" style="padding:8px 12px">Autofill uses it on each site</span>
+      </div></section>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">Which answer a form gets (first one that has it)</h2>
+      <ol style="margin:0;padding-left:22px">
+        <li><b>This application</b>: its Resume and cover letter PDFs, the top job on its Resume, the salary range in its job post.</li>
+        <li><b>This site's own answer</b> (Workday's "How Did You Hear About Us?" = Indeed).</li>
+        <li><b>A saved answer</b>: the same question answered before (Save to profile in the Autofill window).</li>
+        <li><b>Common answers</b>: work eligibility, EEO, education, remote work, more.</li>
+        <li><b>The Profile</b>: name, email, phone, address, links (with any change made for forms on Personal info).</li>
+        <li><b>ChatGPT</b>: only what is still empty and required, from the job post and the Resume.</li>
+      </ol></section>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">The JSON kept on romva.space (one per Profile)</h2>
+<pre>{
+  "schema": 1,
+  "profileId": "prof-1",
+  "version": 13,
+  "savedAt": "2026-11-28T10:41:00Z",
+  "savedBy": { "user": "bidder name", "computer": "chrome · 0fde9aef" },
+  "personal": { "preferredName": "Jordan" },
+  "allSites": {
+    "workAuthorized": "Yes", "needsSponsorship": "No", "usCitizen": "Yes",
+    "howHeard": "Jobright AI", "salary": "middle of the posted range, else 150000",
+    "timeZone": "Pacific Time", "overlap": "4 hours or more", "contract": ""
+  },
+  "sites": {
+    "workday":    { "autoSubmit": "on",  "answers": { "howHeard": "Indeed", "phoneDevice": "Mobile" } },
+    "greenhouse": { "autoSubmit": "on",  "answers": { "location": "Millbrae, California, United States" } },
+    "icims":      { "autoSubmit": "dry", "answers": { "education": "Bachelor's Degree" } },
+    "taleo":      { "autoSubmit": "off" }
+  },
+  "saved": [
+    { "question": "Do you have experience with AWS?", "answer": "Yes", "site": "greenhouse", "by": "chrome · 0fde9aef", "at": "2026-11-27" }
+  ]
+}</pre>
+      <p class="muted" style="margin:8px 0 0;font-size:14px">Personal info keeps only what differs from the Profile. The job-site password is never in this document.</p></section>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">romva.space: what is added</h2>
+      <div class="card" style="padding:0;overflow-x:auto"><table style="min-width:720px;font-size:14px">
+        <thead><tr><th>Call</th><th>Who</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">GET /api/profiles/:id/apply-defaults</td><td>the Profile's token, its users, admins</td><td>the JSON and its version</td></tr>
+          <tr><td class="mono">PUT /api/profiles/:id/apply-defaults</td><td>same</td><td>{ baseVersion, defaults } → the new version; 409 with the newer one when someone saved since</td></tr>
+          <tr><td class="mono">POST /api/profiles/:id/apply-defaults/saved</td><td>same</td><td>adds one saved answer at once (no version clash)</td></tr>
+          <tr><td class="mono">GET /api/profiles/:id/apply-defaults/history</td><td>same; restore: admins</td><td>every version: who, when, what changed; POST …/restore/:version</td></tr>
+          <tr><td class="mono" style="border-bottom:0">PUT · GET /api/profiles/:id/job-site-password</td><td style="border-bottom:0">the Profile's token, admins</td><td style="border-bottom:0">kept encrypted, apart from the JSON; never in logs</td></tr>
+        </tbody></table></div>
+      <p class="muted" style="margin:8px 0 0;font-size:14px">Two new tables: <code>profile_apply_defaults</code> and <code>profile_apply_defaults_history</code>. Each save is logged with who made it.</p></section>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">Sync in betaR</h2>
+      <ul style="margin:0;padding-left:22px">
+        <li>Token pasted: the Profile and the defaults load, and a copy is kept in this Chrome.</li>
+        <li>Every 15 minutes, and before each auto-apply job: a newer version on romva.space is loaded.</li>
+        <li>Save sends the version it started from. Someone saved meanwhile: a review of only the answers both changed.</li>
+        <li>romva.space not reachable: the changes wait in this Chrome ("not sent yet") and go when it is back.</li>
+        <li>First sync on a Profile with no defaults yet: this Chrome's Answers (betaR 1.2.0) are uploaded as version 1.</li>
+      </ul></section>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">Testing, so every field is exactly right</h2>
+      <ol style="margin:0;padding-left:22px">
+        <li><b>Real forms, saved.</b> A "Save this form for testing" button keeps a real application page; 3 to 5 per site in <code>test/forms/&lt;site&gt;/</code>.</li>
+        <li><b>Every field checked.</b> Each saved form is filled in Chrome and every field is compared with the site's default form, on every change.</li>
+        <li><b>Dry run on real jobs.</b> Submit off: a report per site of each field, what went in, where it came from, what was left.</li>
+        <li><b>A switch per site.</b> Auto-submit / Dry run / Off. New or changed sites start in Dry run.</li>
+        <li><b>Sync tests.</b> Two Chromes on one Profile: save, clash, offline.</li>
+        <li><b>Server tests.</b> Versions, the 409 clash, history and restore, who may read the job-site password.</li>
+      </ol></section>
+
+    <section><h2 style="font-size:20px;margin-bottom:8px">Phases</h2>
+      <ol style="margin:0;padding-left:22px">
+        <li><b>romva.space</b>: the two tables, the calls above, the encrypted job-site password, history.</li>
+        <li><b>betaR Defaults page</b>: load, edit, save, sync, the clash review, moving 1.2.0's Answers up.</li>
+        <li><b>Autofill reads it</b>: the site known from the page address; its own answers first.</li>
+        <li><b>Testing tools</b>: save-this-form, per-field checks, dry-run report, per-site switch.</li>
+        <li><b>Later, if wanted</b>: the same Defaults on romva.space's Profile page and in the Qt app.</li>
+      </ol></section>
+
+    <section class="card"><h2 style="font-size:20px;margin-bottom:8px">My choices (you said: choose, then list them)</h2>
+      <ol style="margin:0;padding-left:22px">
+        <li><b>Where the answers live:</b> on romva.space, one JSON per Profile; each betaR keeps a copy.</li>
+        <li><b>Personal info changed in betaR:</b> used on forms only; the Profile itself is still changed on romva.space.</li>
+        <li><b>Missing personal info:</b> shown in amber as "Missing: fill in", with a count in the menu.</li>
+        <li><b>Job sites with their own form:</b> Workday, Greenhouse, Lever, Ashby, iCIMS, SmartRecruiters, Workable, BambooHR, Jobvite, Taleo, SuccessFactors, and Other sites.</li>
+        <li><b>A site's form stores only what differs</b> from the common answers; the rest follows them.</li>
+        <li><b>Empty answer:</b> "Not set: ChatGPT decides"; betaR never makes one up.</li>
+        <li><b>Two bidders save at once:</b> version check; a review of only the answers both changed.</li>
+        <li><b>Job-site password:</b> on romva.space, encrypted, apart from the JSON, readable only with that Profile's token or by admins.</li>
+        <li><b>Saved answers from the Autofill window:</b> sent at once and shared with everyone on the Profile.</li>
+        <li><b>Who can edit:</b> anyone with the Profile; every save kept in History; only admins restore.</li>
+        <li><b>Auto-submit:</b> a switch per site; On only after a dry run on real forms is right.</li>
+        <li><b>Where it lives:</b> a new Defaults tab in betaR's dashboard; romva.space and the Qt app later.</li>
+      </ol></section>
+  </div>
+</template>
+
+<script>
+(() => {
+  'use strict';
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const same = (a, b) => String(a ?? '') === String(b ?? '');
+
+  // ------------------------------------------------------------------ sample data (Jordan Tester is made up)
+  const YN = ['Yes', 'No'];
+  const DECLINE = 'Decline to self-identify';
+  const PERSONAL = [
+    ['p.firstName', 'First name', 'Jordan'], ['p.lastName', 'Last name', 'Tester'], ['p.preferredName', 'Preferred name', ''],
+    ['p.email', 'Email', 'jordan.tester@example.com'], ['p.phone', 'Phone', '+1 213 555 0100'], ['p.address', 'Address line 1', '1 Main Street'],
+    ['p.city', 'City', 'Millbrae'], ['p.state', 'State', 'California'], ['p.zip', 'Postal code', '94030'], ['p.country', 'Country', 'United States'],
+    ['p.linkedin', 'LinkedIn', 'https://www.linkedin.com/in/jordan-tester/'], ['p.github', 'GitHub', 'https://github.com/jordantester'], ['p.website', 'Portfolio / website', ''],
+  ].map(([key, label, value]) => ({ key, label, value }));
+  const COMMON = [
+    { title: 'Work eligibility', note: 'every site asks these', fields: [
+      { key: 'a.workAuthorized', label: 'Legally authorized to work in the US?', options: YN, value: 'Yes' },
+      { key: 'a.needsSponsorship', label: 'Need visa sponsorship now or later?', options: YN, value: 'No' },
+      { key: 'a.usCitizen', label: 'US citizen?', options: YN, value: 'Yes' },
+      { key: 'a.clearance', label: 'Security clearance', options: ['None', 'Public Trust', 'Secret', 'Top Secret', 'TS/SCI'], value: 'None' },
+      { key: 'a.relocate', label: 'Willing to relocate?', options: YN, value: 'No' },
+      { key: 'a.salary', label: 'Desired salary', value: 'Middle of the posted range, else 150000' },
+      { key: 'a.notice', label: 'Notice period', value: '2 weeks' },
+      { key: 'a.howHeard', label: 'How did you hear about us?', value: 'Jobright AI' },
+      { key: 'a.previouslyEmployed', label: 'Worked for this company before?', options: YN, value: 'No' },
+      { key: 'a.over18', label: '18 or older?', options: YN, value: 'Yes' },
+    ] },
+    { title: 'Voluntary EEO', note: 'sample answers for the made-up person', fields: [
+      { key: 'a.gender', label: 'Gender', options: ['Male', 'Female', 'Non-binary', DECLINE], value: DECLINE },
+      { key: 'a.race', label: 'Race / ethnicity', options: ['Asian', 'Black or African American', 'White', 'Two or more races', DECLINE], value: DECLINE },
+      { key: 'a.hispanic', label: 'Hispanic or Latino', options: ['Yes', 'No', DECLINE], value: DECLINE },
+      { key: 'a.veteran', label: 'Veteran status', options: ['I am not a protected veteran', 'I am a protected veteran', DECLINE], value: 'I am not a protected veteran' },
+      { key: 'a.disability', label: 'Disability status', options: ['No, I do not have a disability', 'Yes, I have a disability', DECLINE], value: DECLINE },
+    ] },
+    { title: 'Education', note: 'when the Resume does not say', fields: [
+      { key: 'a.school', label: 'School', value: 'Example State University' },
+      { key: 'a.degree', label: 'Degree', value: "Bachelor's Degree" },
+      { key: 'a.gpa', label: 'GPA', value: '3.6' },
+    ] },
+    { title: 'Remote work', note: 'empty = not set: ChatGPT decides from the job post', fields: [
+      { key: 'a.timeZone', label: 'Time zone', value: 'Pacific Time' },
+      { key: 'a.overlap', label: "Overlap with a US team's day", value: '4 hours or more' },
+      { key: 'a.workHours', label: 'When can you work / shift', value: "I'm flexible" },
+      { key: 'a.contract', label: 'Employment type (W-2, 1099, C2C)', options: ['', 'W-2', '1099', 'C2C'], value: '' },
+      { key: 'a.hourlyRate', label: 'Hourly rate (USD)', value: '' },
+    ] },
+    { title: 'Job-site account', note: 'Workday, iCIMS, Taleo…: one account per company site', fields: [
+      { key: 'a.password', label: 'Password for job-site accounts', value: 'example-password', secret: true },
+    ] },
+  ];
+  const SITES = [
+    ['workday', 'Workday', 'on', 'myworkdayjobs.com · an account on each company site · 5 steps, then Review', 'Dry run on 6 real forms (Nov 27): 6 of 6 filled right, 0 left for you.'],
+    ['greenhouse', 'Greenhouse', 'on', 'boards.greenhouse.io, job-boards.greenhouse.io · one page', 'Dry run on 9 real forms (Nov 27): 9 of 9 right. A security code by email: left for you.'],
+    ['lever', 'Lever', 'on', 'jobs.lever.co · one page', 'Dry run on 5 real forms (Nov 26): 5 of 5 right.'],
+    ['ashby', 'Ashby', 'on', 'jobs.ashbyhq.com · one page', 'Dry run on 4 real forms (Nov 26): 4 of 4 right.'],
+    ['icims', 'iCIMS', 'dry', 'icims.com · email first, then password · several pages', 'Dry run on 3 real forms (Nov 27): 2 of 3 right; "Highest level of education" picked wrong once.'],
+    ['smartrecruiters', 'SmartRecruiters', 'on', '"I\'m interested" first · two pages', 'Dry run on 3 real forms (Nov 25): 3 of 3 right.'],
+    ['workable', 'Workable', 'on', 'apply.workable.com · one page, reads the Resume', 'Dry run on 4 real forms (Nov 25): 4 of 4 right.'],
+    ['bamboohr', 'BambooHR', 'dry', '<company>.bamboohr.com · one page', 'Dry run on 2 real forms (Nov 24): 2 of 2 right. More forms needed before On.'],
+    ['jobvite', 'Jobvite', 'off', 'jobs.jobvite.com · one page', 'No dry run yet.'],
+    ['taleo', 'Taleo', 'off', 'taleo.net · an account · many pages', 'No dry run yet: not tested on real Taleo forms.'],
+    ['successfactors', 'SuccessFactors', 'off', 'successfactors.com · an account', 'No dry run yet.'],
+    ['other', 'Other sites', 'on', 'any other form: All sites answers first, then ChatGPT', 'LinkedIn, Indeed, Glassdoor, Wellfound and talent platforms are never applied to by themselves.'],
+  ].map(([id, name, status, note, report]) => ({ id, name, status, note, report }));
+  const P = (label, from) => ({ label, inherit: `p.${from}` });
+  const A = (label, from, id) => ({ label, inherit: `a.${from}`, key: `site.${id}.${from}` });
+  const APP = (label, info) => ({ label, app: info });
+  const GPT = (label, info) => ({ label, gptInfo: info || 'ChatGPT decides from the job post and the Resume' });
+  const OWN = (id, field, label, value, options) => ({ label, key: `site.${id}.${field}`, own: true, base: value, options });
+  const contact = () => [P('First Name', 'firstName'), P('Last Name', 'lastName'), P('Email', 'email'), P('Phone', 'phone')];
+  const eeo = (id) => [A('Gender', 'gender', id), A('Race / Ethnicity', 'race', id), A('Veteran Status', 'veteran', id), A('Disability Status', 'disability', id)];
+  const auth = (id) => [A('Are you legally authorized to work in the United States?', 'workAuthorized', id), A('Will you now or in the future require sponsorship?', 'needsSponsorship', id)];
+  const FORMS = {
+    workday: [
+      { title: '1 · My Information', fields: [A('How Did You Hear About Us?', 'howHeard', 'workday'), A('Have you previously worked for this company?', 'previouslyEmployed', 'workday'), OWN('workday', 'country', 'Country', 'United States of America', ['United States of America', 'Canada', 'United Kingdom']), P('Legal Name: First Name', 'firstName'), P('Legal Name: Last Name', 'lastName'), P('Address Line 1', 'address'), P('City', 'city'), P('State', 'state'), P('Postal Code', 'zip'), OWN('workday', 'phoneDevice', 'Phone Device Type', 'Mobile', ['Mobile', 'Home', 'Work']), OWN('workday', 'phoneCode', 'Country Phone Code', 'United States of America (+1)'), P('Phone Number', 'phone')] },
+      { title: '2 · My Experience', fields: [APP('Work Experience 1, 2, 3… (title, company, dates)', 'Each application: the jobs on its Resume'), A('Education: School', 'school', 'workday'), A('Education: Degree', 'degree', 'workday'), APP('Resume/CV', 'Each application: its Resume PDF'), P('LinkedIn', 'linkedin')] },
+      { title: '3 · Application Questions', fields: [...auth('workday'), A('Desired salary', 'salary', 'workday'), GPT('Any other question on this page')] },
+      { title: '4 · Voluntary Disclosures', fields: [A('Gender', 'gender', 'workday'), A('Ethnicity', 'race', 'workday'), A('Veteran Status', 'veteran', 'workday'), OWN('workday', 'terms', 'I have read and consent to the terms and conditions', 'Ticked', ['Ticked', 'Not ticked'])] },
+      { title: '5 · Self Identify', fields: [APP('Name', "The Profile's full name"), APP('Date', "Today's date"), A('Please check one of the boxes below (disability)', 'disability', 'workday')] },
+      { title: '6 · Review', fields: [APP('Submit', 'Pressed by itself when Auto-submit is On')] },
+    ],
+    greenhouse: [
+      { title: 'Contact', fields: [...contact(), OWN('greenhouse', 'location', 'Location (City), picked from its suggestions', 'Millbrae, California, United States'), APP('Resume/CV', 'Each application: its Resume PDF'), APP('Cover Letter', 'Each application: its cover letter PDF'), P('LinkedIn Profile', 'linkedin'), P('Website', 'website')] },
+      { title: 'Questions', fields: [...auth('greenhouse'), A('How did you hear about this job?', 'howHeard', 'greenhouse'), A('Desired salary', 'salary', 'greenhouse'), GPT('Any other question')] },
+      { title: 'Voluntary Self-Identification', fields: [A('Gender', 'gender', 'greenhouse'), A('Are you Hispanic/Latino?', 'hispanic', 'greenhouse'), A('Race', 'race', 'greenhouse'), A('Veteran Status', 'veteran', 'greenhouse'), A('Disability Status', 'disability', 'greenhouse')] },
+      { title: 'After Submit', fields: [APP('Security code sent to the email', 'Left for you (Needs you): betaR cannot read the email')] },
+    ],
+    lever: [
+      { title: 'Submit your application', fields: [APP('Full name', "The Profile's full name"), P('Email', 'email'), P('Phone', 'phone'), APP('Current company', 'Each application: the top job on its Resume'), APP('Resume/CV', 'Each application: its Resume PDF')] },
+      { title: 'Links', fields: [P('LinkedIn URL', 'linkedin'), P('GitHub URL', 'github'), P('Portfolio URL', 'website'), OWN('lever', 'twitter', 'Twitter URL', '')] },
+      { title: 'Additional information', fields: [GPT('Additional information (optional)', 'Left empty (optional)')] },
+      { title: 'U.S. Equal Employment Opportunity', fields: eeo('lever') },
+    ],
+    ashby: [
+      { title: 'Application', fields: [APP('Name', "The Profile's full name"), P('Email', 'email'), P('Phone', 'phone'), OWN('ashby', 'location', 'Location', 'Millbrae, California'), APP('Resume', 'Each application: its Resume PDF'), P('LinkedIn', 'linkedin')] },
+      { title: 'Questions', fields: [...auth('ashby'), A('What is your expected compensation?', 'salary', 'ashby'), A('What time zone are you in?', 'timeZone', 'ashby'), GPT('Any other question')] },
+      { title: 'Demographics (voluntary)', fields: eeo('ashby') },
+    ],
+    icims: [
+      { title: '1 · Sign in (email first, then password)', fields: [P('Email Address', 'email'), APP('Password', 'The job-site password (All sites → Job-site account)')] },
+      { title: '2 · Contact Information', fields: [P('First Name', 'firstName'), P('Last Name', 'lastName'), P('Address', 'address'), P('City', 'city'), P('State', 'state'), P('Zip Code', 'zip'), P('Phone', 'phone')] },
+      { title: '3 · Questions', fields: [...auth('icims'), OWN('icims', 'education', 'Highest level of education', "Bachelor's Degree", ['High School', "Associate's Degree", "Bachelor's Degree", "Master's Degree", 'Doctorate']), A('Desired salary', 'salary', 'icims')] },
+      { title: '4 · EEO', fields: eeo('icims') },
+    ],
+    smartrecruiters: [
+      { title: '1 · "I\'m interested"', fields: [APP("I'm interested", 'Pressed by itself')] },
+      { title: '2 · Your details', fields: [...contact(), P('City', 'city'), APP('Resume', 'Each application: its Resume PDF'), GPT('Message to the hiring team (optional)', 'Left empty (optional)')] },
+      { title: '3 · Screening', fields: [...auth('smartrecruiters'), A('Notice period', 'notice', 'smartrecruiters')] },
+      { title: '4 · Diversity (voluntary)', fields: eeo('smartrecruiters') },
+    ],
+    workable: [
+      { title: 'Personal information', fields: [...contact(), P('Address', 'address'), APP('Resume', 'Each application: its Resume PDF (Workable reads it)')] },
+      { title: 'Profile', fields: [GPT('Summary (optional)', 'Left empty (optional)'), APP('Cover letter', 'Each application: its cover letter')] },
+      { title: 'Questions', fields: [...auth('workable'), A('Expected salary', 'salary', 'workable')] },
+    ],
+    bamboohr: [
+      { title: 'Application', fields: [...contact(), P('Address', 'address'), P('City', 'city'), P('State', 'state'), P('ZIP', 'zip'), APP('Resume / Cover letter', 'Each application: its two PDFs')] },
+      { title: 'More', fields: [OWN('bamboohr', 'dateAvailable', 'Date Available', 'Tomorrow (Monday from Thursday)'), A('Desired Pay', 'salary', 'bamboohr'), P('LinkedIn Profile URL', 'linkedin'), P('Website, Blog, or Portfolio', 'website'), APP('Who referred you?', 'Left empty (never your own name)')] },
+    ],
+    jobvite: [
+      { title: 'Application', fields: [...contact(), APP('Resume', 'Each application: its Resume PDF'), A('How did you hear about us?', 'howHeard', 'jobvite')] },
+      { title: 'EEO', fields: eeo('jobvite') },
+    ],
+    taleo: [
+      { title: '1 · Account', fields: [P('Email (user name)', 'email'), APP('Password', 'The job-site password (All sites → Job-site account)')] },
+      { title: '2 · Personal Information', fields: [P('First Name', 'firstName'), P('Last Name', 'lastName'), P('Address', 'address'), P('City', 'city'), P('Zip/Postal Code', 'zip'), P('Primary Number', 'phone')] },
+      { title: '3 · Questionnaire', fields: [...auth('taleo'), GPT('Any other question')] },
+      { title: '4 · E-Signature', fields: [APP('Full name as signature', "The Profile's full name")] },
+    ],
+    successfactors: [
+      { title: '1 · Account', fields: [P('Email', 'email'), APP('Password', 'The job-site password (All sites → Job-site account)')] },
+      { title: '2 · Candidate profile', fields: [P('First Name', 'firstName'), P('Last Name', 'lastName'), P('Cell Phone', 'phone'), P('City', 'city'), APP('Resume', 'Each application: its Resume PDF')] },
+      { title: '3 · Questions', fields: [...auth('successfactors'), A('Desired salary', 'salary', 'successfactors')] },
+    ],
+    other: [
+      { title: 'Any other site', fields: [...contact(), P('Location / City', 'city'), A('How did you hear about us?', 'howHeard', 'other'), ...auth('other'), A('Desired salary', 'salary', 'other'), GPT('Any question not known')] },
+      { title: 'Never auto-applied', fields: [APP('LinkedIn, Indeed, Dice, ZipRecruiter, Glassdoor, Wellfound', 'Left for you: they block accounts that apply by bot'), APP('Toptal, Turing, Arc, Upwork…', 'Left for you: talent platforms (one profile and tests)')] },
+    ],
+  };
+  const BASE_SITE = { 'site.workday.howHeard': 'Indeed' };
+  for (const groups of Object.values(FORMS)) for (const g of groups) for (const f of g.fields) if (f.own) BASE_SITE[f.key] = f.base;
+  const SAVED = [
+    { q: 'Do you have experience with AWS?', a: 'Yes', site: 'Greenhouse', by: 'chrome · 0fde9aef', at: 'Nov 27' },
+    { q: 'Are you comfortable with on-call rotations?', a: 'Yes', site: 'Lever', by: 'Qt app · Maria', at: 'Nov 27' },
+    { q: 'How many years of Python experience do you have?', a: '6', site: 'Ashby', by: 'chrome · 0fde9aef', at: 'Nov 26' },
+    { q: 'Do you have a valid driver’s license?', a: 'Yes', site: 'Workday', by: 'chrome · 7b21c0aa', at: 'Nov 25' },
+    { q: 'Are you willing to travel up to 10%?', a: 'Yes', site: 'iCIMS', by: 'Qt app · Maria', at: 'Nov 24' },
+  ];
+  const HISTORY = [
+    { v: 12, who: 'chrome · 0fde9aef (you)', when: 'Today 10:41', what: 'Workday: How Did You Hear About Us? → Indeed' },
+    { v: 11, who: 'Qt app · Maria', when: 'Nov 27 18:02', what: 'All sites: desired salary rule' },
+    { v: 10, who: 'chrome · 7b21c0aa', when: 'Nov 27 09:15', what: '3 answers saved from the Autofill window' },
+    { v: 9, who: 'Admin', when: 'Nov 26 14:30', what: 'iCIMS: Auto-submit → Dry run' },
+  ];
+  const PROFILE_VALUES = Object.fromEntries(PERSONAL.map((f) => [f.key, f.value]));
+  const optionsOf = (key) => { for (const g of COMMON) for (const f of g.fields) if (f.key === key) return f.options || null; return null; };
+  const isSecret = (key) => COMMON.some((g) => g.fields.some((f) => f.key === key && f.secret));
+
+  // ------------------------------------------------------------------ state
+  const fresh = () => {
+    const values = {};
+    for (const f of PERSONAL) values[f.key] = f.value;
+    for (const g of COMMON) for (const f of g.fields) values[f.key] = f.value;
+    Object.assign(values, BASE_SITE);
+    const statuses = Object.fromEntries(SITES.map((s) => [s.id, s.status]));
+    return { view: 'defaults', tab: 'defaults', tabNote: '', section: 'workday', values, base: { ...values }, statuses, baseStatuses: { ...statuses },
+      saved: SAVED.map((s) => ({ ...s })), baseSaved: SAVED.length, history: HISTORY.map((h) => ({ ...h })),
+      version: 12, savedAt: 'Today 10:41', savedBy: 'chrome · 0fde9aef (you)', sync: 'synced', showJson: false,
+      other: false, remote: null, review: false, picks: {}, loadedNote: '' };
+  };
+  let S = fresh();
+  const set = (changes) => { S = { ...S, ...changes }; render(); };
+
+  const dirtyKeys = () => {
+    const keys = new Set([...Object.keys(S.values), ...Object.keys(S.base)]);
+    const out = [...keys].filter((k) => !same(S.values[k], S.base[k]));
+    for (const id of Object.keys(S.statuses)) if (S.statuses[id] !== S.baseStatuses[id]) out.push(`status.${id}`);
+    if (S.saved.length !== S.baseSaved) out.push('saved');
+    return out;
+  };
+
+  const TONES = { green: ['var(--chip-green)', 'var(--green)'], blue: ['var(--chip-blue)', 'var(--blue)'], purple: ['var(--chip-purple)', 'var(--purple)'], gray: ['var(--chip-gray)', 'var(--muted)'], amber: ['var(--chip-amber)', 'var(--amber)'] };
+  const chip = (text, tone) => `<span class="chip" style="background:${TONES[tone][0]};color:${TONES[tone][1]}">${esc(text)}</span>`;
+
+  // ------------------------------------------------------------------ one field row
+  function fieldRow(f, id, siteName, values) {
+    const locked = S.other ? ' disabled' : '';
+    if (f.app) {
+      const t = /^Left for you/.test(f.app) ? chip('Left for you', 'amber') : /^Left empty/.test(f.app) ? chip('Left empty', 'gray') : /job-site password/.test(f.app) ? chip('All sites', 'green') : /full name|Today/.test(f.app) ? chip('Profile', 'green') : /Pressed by itself/.test(f.app) ? chip('betaR', 'gray') : chip('Each application', 'blue');
+      return `<div class="row"><label>${esc(f.label)}</label><div class="val muted" style="font-size:13px">${esc(f.app)}</div><div class="side">${t}</div></div>`;
+    }
+    if (f.gptInfo) {
+      return `<div class="row"><label>${esc(f.label)}</label><div class="val muted" style="font-size:13px">${esc(f.gptInfo)}</div><div class="side">${chip(/^Left empty/.test(f.gptInfo) ? 'Left empty' : 'ChatGPT decides', 'gray')}</div></div>`;
+    }
+    const key = f.key || f.inherit;
+    const own = f.key && f.inherit ? values[f.key] : undefined;
+    const hasOwn = own !== undefined && own !== null && String(own) !== '';
+    const source = f.inherit && !hasOwn ? f.inherit : key;
+    const value = values[source] ?? '';
+    const options = f.options || (source.startsWith('a.') ? optionsOf(source) : null);
+    const writeKey = f.inherit && f.key ? f.key : key;
+    let tag;
+    let border = 'var(--line)';
+    let placeholder = '';
+    const buttons = [];
+    if (f.inherit && f.key && hasOwn) {
+      tag = chip(`${siteName} only`, 'purple');
+      buttons.push(`<button class="btn small" data-act="inherit" data-arg="${esc(f.key)}"${locked}>${f.inherit.startsWith('p.') ? 'Use Profile' : 'Use All sites'}</button>`);
+    } else if (source.startsWith('p.')) {
+      if (!String(value)) { tag = chip('Missing: fill in', 'amber'); border = 'var(--amber)'; placeholder = 'Not on the Profile'; }
+      else if (!same(value, PROFILE_VALUES[source])) tag = chip('Changed here (forms only)', 'blue');
+      else tag = chip('Profile', 'green');
+    } else if (source.startsWith('a.')) {
+      tag = String(value) ? chip('All sites', 'green') : chip('Not set: ChatGPT decides', 'gray');
+    } else {
+      tag = String(value) ? chip(`${siteName} only`, 'purple') : chip('Left empty', 'gray');
+    }
+    if (!same(values[writeKey], S.base[writeKey])) buttons.push(`<button class="btn small" data-act="undo" data-arg="${esc(writeKey)}"${locked}>Undo</button>`);
+    const control = options
+      ? `<select id="${id}" data-set="${esc(writeKey)}"${locked}>${options.map((o) => `<option value="${esc(o)}"${same(o, value) ? ' selected' : ''}>${esc(o || 'Not set: ChatGPT decides')}</option>`).join('')}</select>`
+      : `<input id="${id}" type="${isSecret(source) ? 'password' : 'text'}" value="${esc(value)}" placeholder="${esc(placeholder)}" data-set="${esc(writeKey)}" style="border-color:${border}"${locked}>`;
+    return `<div class="row"><label for="${id}">${esc(f.label)}</label><div class="val">${control}</div><div class="side">${tag}${buttons.join('')}</div></div>`;
+  }
+
+  function groupCard(g, gi, siteName, values) {
+    return `<section class="card"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:4px"><h2>${esc(g.title)}</h2><span class="muted" style="font-size:12px">${esc(g.note || '')}</span></div>${g.fields.map((f, i) => fieldRow(f, `f${gi}-${i}`, siteName, values)).join('')}</section>`;
+  }
+
+  // ------------------------------------------------------------------ the JSON that Save sends
+  function json(values) {
+    const personal = {};
+    for (const f of PERSONAL) if (!same(values[f.key], PROFILE_VALUES[f.key])) personal[f.key.slice(2)] = values[f.key] ?? '';
+    const allSites = {};
+    for (const g of COMMON) for (const f of g.fields) if (!f.secret) allSites[f.key.slice(2)] = values[f.key] ?? '';
+    const sites = {};
+    for (const site of SITES) {
+      const answers = {};
+      for (const [k, v] of Object.entries(values)) if (k.startsWith(`site.${site.id}.`) && String(v ?? '') !== '') answers[k.split('.')[2]] = v;
+      sites[site.id] = Object.keys(answers).length ? { autoSubmit: S.statuses[site.id], answers } : { autoSubmit: S.statuses[site.id] };
+    }
+    return JSON.stringify({ schema: 1, profileId: 'prof-1', baseVersion: S.version, personal, allSites, sites,
+      saved: S.saved.map((x) => ({ question: x.q, answer: x.a, site: x.site, by: x.by, at: x.at })),
+      jobSitePassword: 'kept apart: encrypted on romva.space, never in this document' }, null, 2);
+  }
+
+  // ------------------------------------------------------------------ the Defaults page
+  function defaultsPage() {
+    const values = S.other ? S.base : S.values;
+    const dirty = S.other ? [] : dirtyKeys();
+    const missing = PERSONAL.filter((f) => !String(values[f.key] ?? '')).length;
+    const site = SITES.find((x) => x.id === S.section);
+    const dot = (st) => (st === 'on' ? 'var(--green)' : st === 'dry' ? 'var(--amber)' : 'var(--muted)');
+
+    let syncDot = 'var(--green)';
+    let syncTitle = `Saved on romva.space · version ${S.version}`;
+    let syncDetail = `${S.savedAt} by ${S.savedBy}. Every betaR on this Profile gets this version.`;
+    if (S.other) { syncDot = 'var(--blue)'; syncTitle = `Another bidder's betaR: loaded version ${S.version} from romva.space`; syncDetail = 'This is what another computer sees for this Profile. Changes not yet saved on your computer are not here.'; }
+    else if (S.sync === 'saving') { syncDot = 'var(--blue)'; syncTitle = 'Saving to romva.space…'; syncDetail = `Sending version ${S.version + 1}.`; }
+    else if (S.sync === 'conflict' && S.remote) { syncDot = 'var(--red)'; syncTitle = `Saved meanwhile on romva.space: version ${S.remote.version} by ${S.remote.by}`; syncDetail = `${S.remote.changes.length} field(s) differ from your unsaved changes. Nothing is lost: choose, then save.`; }
+    else if (dirty.length) { syncDot = 'var(--amber)'; syncTitle = `${dirty.length} change(s) not saved yet`; syncDetail = `Only this computer has them until you save (version ${S.version} on romva.space).`; }
+    else if (S.loadedNote) syncDetail = S.loadedNote;
+
+    const saveDisabled = S.other || !dirty.length || S.sync === 'saving' || S.sync === 'conflict';
+    const saveLabel = S.sync === 'saving' ? 'Saving…' : dirty.length ? `Save ${dirty.length} change(s) to romva.space` : 'Saved';
+
+    const tabs = [['resume', 'Resume'], ['auto', 'Auto apply'], ['defaults', 'Defaults'], ['settings', 'Settings']]
+      .map(([id, label]) => `<button class="${id === 'defaults' ? 'on' : ''}" data-act="tab" data-arg="${id}">${label}</button>`).join('');
+
+    let review = '';
+    if (!S.other && S.sync === 'conflict' && S.remote) {
+      review += `<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" data-act="openReview">Review the ${S.remote.changes.length} differences</button><button class="btn" data-act="resolve" data-arg="mine">Keep mine and save</button><button class="btn" data-act="resolve" data-arg="theirs">Take theirs</button></div>`;
+      if (S.review) {
+        review += `<div style="border:1px solid var(--line);border-radius:10px;overflow-x:auto"><div class="grid3"><div class="muted" style="font-size:12px">Field</div><div class="muted" style="font-size:12px">Yours (this computer)</div><div class="muted" style="font-size:12px">On romva.space (v${S.remote.version} · ${esc(S.remote.by)})</div>`;
+        for (const ch of S.remote.changes) {
+          const pick = S.picks[ch.key] || 'mine';
+          const style = (on) => `border:1px solid ${on ? 'var(--green)' : 'var(--line)'};background:${on ? 'var(--chip-green)' : 'transparent'}`;
+          review += `<div>${esc(ch.label)}</div><div><button class="btn small" style="${style(pick === 'mine')}" data-act="pick" data-arg="${esc(ch.key)}|mine">${esc(String(S.values[ch.key] ?? '') || '(empty)')}</button></div><div><button class="btn small" style="${style(pick === 'theirs')}" data-act="pick" data-arg="${esc(ch.key)}|theirs">${esc(ch.theirs)}</button></div>`;
+        }
+        review += `</div><div style="padding:10px 12px;display:flex;gap:8px;align-items:center"><button class="btn primary" data-act="resolve" data-arg="">Save my choices as v${S.remote.version + 1}</button><span class="muted" style="font-size:12px">Your other changes are kept.</span></div></div>`;
+      }
+    }
+
+    const navItem = (id, label, dotColor, badge) => `<button class="${S.section === id ? 'on' : ''}" data-act="section" data-arg="${id}"><span class="dot" style="background:${dotColor}"></span><span>${esc(label)}</span><span class="badge">${esc(badge || '')}</span></button>`;
+    const menu = `
+      <div><h4>From the Profile</h4>${navItem('personal', 'Personal info', missing ? 'var(--amber)' : 'var(--green)', missing ? `${missing} missing` : '')}</div>
+      <div><h4>All sites</h4>${navItem('common', 'Common answers', 'var(--green)', '')}</div>
+      <div><h4>Job sites</h4>${SITES.map((x) => navItem(x.id, x.name, dot(S.statuses[x.id]), S.statuses[x.id] === 'dry' ? 'dry run' : S.statuses[x.id] === 'off' ? 'off' : '')).join('')}</div>
+      <div><h4>Shared</h4>${navItem('saved', 'Saved answers', 'var(--blue)', String(S.saved.length))}${navItem('history', 'History', 'var(--blue)', `v${S.version}`)}</div>
+      <div class="muted" style="font-size:11px;padding:6px 8px;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:4px">
+        <span><span class="dot" style="background:var(--green)"></span> Auto-submit on</span><span><span class="dot" style="background:var(--amber)"></span> Dry run: filled, left for you</span><span><span class="dot" style="background:var(--muted)"></span> Off: left for you</span></div>`;
+
+    let title = '';
+    let note = '';
+    let report = '';
+    let statusSeg = '';
+    let body = '';
+    if (S.section === 'personal') {
+      title = 'Personal info';
+      note = 'Loaded from the Profile on romva.space with the token. A change here is used on application forms only; the Profile itself is changed on romva.space → Profiles.';
+      report = missing ? `${missing} field(s) are not on the Profile: fill them in here, or on romva.space.` : '';
+      body = groupCard({ title: 'From the Profile', note: 'Jordan Tester (made-up sample)', fields: PERSONAL.map((f) => ({ label: f.label, inherit: f.key })) }, 0, '', values);
+    } else if (S.section === 'common') {
+      title = 'Common answers';
+      note = 'Every job site uses these unless its own form says otherwise. Empty = not set: ChatGPT decides from the job post and the Resume.';
+      body = COMMON.map((g, gi) => groupCard({ title: g.title, note: g.note, fields: g.fields.map((f) => ({ label: f.label, inherit: f.key, options: f.options })) }, gi, '', values)).join('');
+    } else if (site) {
+      title = `${site.name}: default form`;
+      note = site.note;
+      report = site.report;
+      statusSeg = `<div class="seg" role="group" aria-label="Auto-submit on this site">${[['on', 'Auto-submit'], ['dry', 'Dry run'], ['off', 'Off']].map(([v, label]) => {
+        const on = S.statuses[site.id] === v;
+        return `<button data-act="status" data-arg="${site.id}|${v}" aria-pressed="${on}" style="background:${on ? dot(v) : 'var(--card)'};color:${on ? 'var(--bg)' : 'var(--fg)'};font-weight:${on ? 700 : 400}">${label}</button>`;
+      }).join('')}</div>`;
+      body = (FORMS[site.id] || []).map((g, gi) => groupCard({ ...g, note: "in the site's own words" }, gi, site.name, values)).join('');
+    } else if (S.section === 'saved') {
+      title = 'Saved answers';
+      note = 'Shared by every bidder on this Profile.';
+      body = `<section class="card"><h2 style="margin-bottom:4px">Answers saved from the Autofill window</h2><div class="muted" style="font-size:12px;margin-bottom:8px">A question someone answered on a form (Save to profile). The same question is filled at once next time, on every computer with this Profile. Sent to romva.space at once, without waiting for Save.</div>${S.saved.map((s, i) => `<div class="row"><div style="flex:1 1 320px;min-width:0"><div>${esc(s.q)}</div><div class="muted" style="font-size:12px">${esc(s.site)} · ${esc(s.by)} · ${esc(s.at)}</div></div><div style="flex:0 1 200px;font-weight:600">${esc(s.a)}</div><button class="btn small" style="border-color:var(--red);color:var(--red)" data-act="removeSaved" data-arg="${i}"${S.other ? ' disabled' : ''}>Delete</button></div>`).join('')}</section>`;
+    } else {
+      title = 'History';
+      note = 'Every save is a new version on romva.space.';
+      body = `<section class="card"><h2 style="margin-bottom:4px">Every saved version</h2><div class="muted" style="font-size:12px;margin-bottom:8px">Kept on romva.space with who saved it and what changed. An admin can put an older version back.</div>${S.history.map((h) => `<div class="row"><b style="flex:0 0 52px">v${h.v}</b><div style="flex:1 1 320px;min-width:0"><div>${esc(h.what)}</div><div class="muted" style="font-size:12px">${esc(h.who)} · ${esc(h.when)}</div></div><button class="btn small" data-act="restore" data-arg="${h.v}">${h.v === S.version ? 'Current' : 'Restore (admin)'}</button></div>`).join('')}</section>`;
+    }
+
+    const legend = ['Profile|green', 'All sites|green', 'This site only|purple', 'Each application|blue', 'ChatGPT decides|gray', 'Missing|amber'].map((x) => { const [t, tone] = x.split('|'); return chip(t, tone); }).join('');
+
+    return `
+      <header style="display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+        <div aria-hidden="true" style="width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px">R</div>
+        <div><div style="font-size:20px;font-weight:700">betaR <span class="muted" style="font-size:13px;font-weight:400">1.3.0 · mockup</span></div><div class="muted" style="font-size:13px">Resumes and applications for Jordan Tester (made up), on romva.space</div></div>
+        <div style="margin-left:auto;display:flex;flex-wrap:wrap;gap:8px"><span class="pill"><span class="dot" style="background:var(--green)"></span>chrome · 0fde9aef</span><span class="pill"><span class="dot" style="background:var(--green)"></span>Profile: Jordan Tester</span></div>
+      </header>
+      <nav class="tabs" aria-label="Dashboard">${tabs}</nav>
+      ${S.tabNote ? `<div class="muted" style="font-size:13px">${esc(S.tabNote)}</div>` : ''}
+      <section class="card" style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+          <span class="dot" style="width:10px;height:10px;background:${syncDot}"></span>
+          <div style="flex:1 1 420px;min-width:0"><div style="font-weight:600">${esc(syncTitle)}</div><div class="muted" style="font-size:13px">${esc(syncDetail)}</div></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" data-act="json">${S.showJson ? 'Hide JSON' : 'Show JSON'}</button><button class="btn primary" data-act="save"${saveDisabled ? ' disabled' : ''}>${esc(saveLabel)}</button></div>
+        </div>
+        ${review}
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:10px;border-top:1px dashed var(--line)">
+          <span class="muted" style="font-size:12px">Try it (mockup only). To see a clash, first change Workday's “How Did You Hear About Us?” or the desired salary:</span>
+          <button class="btn dashed" data-act="remote">Another bidder saves on romva.space</button>
+          <button class="btn dashed" data-act="other">${S.other ? 'Back to this computer' : 'Open this Profile on another computer'}</button>
+          <button class="btn dashed" data-act="reset">Start over</button>
+        </div>
+      </section>
+      ${S.showJson ? `<section class="card"><div style="font-weight:600;margin-bottom:4px">What Save sends to romva.space (PUT /api/profiles/:id/apply-defaults)</div><div class="muted" style="font-size:12px;margin-bottom:10px">Only what differs from the Profile is stored for personal info; the job-site password never goes in it.</div><pre>${esc(json(values))}</pre></section>` : ''}
+      <div class="layout">
+        <aside class="card menu" aria-label="Default forms">${menu}</aside>
+        <main class="content">
+          <section class="card" style="display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><div style="flex:1 1 320px;min-width:0"><h1>${esc(title)}</h1><div class="muted" style="font-size:13px">${esc(note)}</div></div>${statusSeg}</div>
+            ${report ? `<div style="font-size:13px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 12px">${esc(report)}</div>` : ''}
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px" class="muted"><span>Where each answer comes from:</span>${legend}</div>
+          </section>
+          ${body}
+        </main>
+      </div>`;
+  }
+
+  // ------------------------------------------------------------------ actions
+  function finishSave(version, values, what) {
+    S = { ...S, sync: 'synced', version, base: { ...values }, values: { ...values }, baseStatuses: { ...S.statuses }, baseSaved: S.saved.length,
+      savedAt: 'just now', savedBy: 'chrome · 0fde9aef (you)', remote: null, review: false, picks: {}, loadedNote: '',
+      history: [{ v: version, who: 'chrome · 0fde9aef (you)', when: 'just now', what }, ...S.history] };
+    render();
+  }
+
+  const actions = {
+    view: (arg) => set({ view: arg }),
+    theme: () => { document.body.className = document.body.className === 't-dark' ? 't-light' : 't-dark'; },
+    tab: (arg) => set({ tabNote: arg === 'defaults' ? '' : "That is today's betaR page; this mockup shows only the new Defaults page." }),
+    section: (arg) => set({ section: arg }),
+    status: (arg) => { const [id, v] = arg.split('|'); set({ statuses: { ...S.statuses, [id]: v } }); },
+    inherit: (arg) => { const values = { ...S.values }; delete values[arg]; set({ values }); },
+    undo: (arg) => { const values = { ...S.values }; if (S.base[arg] === undefined) delete values[arg]; else values[arg] = S.base[arg]; set({ values }); },
+    json: () => set({ showJson: !S.showJson }),
+    save: () => {
+      if (S.other || !dirtyKeys().length || S.sync === 'saving') return;
+      const what = `${dirtyKeys().length} change(s) by you`;
+      set({ sync: 'saving' });
+      setTimeout(() => finishSave(S.version + 1, S.values, what), 900);
+    },
+    remote: () => {
+      const remote = { version: S.version + 1, by: 'Qt app · Maria', changes: [
+        { key: 'a.salary', label: 'All sites · Desired salary', theirs: '160000' },
+        { key: 'site.workday.howHeard', label: 'Workday · How Did You Hear About Us?', theirs: 'Company Career Site' },
+      ] };
+      const touched = remote.changes.filter((ch) => !same(S.values[ch.key], S.base[ch.key]));
+      if (!touched.length) {
+        const base = { ...S.base };
+        const values = { ...S.values };
+        for (const ch of remote.changes) { base[ch.key] = ch.theirs; values[ch.key] = ch.theirs; }
+        set({ base, values, version: remote.version, savedAt: 'just now', savedBy: remote.by,
+          loadedNote: `Loaded version ${remote.version} from romva.space: ${remote.changes.map((x) => x.label).join(', ')}.`,
+          history: [{ v: remote.version, who: remote.by, when: 'just now', what: remote.changes.map((x) => `${x.label} → ${x.theirs}`).join('; ') }, ...S.history] });
+        return;
+      }
+      set({ sync: 'conflict', remote: { ...remote, changes: touched }, picks: {} });
+    },
+    openReview: () => set({ review: true }),
+    pick: (arg) => { const [key, side] = arg.split('|'); set({ picks: { ...S.picks, [key]: side } }); },
+    resolve: (arg) => {
+      if (!S.remote) return;
+      const values = { ...S.values };
+      for (const ch of S.remote.changes) if ((arg || S.picks[ch.key] || 'mine') === 'theirs') values[ch.key] = ch.theirs;
+      const remote = S.remote;
+      set({ sync: 'saving', review: false, history: [{ v: remote.version, who: remote.by, when: 'just now', what: remote.changes.map((x) => `${x.label} → ${x.theirs}`).join('; ') }, ...S.history] });
+      setTimeout(() => finishSave(remote.version + 1, values, arg === 'theirs' ? "Took the other bidder's answers, kept the rest" : 'Your answers after a clash'), 900);
+    },
+    other: () => set({ other: !S.other }),
+    reset: () => { S = fresh(); render(); },
+    removeSaved: (arg) => set({ saved: S.saved.filter((_, i) => i !== Number(arg)) }),
+    restore: (arg) => set({ loadedNote: Number(arg) === S.version ? '' : `An admin would put version ${arg} back as version ${S.version + 1} (not in this mockup).` }),
+  };
+
+  // ------------------------------------------------------------------ render
+  function render() {
+    const views = [['defaults', 'Defaults page (clickable)'], ['first', '1 · First load'], ['clash', '2 · Clash'], ['plan', 'Plan and my choices']];
+    document.getElementById('views').innerHTML = views.map(([id, label]) => `<button class="btn small${S.view === id ? ' on' : ''}" data-act="view" data-arg="${id}">${label}</button>`).join('');
+    const app = document.getElementById('app');
+    if (S.view === 'defaults') app.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">${defaultsPage()}</div>`;
+    else app.innerHTML = document.getElementById(S.view === 'first' ? 'first-load' : S.view).innerHTML;
+  }
+
+  document.addEventListener('click', (event) => {
+    const el = event.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    const act = actions[el.dataset.act];
+    if (act) act(el.dataset.arg ?? '');
+  });
+  document.addEventListener('change', (event) => {
+    const el = event.target.closest('[data-set]');
+    if (!el) return;
+    S = { ...S, values: { ...S.values, [el.dataset.set]: el.value }, loadedNote: '' };
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

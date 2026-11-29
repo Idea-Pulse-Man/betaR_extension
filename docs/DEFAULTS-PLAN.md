@@ -1,6 +1,7 @@
 # Plan: shared answer defaults (not built yet)
 
-Mockup: https://claude.ai/artifact/96ThnbpmRQJfdK7HDvtg2m (a clickable Defaults
+Mockup: `docs/mockup/defaults-mockup.html` (open it in any browser), also on
+https://claude.ai/artifact/96ThnbpmRQJfdK7HDvtg2m (needs the claude.ai account that made it). A clickable Defaults
 page, the first load, the clash review, and this plan).
 
 Each job site gets a **default form** in its own words. Pasting the token fills
