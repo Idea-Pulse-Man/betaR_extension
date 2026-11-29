@@ -105,6 +105,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return answer(profileIdNow().then((id) => defaults.deleteSaved(id, message.id).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
     case 'defaults-password':
       return answer(profileIdNow().then((id) => defaults.setPassword(id, message.password).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
+    case 'defaults-learned':
+      return answer(profileIdNow().then((id) => defaults.learned(id, message.site ?? '')).then((rows) => ({ ok: true, rows: Array.isArray(rows) ? rows : [] })));
+    case 'defaults-learned-dismiss':
+      return answer(profileIdNow().then((id) => defaults.setLearnedDismissed(id, message.id, message.dismissed !== false)).then((row) => ({ ok: true, row })));
+    case 'defaults-learned-delete':
+      return answer(profileIdNow().then((id) => defaults.deleteLearned(id, message.id)).then(() => ({ ok: true })));
     case 'defaults-history':
       return answer(profileIdNow().then((id) => defaults.history(id)).then((rows) => ({ ok: true, rows: Array.isArray(rows) ? rows : [] })));
     default:

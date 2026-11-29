@@ -149,7 +149,35 @@ assert.equal(doc.applyPicks(clash, { 'allSites.questions.desiredSalary': 'theirs
 const withQa = doc.normalizeDoc({ qa: [{ id: 'u-1', question: 'Passport?', answer: 'Yes' }], sites: { lever: { autoSubmit: 'off', qa: [{ id: 'u-2', question: 'Twitter?', answer: '' }], answers: { 'qa.u-1': 'No' } } } });
 assert.equal(JSON.stringify(doc.unflatten(doc.flatten(withQa))), JSON.stringify(withQa), 'flatten and back');
 assert.equal(doc.questionKey('  Do you have a valid Driver’s License? '), 'do you have a valid driver s license');
-console.log('ok   the document: bounds, a site’s own answers, the first one (1.2.0’s or the Profile’s), changes, clashes');
+// Study: a switch per site, kept in the document.
+const studying = doc.normalizeDoc({ sites: { workday: { autoSubmit: 'on', study: true }, lever: { autoSubmit: 'dry', study: 'yes' } } });
+assert.deepEqual([studying.sites.workday.study, studying.sites.lever.study, studying.sites.other.study], [true, false, false]);
+assert.match(doc.summarize(blank, studying), /Workday · Study → On/);
+assert.equal(doc.unflatten(doc.flatten(studying)).sites.workday.study, true);
+console.log('ok   the document: bounds, a site’s own answers, the first one (1.2.0’s or the Profile’s), changes, clashes, Study');
+
+// --- Study: which questions of a page are kept
+const { studyFields, sourceWords } = await import('../apply/study.js');
+const page = [
+  { question: 'First Name', kind: 'question', element: 'text', value: 'Jordan', source: 'profile', key: 'firstName', status: 'filled' },
+  { question: 'Email', kind: 'question', element: 'text', value: 'j@example.com', source: 'profile', key: 'email', status: 'filled' },
+  { question: 'Resume/CV', kind: 'question', element: 'file', value: '', source: '', status: 'filled' },
+  { question: 'Gender', kind: 'eeo', element: 'dropdown', options: ['Male', 'Female'], value: 'Male', source: 'profile', key: 'eeo.gender', status: 'filled' },
+  { question: 'I agree to the privacy policy', kind: 'agreement', element: 'checkbox', value: 'Yes', source: 'prepared', status: 'filled' },
+  { question: 'Create a password', kind: 'question', element: 'password', value: '', source: '', status: '' },
+  { question: 'Do you have a valid driver’s license?', kind: 'question', element: 'radio group', options: ['Yes', 'No'], required: true, value: 'Yes', source: 'profile', key: 'betar.site.qa.driversLicense', status: 'filled' },
+  { question: 'Have you ever been convicted of a felony?', kind: 'question', element: 'radio group', options: ['Yes', 'No'], value: 'No', source: 'profile', key: 'betar.criminal', status: 'filled' },
+  { question: 'Why do you want to work here?', kind: 'question', element: 'long text', value: 'Because…', source: 'chatgpt', status: 'filled' },
+  { question: 'Which shift can you work?', kind: 'question', element: 'dropdown', options: ['Day', 'Night'], value: 'Night', source: 'chatgpt', status: 'needs' },
+  { question: 'Anything else?', kind: 'question', element: 'long text', value: '', source: '', status: '' },
+];
+const kept = studyFields(page);
+assert.deepEqual(kept.map((f) => f.question), ['Do you have a valid driver’s license?', 'Have you ever been convicted of a felony?', 'Why do you want to work here?', 'Which shift can you work?', 'Anything else?'], 'no Profile details, uploads, EEO, agreements or passwords');
+assert.deepEqual(kept[0], { question: 'Do you have a valid driver’s license?', element: 'radio group', options: ['Yes', 'No'], required: true, answer: 'Yes', source: 'This site’s answer' });
+assert.deepEqual([kept[1].source, kept[2].source, kept[3].answer, kept[3].source, kept[4].source], ['Q&A (betaR rule)', 'ChatGPT', '', 'Left empty', 'Left empty'], 'an answer the form did not take counts as empty');
+assert.equal(sourceWords({ from: 'application' }), 'Each application');
+assert.equal(studyFields(Array.from({ length: 120 }, (_, i) => ({ question: `Question number ${i}?`, kind: 'question', element: 'text', value: 'x', source: 'chatgpt' }))).length, 80);
+console.log('ok   Study: only the questions worth an answer of their own, with the answer and where it came from');
 
 // --- The rules with the Q&A and a site's own answers
 globalThis.window = globalThis;
@@ -236,6 +264,17 @@ assert.equal(copy.profileInfo.city, 'Millbrae');
 const forJobvite = await defaults.answersForSite(P, 'jobvite');
 assert.deepEqual([forJobvite.questions.howDidYouHear, forJobvite.account.password, forJobvite.saved[0].answer], ['Company website', 'Local!Pass-12', 'Yes']);
 assert.deepEqual([await defaults.autoSubmitFor(P, 'taleo'), await defaults.autoSubmitFor(P, 'other'), await defaults.autoSubmitFor(P, 'greenhouse')], ['dry', 'on', 'dry']);
+// Study: on for Jobvite only; what is sent for another site is not kept.
+assert.deepEqual([await defaults.studyFor(P, 'jobvite'), await defaults.studyFor(P, 'workday')], [true, false]);
+assert.deepEqual(await defaults.addLearned(P, { site: 'jobvite', job: 'Wayne — Frontend', fields: kept }), { study: true, learned: 5 });
+assert.deepEqual(await defaults.addLearned(P, { site: 'workday', job: 'Acme', fields: kept }), { study: false, learned: 0 });
+const learnedRows = await defaults.learned(P, 'jobvite');
+assert.equal(learnedRows.length, 5);
+assert.equal(learnedRows.find((row) => /license/.test(row.question)).lastAnswer, 'Yes');
+const dismissedRow = await defaults.setLearnedDismissed(P, learnedRows[4].id, true);
+assert.equal(dismissedRow.dismissed, true);
+await defaults.deleteLearned(P, learnedRows[4].id);
+assert.equal((await defaults.learned(P)).length, 4);
 // Save: version 2.
 const v1 = (await defaults.view(P)).working;
 const v2 = structuredClone(v1);

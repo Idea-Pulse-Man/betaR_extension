@@ -235,6 +235,7 @@ const FIRST_DEFAULTS = {
     other: { autoSubmit: 'on', answers: {} },
     jobvite: {
       autoSubmit: 'on',
+      study: true, // Study: the questions met on Jobvite's forms are kept (learned)
       answers: { 'questions.howDidYouHear': 'Company website', 'qa.driversLicense': 'Yes' },
       qa: [{ id: 'u-jv1', question: 'Are you comfortable with on-call rotations?', answer: 'Yes' }],
     },
@@ -375,6 +376,7 @@ export function startFake() {
     puts: [], // every PUT's body
     conflicts: 0,
     missing: false, // true: answers as an older romva.space (403 for these calls)
+    learned: [], // Study: the questions betaR met (one per site and question)
   };
   /** Another bidder saves (a new version), as from another computer. */
   const otherSave = (change, summary = 'Another bidder’s change') => {
@@ -515,6 +517,54 @@ export function startFake() {
         return json(res, 200, { version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy });
       }
       if (path === '/api/profiles/prof-1/apply-defaults/history') return json(res, 200, shared.history);
+      // Study: the questions betaR met on a site's forms, kept while Study is on for the site.
+      if (path === '/api/profiles/prof-1/apply-defaults/learned' && req.method === 'POST') {
+        const input = readJson();
+        if (shared.defaults?.sites?.[input.site]?.study !== true) return json(res, 200, { study: false, learned: 0 });
+        const now = new Date().toISOString();
+        let learned = 0;
+        for (const field of input.fields || []) {
+          const key = String(field.question || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+          if (!key) continue;
+          let row_ = shared.learned.find((item) => item.site === input.site && item.key === key);
+          if (!row_) {
+            row_ = { id: `1ea7ed00-0000-4000-8000-${String(shared.learned.length + 1).padStart(12, '0')}`, site: input.site, key, seenCount: 0, dismissed: false, firstSeenAt: now };
+            shared.learned.push(row_);
+          }
+          const empty = Array.isArray(field.answer) ? !field.answer.length : !String(field.answer ?? '').trim();
+          Object.assign(row_, {
+            question: field.question,
+            element: field.element || '',
+            options: field.options || [],
+            required: Boolean(field.required),
+            lastAnswer: empty ? null : field.answer,
+            lastSource: field.source || '',
+            lastJob: input.job || '',
+            seenCount: row_.seenCount + 1,
+            lastSeenAt: now,
+          });
+          learned += 1;
+        }
+        return json(res, 200, { study: true, learned });
+      }
+      if (path === '/api/profiles/prof-1/apply-defaults/learned') {
+        const site = url.searchParams.get('site');
+        return json(res, 200, shared.learned.filter((item) => !site || item.site === site).map(({ key, ...item }) => item));
+      }
+      if ((m = /^\/api\/profiles\/prof-1\/apply-defaults\/learned\/([0-9a-f-]+)$/.exec(path))) {
+        const item = shared.learned.find((row_) => row_.id === m[1]);
+        if (!item) return json(res, 404, { error: { message: 'No such learned question.' } });
+        if (req.method === 'PATCH') {
+          item.dismissed = Boolean(readJson().dismissed);
+          const { key, ...shown } = item;
+          return json(res, 200, shown);
+        }
+        if (req.method === 'DELETE') {
+          shared.learned = shared.learned.filter((row_) => row_.id !== m[1]);
+          res.writeHead(204);
+          return res.end();
+        }
+      }
       if (path === '/api/profiles/prof-1/apply-defaults/saved' && req.method === 'POST') {
         const input = readJson();
         const key = String(input.question || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();

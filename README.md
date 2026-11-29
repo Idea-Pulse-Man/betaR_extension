@@ -140,7 +140,7 @@ computer) on it. The dashboard's **Defaults** tab edits them:
 | **Personal info** | the Profile's name, email, phone, address, location and links, from romva.space; a change here is for forms only (the Profile itself is changed on romva.space). What the Profile lacks is marked **Missing** |
 | **Common answers** | work authorization, sponsorship, citizenship, clearance, relocation, salary, notice period, "how did you hear", background check, drug screen, previous employment, non-compete, age; the voluntary **EEO** answers; **education**; **remote work** (time zone, from where you live, hours, overlap, home office, contract, employment type, hourly rate); **more** (age range, communities, suffix, language); the **job-site password** |
 | **Questions & answers** | default answers to questions every site asks: the confirmed ones (referred No, knows someone No, felony No, student No, text messages Yes, sanctioned countries No, willing to obtain a clearance Yes, TS/SCI No, under 18 No, lives in the US Yes, US hours Yes, bachelor's Yes, right to work Citizen, citizenship United States, the legal-status comment) and those not set yet (driver's license, transportation, travel, on-site / hybrid, overtime, on-call, applied before, dismissed, conflict of interest, essential functions, military service, military spouse, government official, NDA, credit check, English, pronouns, prefix); bidders add their own |
-| **Workday … Other sites** | each job site's form in its own words: where each answer comes from (Profile, all sites, this site only, each application, ChatGPT), the answers that differ on that site, the questions only it asks, and its Auto-submit / Dry run / Off switch |
+| **Workday … Other sites** | each job site's form in its own words: where each answer comes from (Profile, all sites, this site only, each application, ChatGPT), the answers that differ on that site, the questions only it asks, its Auto-submit / Dry run / Off switch, **Enable study / Disable study**, and what Study learned there |
 | **Saved answers** | answers saved with *Save to profile* in the Autofill window: shared with everyone on the Profile at once |
 | **History** | every saved version: who saved it, when, what changed (an admin can put an older one back on romva.space) |
 
@@ -159,6 +159,18 @@ tab opens. When romva.space cannot be reached, changes wait in this Chrome
 ("not sent yet") and are used meanwhile. The **job-site password** is kept on
 romva.space encrypted, apart from the answers (never in their JSON, never sent
 to ChatGPT); every betaR on the Profile signs in with it.
+
+**Study** (per job site, off until enabled): while it is on, each page auto
+apply fills on that site (and each tab opened with the Apply button) sends its
+questions to romva.space: the question, the form's choices, whether it was
+required, the answer betaR gave and where it came from (not the Profile's
+details, education, uploads, passwords, agreements or EEO). They are listed
+under **Learned on <site>** on the site's page, and on romva.space under Edit
+Profile → **Job sites** (where Study and Auto-submit are also switched, for
+every site at once too). They are possible Q&A: nothing is answered
+differently until someone presses **Add to Q&A** (with an answer); then betaR
+answers that question that way on that site. **Dismiss** hides one. romva.space
+keeps nothing for a site whose Study is off.
 
 From betaR 1.2.0: the first time a Profile has nothing on romva.space, this
 Chrome's old **Answers** go up as version 1 (else the confirmed answers with
@@ -196,7 +208,8 @@ log. See altv's README.
 | `apply/answers.js` | the common answers' fields and confirmed answers, and the Profile in JobMach's shape |
 | `apply/site-forms.js` | the twelve job sites (known from the address), their default forms, the Q&A for every site |
 | `apply/defaults-doc.js` | the shared answers document: bounds, a site's answers over the common ones, the first one from 1.2.0, changes, clashes |
-| `apply/defaults.js` | the shared answers kept in step with romva.space (load, save, clashes, offline, saved answers, the password) |
+| `apply/defaults.js` | the shared answers kept in step with romva.space (load, save, clashes, offline, saved answers, the password, Study's learned questions) |
+| `apply/study.js` | Study: which questions of a filled page are kept, and where each answer came from, in words |
 | `apply/pins.js` | which application a tab is for |
 | `apply/romva.js` | romva.space calls with the token, the Apply log |
 | `autofill/*` | JobMach's Autofill (scan, fill, profile answers, confirmation, its window) |

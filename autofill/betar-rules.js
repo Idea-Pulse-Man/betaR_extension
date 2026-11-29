@@ -167,7 +167,8 @@
       const saved = qaFor((shared.saved || []).map((item) => ({ question: item.question, answer: item.answer })), question, { ...ctx, yesNoLike: true }, false);
       if (saved) return answer(saved.answer, 'saved', sameMeaning(saved.answer));
       const listed = qaFor((shared.qa || []).filter((entry) => !entry.rule), question, ctx);
-      if (listed) return answer(listed.answer, `qa.${listed.id}`, sameMeaning(listed.answer));
+      // A Q&A this site answers its own way counts as the site's answer.
+      if (listed) return answer(listed.answer, listed.site ? `site.${listed.id}` : `qa.${listed.id}`, sameMeaning(listed.answer));
     }
     // A built-in rule's answer, as the Q&A has it (empty: not set, ChatGPT decides).
     const byId = {};
@@ -175,7 +176,7 @@
     const fixed = (id, value, alternatives = []) => {
       const chosen = byId[id] ? byId[id].answer : value;
       if (!filled(chosen)) return null;
-      return answer(chosen, id, text(chosen) === text(value) ? alternatives : sameMeaning(chosen));
+      return answer(chosen, byId[id]?.site ? `site.${id}` : id, text(chosen) === text(value) ? alternatives : sameMeaning(chosen));
     };
     // This site's own "How did you hear about us?" (JobMach's Workday list keeps its own pick otherwise).
     if ((shared.siteSet || []).includes('questions.howDidYouHear') && HOW_HEARD.test(q) && text(qa.howDidYouHear)) {

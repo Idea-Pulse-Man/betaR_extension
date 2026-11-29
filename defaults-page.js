@@ -7,7 +7,8 @@
  *   Common answers       work eligibility, EEO, education, remote work, more; the job-site password
  *   Questions & answers  the default questions and answers for every site, and the bidders' own
  *   12 job sites         each one's form in its own words: where each answer comes from, the
- *                        answers that differ there, its own questions, its Auto-submit switch
+ *                        answers that differ there, its own questions, its Auto-submit switch,
+ *                        Study (auto apply keeps the questions it meets there: "Learned", possible Q&A)
  *   Saved answers        "Save to profile" in the Autofill window, for everyone on the Profile
  *   History              every saved version
  *
@@ -16,7 +17,7 @@
  */
 
 import { DEFAULT_QA, FORMS, PERSONAL_FIELDS, SITES, SITE_DEFAULTS, SITE_QA, siteName } from './apply/site-forms.js';
-import { GROUPS, applyPicks, builtInQa, changedKeys, commonField, newQaId, normalizeDoc, reviewClash, valueText } from './apply/defaults-doc.js';
+import { GROUPS, applyPicks, builtInQa, changedKeys, commonField, newQaId, normalizeDoc, questionKey, reviewClash, valueText } from './apply/defaults-doc.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const J = (value) => JSON.stringify(value ?? null);
@@ -39,6 +40,8 @@ const S = {
   noteKind: 'muted',
   passwordDraft: null,
   drafts: {}, // the "Add a question" boxes, by list ("all", a site id)
+  learned: {}, // Study: by site, { rows } or { error } (romva.space's learned questions)
+  showDismissed: {}, // by site
   loaded: false,
 };
 let root = null;
@@ -295,7 +298,54 @@ function sitePage(site) {
       `Questions only on ${site.name}`,
       'asked on this site’s forms; first before every other answer',
       `${own || '<div class="muted small dnote">None added yet.</div>'}${addRow(site.id, `A question ${site.name} asks`)}`,
-    )
+    ) +
+    learnedCard(site)
+  );
+}
+
+/** Study's learned questions for a site, from romva.space (again each time the site's page opens). */
+async function loadLearned(siteId) {
+  if (S.learned[siteId]?.loading) return;
+  S.learned[siteId] = { loading: true, rows: S.learned[siteId]?.rows ?? null };
+  const answer = await send({ type: 'defaults-learned', site: siteId });
+  S.learned[siteId] = answer?.ok ? { rows: answer.rows } : { error: answer?.error || 'Could not load them.' };
+  render();
+}
+
+function learnedCard(site) {
+  const study = S.doc.sites[site.id].study === true;
+  const state = S.learned[site.id];
+  if (!state || (state.loading && !state.rows)) {
+    if (!state) void loadLearned(site.id);
+    return card(`Learned on ${site.name}`, 'Study', '<div class="muted small dnote">Loading…</div>');
+  }
+  if (state.error) return card(`Learned on ${site.name}`, 'Study', `<div class="warn small dnote">${esc(state.error)}</div>`);
+  const all = state.rows ?? [];
+  const dismissedCount = all.filter((item) => item.dismissed).length;
+  const visible = all.filter((item) => S.showDismissed[site.id] || !item.dismissed);
+  const inQa = new Set([...(S.doc.sites[site.id].qa ?? []), ...S.doc.qa].map((entry) => questionKey(entry.question)));
+  const rows = visible
+    .map((item) => {
+      const answer = item.lastAnswer === null || item.lastAnswer === '' ? '' : valueText(item.lastAnswer);
+      const choices = item.options.length ? `${item.options.slice(0, 4).join(' / ')}${item.options.length > 4 ? ` … (${item.options.length})` : ''}` : item.element;
+      const meta = [item.required ? 'required' : '', choices, `met ${item.seenCount}×`, item.lastJob, when(item.lastSeenAt)].filter(Boolean).join(' · ');
+      const side =
+        (inQa.has(questionKey(item.question)) ? chip('In the Q&A', 'purple') : button('Add to Q&A', 'adoptLearned', `${site.id}|${item.id}`)) +
+        button(item.dismissed ? 'Restore' : 'Dismiss', 'dismissLearned', `${site.id}|${item.id}`);
+      const value = `<div class="ro">${answer ? `<span class="strong">${esc(answer)}</span> ` : ''}${chip(answer ? item.lastSource || 'betaR' : 'Left empty', 'gray')}</div>`;
+      return row(`${esc(item.question)}${item.dismissed ? ' <span class="muted">(dismissed)</span>' : ''}`, value, side, esc(meta));
+    })
+    .join('');
+  const note = study
+    ? 'Study is on: auto apply adds each question it meets on this site’s forms here. Add one to the Q&A to use its answer.'
+    : all.length
+      ? 'Study is off for this site: what it learned before stays here.'
+      : `Study is off: press “Enable study” above (then Save) to collect ${site.name}’s questions.`;
+  const more = dismissedCount ? `<div class="dnote">${button(S.showDismissed[site.id] ? 'Hide dismissed' : `Show dismissed (${dismissedCount})`, 'toggleDismissed', site.id, 'link')}</div>` : '';
+  return card(
+    `Learned on ${site.name}${all.length ? ` (${all.length - dismissedCount})` : ''}`,
+    note,
+    `${rows || `<div class="muted small dnote">${study ? 'Nothing yet: the next application on this site adds its questions.' : 'Nothing learned yet.'}</div>`}${more}`,
   );
 }
 
@@ -351,8 +401,8 @@ function menu() {
     <h4>From the Profile</h4>${item('personal', 'Personal info', missing ? 'warn' : 'ok', missing ? `${missing} missing` : '')}
     <h4>All sites</h4>${item('common', 'Common answers', 'ok')}${item('qa', 'Questions & answers', 'ok', String(S.doc.qa.length))}
     <h4>Job sites</h4>${SITES.map((site) => {
-      const mode = S.doc.sites[site.id].autoSubmit;
-      return item(site.id, site.name, modeDot(mode), mode === 'on' ? '' : MODE_WORDS[mode].toLowerCase());
+      const { autoSubmit: mode, study } = S.doc.sites[site.id];
+      return item(site.id, site.name, modeDot(mode), [mode === 'on' ? '' : MODE_WORDS[mode].toLowerCase(), study ? 'study' : ''].filter(Boolean).join(' · '));
     }).join('')}
     <h4>Shared</h4>${item('saved', 'Saved answers', 'busy', String(S.view?.saved?.length ?? 0))}${item('history', 'History', 'busy', S.view?.version ? `v${S.view.version}` : '')}
     <div class="legend muted"><span><span class="dot ok"></span> Auto-submit</span><span><span class="dot warn"></span> Dry run: filled, left for you</span><span><span class="dot"></span> Off: left for you</span></div>
@@ -449,15 +499,16 @@ function header() {
     const mode = S.doc.sites[site.id].autoSubmit;
     title = `${site.name}: default form`;
     note = site.note;
+    const study = S.doc.sites[site.id].study === true;
     extra = `<div class="switch" role="group" aria-label="Auto-submit on ${esc(site.name)}">${['on', 'dry', 'off']
       .map((value) => `<button class="${mode === value ? `on ${value}` : ''}" data-act="mode" data-arg="${esc(site.id)}|${value}" aria-pressed="${mode === value}">${MODE_WORDS[value]}</button>`)
-      .join('')}</div>`;
+      .join('')}</div><button class="${study ? 'study-on' : ''}" data-act="study" data-arg="${esc(site.id)}" aria-pressed="${study}" title="Study: auto apply keeps the questions it meets on this site's forms, as possible Q&A">${study ? 'Disable study' : 'Enable study'}</button>`;
     const words = {
       on: 'Auto apply fills each page and submits by itself.',
       dry: 'Auto apply fills each page, then leaves the application for you at the final Submit, with a report of what went in each field (Needs you). Switch to Auto-submit once its dry runs are right.',
       off: 'Auto apply leaves these applications for you without filling them.',
     }[mode];
-    note = `${site.note}. ${words}`;
+    note = `${site.note}. ${words}${study ? ' Study is on: its forms’ questions are kept below (Learned).' : ''}`;
   } else if (section === 'saved') {
     title = 'Saved answers';
     note = 'Shared by every bidder on this Profile.';
@@ -633,12 +684,40 @@ const ACTIONS = {
   section: (arg) => {
     S.section = arg;
     if (arg === 'history') S.history = null;
+    // A site's learned questions, loaded again each time its page opens.
+    if (SITES.some((site) => site.id === arg) && !S.learned[arg]?.loading) delete S.learned[arg];
     render();
     root.querySelector('.dcontent')?.scrollIntoView({ block: 'nearest' });
   },
   mode: (arg) => {
     const [siteId, value] = arg.split('|');
     S.doc.sites[siteId].autoSubmit = value;
+    render();
+  },
+  study: (siteId) => {
+    S.doc.sites[siteId].study = S.doc.sites[siteId].study !== true;
+    render();
+  },
+  adoptLearned: (arg) => {
+    const [siteId, id] = arg.split('|');
+    const item = S.learned[siteId]?.rows?.find((row_) => row_.id === id);
+    if (!item) return;
+    const answer = item.lastAnswer === null ? '' : item.lastAnswer;
+    (S.doc.sites[siteId].qa ??= []).push({ id: newQaId(), question: item.question, answer });
+    said(`Added to ${SITES.find((site) => site.id === siteId)?.name ?? 'the site'}’s questions: check the answer, then Save.`);
+    render();
+  },
+  dismissLearned: async (arg) => {
+    const [siteId, id] = arg.split('|');
+    const item = S.learned[siteId]?.rows?.find((row_) => row_.id === id);
+    if (!item) return;
+    const answer = await send({ type: 'defaults-learned-dismiss', id, dismissed: !item.dismissed });
+    if (answer?.ok && answer.row) S.learned[siteId].rows = S.learned[siteId].rows.map((row_) => (row_.id === id ? answer.row : row_));
+    else said(`Could not change it: ${answer?.error || 'betaR did not answer.'}`, 'err');
+    render();
+  },
+  toggleDismissed: (siteId) => {
+    S.showDismissed[siteId] = !S.showDismissed[siteId];
     render();
   },
   unset: (arg) => {

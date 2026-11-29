@@ -7,7 +7,8 @@
  *   allSites  the common answers, by group: questions, eeo, education, remote, more
  *   qa        the questions and answers for every site: the built-in ones (DEFAULT_QA) with
  *             their answers, then those a bidder added
- *   sites     per job site: autoSubmit (on / dry / off), the answers that differ there
+ *   sites     per job site: autoSubmit (on / dry / off), study (true: auto apply keeps the
+ *             questions it meets on the site's forms, as possible Q&A), the answers that differ there
  *             ("questions.howDidYouHear", "qa.referred", "qa.wd.phoneDevice"), and the
  *             questions only it asks that a bidder added (qa)
  *
@@ -115,7 +116,12 @@ export function normalizeDoc(raw) {
       const kept = field ? (text(value) === '' ? '' : fieldValue(field, value)) : cleanAnswer(value);
       if (kept !== null) answers[key] = kept;
     }
-    sites[id] = { autoSubmit: AUTO_SUBMIT.includes(site.autoSubmit) ? site.autoSubmit : DEFAULT_AUTO_SUBMIT, answers, ...(own.length ? { qa: own } : {}) };
+    sites[id] = {
+      autoSubmit: AUTO_SUBMIT.includes(site.autoSubmit) ? site.autoSubmit : DEFAULT_AUTO_SUBMIT,
+      study: site.study === true,
+      answers,
+      ...(own.length ? { qa: own } : {}),
+    };
   }
   return { schema: 1, personal, allSites, qa, sites };
 }
@@ -265,6 +271,7 @@ export function flatten(doc) {
   for (const entry of d.qa) out[`qa.${entry.id}`] = { question: entry.question, answer: entry.answer };
   for (const [id, site] of Object.entries(d.sites)) {
     out[`sites.${id}.autoSubmit`] = site.autoSubmit;
+    out[`sites.${id}.study`] = site.study;
     for (const [key, value] of Object.entries(site.answers)) out[`sites.${id}.answers.${key}`] = value;
     for (const entry of site.qa ?? []) out[`sites.${id}.qa.${entry.id}`] = { question: entry.question, answer: entry.answer };
   }
@@ -280,6 +287,7 @@ export function unflatten(flat) {
     else if ((m = /^allSites\.([^.]+)\.(.+)$/.exec(key))) (doc.allSites[m[1]] ??= {})[m[2]] = value;
     else if ((m = /^qa\.(.+)$/.exec(key))) doc.qa.push({ id: m[1], ...(value ?? {}) });
     else if ((m = /^sites\.([^.]+)\.autoSubmit$/.exec(key))) (doc.sites[m[1]] ??= { answers: {} }).autoSubmit = value;
+    else if ((m = /^sites\.([^.]+)\.study$/.exec(key))) (doc.sites[m[1]] ??= { answers: {} }).study = value;
     else if ((m = /^sites\.([^.]+)\.answers\.(.+)$/.exec(key))) ((doc.sites[m[1]] ??= { answers: {} }).answers ??= {})[m[2]] = value;
     else if ((m = /^sites\.([^.]+)\.qa\.(.+)$/.exec(key))) ((doc.sites[m[1]] ??= { answers: {} }).qa ??= []).push({ id: m[2], ...(value ?? {}) });
   }
@@ -294,6 +302,7 @@ export function labelFor(key) {
   if ((m = /^allSites\.(.+)$/.exec(key))) return `Common answers · ${FIELD.get(m[1])?.label ?? m[1]}`;
   if ((m = /^qa\.(.+)$/.exec(key))) return `Q&A · ${QA_BY_ID.get(m[1])?.question ?? 'a question a bidder added'}`;
   if ((m = /^sites\.([^.]+)\.autoSubmit$/.exec(key))) return `${siteName(m[1])} · Auto-submit`;
+  if ((m = /^sites\.([^.]+)\.study$/.exec(key))) return `${siteName(m[1])} · Study`;
   if ((m = /^sites\.([^.]+)\.answers\.qa\.(.+)$/.exec(key))) return `${siteName(m[1])} · ${QA_BY_ID.get(m[2])?.question ?? siteQaById(m[1], m[2])?.question ?? 'a question a bidder added'}`;
   if ((m = /^sites\.([^.]+)\.answers\.(.+)$/.exec(key))) return `${siteName(m[1])} · ${FIELD.get(m[2])?.label ?? m[2]}`;
   if ((m = /^sites\.([^.]+)\.qa\./.exec(key))) return `${siteName(m[1])} · a question only it asks`;
@@ -303,6 +312,7 @@ export function labelFor(key) {
 /** A value in words, for History and the clash review. */
 export function valueText(value) {
   if (value === undefined) return '(none)';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (value && typeof value === 'object' && !Array.isArray(value)) return valueText(value.answer);
   if (Array.isArray(value)) return value.join(', ') || '(empty)';
   const shown = text(value);

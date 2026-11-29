@@ -4281,6 +4281,27 @@
           required: Boolean(question.required),
         };
       }),
+    /**
+     * betaR (Study): each question of this page in full, with what went in and from where:
+     * { question, kind, element, options, required, value, source, key, status } (no value for
+     * a password or an upload).
+     */
+    fields: () =>
+      state.questions.slice(0, 120).map((question) => {
+        const answer = answerFor(question);
+        const hidden = question.element === "password" || question.element === "file" || /password/i.test(question.question || "");
+        return {
+          question: String(question.question || "").slice(0, 600),
+          kind: String(question.kind || ""),
+          element: String(question.element || ""),
+          options: (question.options || []).slice(0, 60).map((option) => String(option).slice(0, 300)),
+          required: Boolean(question.required),
+          value: hidden || !answer ? "" : Array.isArray(answer.value) ? answer.value.map(String) : String(answer.value ?? ""),
+          source: String(answer?.source || ""),
+          key: String(state.profileAnswers?.[question.id]?.key || ""),
+          status: String(state.results?.[question.id]?.status || ""),
+        };
+      }),
     /** betaR: a note in this window's status line (opened), e.g. why auto apply left this page for you. */
     notice: (text) => {
       openDialog();

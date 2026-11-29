@@ -17,6 +17,7 @@
  */
 
 import { mountDefaults, showDefaults, tokenChanged } from './defaults-page.js';
+import { sourceWords } from './apply/study.js';
 
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 const $ = (id) => document.getElementById(id);
@@ -340,22 +341,7 @@ const row = (text, ...actions) => {
 };
 
 /** Where a field's answer came from, in words (the Autofill's source and answer key). */
-function fromWords(field) {
-  const key = String(field.key || '');
-  if (field.from === 'application') return 'Each application';
-  if (field.from === 'chatgpt') return 'ChatGPT';
-  if (field.from === 'you') return 'You';
-  if (field.from === 'saved') return 'An earlier page';
-  if (field.from === 'prepared') return 'Agreement';
-  if (field.from === 'profile') {
-    if (/^betar\.site\./.test(key)) return 'This site’s answer';
-    if (/^betar\.qa\./.test(key)) return 'Q&A (all sites)';
-    if (/^(betar\.)?saved$/.test(key)) return 'Saved answer';
-    if (/^betar\./.test(key)) return 'Q&A (betaR rule)';
-    return 'Profile / common answers';
-  }
-  return field.status === 'empty' ? 'Left empty' : '';
-}
+const fromWords = (field) => sourceWords(field);
 
 /** A dry run's report: each page's fields, what went in, from where. */
 function reportItem(report) {

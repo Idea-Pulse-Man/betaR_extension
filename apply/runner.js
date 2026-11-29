@@ -34,6 +34,7 @@ import { dataFor, dropData, markApplied, numberFor, onApplied, tokenProfile } fr
 import { answersFor } from './answers.js';
 import * as defaults from './defaults.js';
 import { siteForUrl, siteName } from './site-forms.js';
+import { studyFields } from './study.js';
 import { setPin } from './pins.js';
 
 const TICK_MS = 2500;
@@ -230,6 +231,25 @@ async function keepReport(job, url) {
   const page = await pageReport(job.tabId, url);
   if (!page.fields.length) return;
   job.report = [...(job.report ?? []).filter((item) => item.url !== page.url || item.fields.length !== page.fields.length), page].slice(-6);
+}
+
+/**
+ * Study: a filled page's questions go to romva.space (possible Q&A for the site's default
+ * form), once per page, when Study is on for its job site. Never holds the job up.
+ */
+async function studyPage(job, siteId, fingerprint) {
+  if (!fingerprint || (job.studied ?? []).includes(fingerprint)) return;
+  job.studied = [...(job.studied ?? []), fingerprint].slice(-20);
+  const owner = await tokenProfile().catch(() => null);
+  if (!owner?.id || !(await defaults.studyFor(owner.id, siteId).catch(() => false))) return;
+  const fields = studyFields(await exec(job.tabId, () => window.JobStrikeApplicationAutofill?.fields?.() ?? [], [], 5000).catch(() => []));
+  if (!fields.length) return;
+  void defaults
+    .addLearned(owner.id, { site: siteId, job: label(job), fields })
+    .then((result) => {
+      if (result?.learned) void note(`Study: ${result.learned} question(s) from ${siteName(siteId)} kept — ${label(job)}`);
+    })
+    .catch(() => undefined);
 }
 
 /** A site's switch on the Defaults tab ('on', 'dry', 'off'). */
@@ -700,6 +720,7 @@ async function tickJob(job) {
   }
 
   // This page is filled.
+  await studyPage(job, siteId, autofill.fingerprint);
   if (job.mode !== 'auto') {
     setStep(job, 'Filled: check the form and submit it');
     return;

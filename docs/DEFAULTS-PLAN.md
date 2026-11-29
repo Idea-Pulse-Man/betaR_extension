@@ -16,6 +16,13 @@ report.
   Auto-submit / Dry run / Off per site (every site starts in Dry run), the
   dry-run report under Needs you, 1.2.0's Answers moved up.
 
+Study (betaR 1.5.0, backend `78b3b16`, frontend `d6893b0`, 2026-11-29): per job
+site, auto apply sends each filled page's questions to romva.space (table
+`profile_learned_fields`, POST/GET/PATCH/DELETE `…/apply-defaults/learned`),
+listed as possible Q&A on betaR's site pages and on romva.space's Edit Profile
+→ Job sites (Study and Auto-submit switches there too). Used to fill only once
+added to a site's Q&A with an answer.
+
 Not built yet: "Save this form for testing" and the per-field checks on saved
 real forms (phase 4), dry runs on real job sites (needs real applications),
 the Defaults on romva.space's Profile page and in the Qt app (phase 5), a

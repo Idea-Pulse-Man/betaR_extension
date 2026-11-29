@@ -16,7 +16,8 @@
  *                                   SMS ticked, job news not ticked → Applied
  *  10. email first, then password → Apply for this job online, email + Next, password + Sign In → Applied
  *  11. Jobvite (jobs.jobvite.com)  → the site's own answers (How did you hear, a Q&A answered its own
- *                                   way, a question only it asks) → Applied
+ *                                   way, a question only it asks) → Applied; Study is on for Jobvite:
+ *                                   its questions are kept on romva.space (not the Profile's details)
  *  12. Taleo (acme.taleo.net)      → Dry run: filled, not submitted, left for you with a report
  *   then the dashboard's Defaults tab: a change saved (version 2), another bidder's save merged by
  *   itself, a clash chosen in the review, a site's switch and own answer, a question for every
@@ -204,6 +205,13 @@ try {
   check(field11('license') === 'Yes', `job 11: driver's license = ${field11('license')} (a Q&A not set for all sites, Yes on Jobvite)`);
   check(field11('oncall') === 'Yes', `job 11: on-call rotations = ${field11('oncall')} (a question only Jobvite asks)`);
   check(field11('felony') === 'No', `job 11: felony = ${field11('felony')}`);
+  // Study (on for Jobvite): its questions were kept, with the answers betaR gave; not the Profile's details.
+  const learned = fake.shared.learned.filter((row) => row.site === 'jobvite');
+  const learnedQ = (re) => learned.find((row) => re.test(row.question));
+  check(learnedQ(/driver/i)?.lastAnswer === 'Yes' && /site/i.test(learnedQ(/driver/i)?.lastSource ?? ''), `Study kept Jobvite's license question (${learnedQ(/driver/i)?.lastAnswer}, ${learnedQ(/driver/i)?.lastSource})`);
+  check(learnedQ(/on-call/i)?.lastAnswer === 'Yes' && learnedQ(/felony/i)?.lastAnswer === 'No' && learnedQ(/hear about/i)?.lastAnswer === 'Company website', `Study kept on-call, felony and how-did-you-hear (${learned.length} questions)`);
+  check(!learned.some((row) => /first name|last name|email|phone|resume/i.test(row.question)), `Study left out the Profile's details and the Resume (${learned.map((row) => row.question).join(' | ')})`);
+  check(!fake.shared.learned.some((row) => row.site !== 'jobvite'), 'Study kept nothing from sites where it is off'); 
 
   // Job 12: Taleo in Dry run.
   check(status(112) === 'Draft' && !fake.submissions['/taleo/12/submit'], `job 12 (Taleo, Dry run) was not submitted — ${status(112)}`);
@@ -289,6 +297,23 @@ try {
     fake.shared.defaults.sites.taleo.autoSubmit === 'on' && fake.shared.defaults.sites.workday.answers['questions.howDidYouHear'] === 'Company Career Site',
     `Taleo on Auto-submit (${fake.shared.defaults.sites.taleo.autoSubmit}); Workday's own How did you hear (${fake.shared.defaults.sites.workday.answers['questions.howDidYouHear']})`,
   );
+  // Study: Jobvite's learned questions on its page; one added to its Q&A; Study enabled on Workday.
+  await act('section', 'jobvite');
+  check(
+    await until(async () => /Learned on Jobvite \(\d+\)/.test(await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? ''))),
+    'Jobvite’s page lists what Study learned',
+  );
+  const felonyId = fake.shared.learned.find((row) => row.site === 'jobvite' && /felony/i.test(row.question))?.id;
+  check(await act('adoptLearned', `jobvite|${felonyId}`), 'pressed Add to Q&A on the felony question');
+  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-learned.png'), fullPage: true });
+  await act('section', 'workday');
+  await act('study', 'workday');
+  await act('save');
+  check(await until(() => fake.shared.version === 8), `saved: version ${fake.shared.version}`);
+  check(
+    fake.shared.defaults.sites.jobvite.qa?.some((e) => /felony/i.test(e.question) && e.answer === 'No') && fake.shared.defaults.sites.workday.study === true,
+    'the learned question is in Jobvite’s Q&A (No), and Study is on for Workday',
+  );
   // A question for every site.
   await act('section', 'qa');
   await dashboard.evaluate(() => {
@@ -301,15 +326,15 @@ try {
   await act('addQa', 'all');
   await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-qa.png'), fullPage: true });
   await act('save');
-  check(await until(() => fake.shared.version === 8), `saved: version ${fake.shared.version}`);
+  check(await until(() => fake.shared.version === 9), `saved: version ${fake.shared.version}`);
   check(fake.shared.defaults.qa.some((e) => e.question === 'Do you have a passport?' && e.answer === 'Yes'), 'the question for every site is on romva.space');
   await act('section', 'history');
-  check(await until(async () => (await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? '')).includes('v8')), 'History lists version 8');
+  check(await until(async () => (await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? '')).includes('v9')), 'History lists version 9');
   // A second computer opens the Profile: romva.space's version 8, nothing sent.
   const putsBefore = fake.shared.puts.length;
   await worker.evaluate(() => chrome.storage.local.remove('sharedDefaults'));
   const second = await dashboard.evaluate(() => chrome.runtime.sendMessage({ type: 'defaults-view', force: true }));
-  check(second?.view?.version === 8 && fake.shared.puts.length === putsBefore, `a second computer loads version ${second?.view?.version}, sends nothing`);
+  check(second?.view?.version === 9 && fake.shared.puts.length === putsBefore, `a second computer loads version ${second?.view?.version}, sends nothing`);
   check(
     second?.view?.working?.sites?.workday?.answers?.['questions.howDidYouHear'] === 'Company Career Site' && second?.view?.password === PASSWORD,
     'with the answers and the job-site password',

@@ -429,6 +429,31 @@ export async function autoSubmitFor(profileId, siteId) {
   return doc.sites[SITE_IDS.includes(siteId) ? siteId : 'other'].autoSubmit;
 }
 
+/** Study on a site: the questions auto apply meets on its forms go to romva.space. */
+export async function studyFor(profileId, siteId) {
+  const copy = await current(profileId);
+  const doc = workingDoc(copy, await localAnswers(profileId));
+  return doc.sites[SITE_IDS.includes(siteId) ? siteId : 'other'].study === true;
+}
+
+/** One page's questions (Study): romva.space keeps them while Study is on for the site there too. */
+export function addLearned(profileId, { site, job = '', fields }) {
+  return api(path(profileId, '/apply-defaults/learned'), { method: 'POST', body: { site, job: text(job).slice(0, 200), fields } });
+}
+
+/** The questions Study kept (one site's, or every site's). */
+export function learned(profileId, site = '') {
+  return api(path(profileId, `/apply-defaults/learned${site ? `?site=${encodeURIComponent(site)}` : ''}`));
+}
+
+export function setLearnedDismissed(profileId, id, dismissed) {
+  return api(path(profileId, `/apply-defaults/learned/${encodeURIComponent(id)}`), { method: 'PATCH', body: { dismissed: Boolean(dismissed) } });
+}
+
+export function deleteLearned(profileId, id) {
+  return api(path(profileId, `/apply-defaults/learned/${encodeURIComponent(id)}`), { method: 'DELETE' });
+}
+
 /** For the dashboard's Defaults tab: the copy, the document forms get now, and this computer's name. */
 export async function view(profileId, { force = false } = {}) {
   const copy = force ? await load(profileId, { force: true }) : await current(profileId);
