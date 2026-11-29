@@ -1,4 +1,25 @@
-# Plan: shared answer defaults (not built yet)
+# Shared answer defaults (built in betaR 1.3.0)
+
+## Status (2026-11-29)
+
+Built: phases 1 to 3, and of phase 4 the per-site switch and the dry-run
+report.
+
+- romva.space (backend `826efc7`, on dev): the tables, the calls below (409 on
+  a clash, History, admin restore, saved answers, the encrypted job-site
+  password), token access to its own Profile. Migration
+  `20261129100000_profile_apply_defaults`: live after the VPS's `update.bat`.
+  Until then betaR keeps the answers in this Chrome, as 1.2.0 did.
+- betaR 1.3.0: the Defaults tab, the sync (`apply/defaults.js`), the Q&A for
+  every site (33: the confirmed answers and altv's "not set yet" list), the
+  twelve sites' forms, each site's own answers and questions in the Autofill,
+  Auto-submit / Dry run / Off per site (every site starts in Dry run), the
+  dry-run report under Needs you, 1.2.0's Answers moved up.
+
+Not built yet: "Save this form for testing" and the per-field checks on saved
+real forms (phase 4), dry runs on real job sites (needs real applications),
+the Defaults on romva.space's Profile page and in the Qt app (phase 5), a
+Restore button on romva.space (the API is there; betaR's token cannot restore).
 
 Mockup: `docs/mockup/defaults-mockup.html` (open it in any browser): a
 clickable Defaults page, the first load, the clash review, and this plan. Also
@@ -26,22 +47,31 @@ loads the same answers.
 ```json
 {
   "schema": 1,
-  "profileId": "…",
-  "version": 13,
-  "savedAt": "2026-11-28T10:41:00Z",
-  "savedBy": { "user": "…", "computer": "chrome · 0fde9aef" },
-  "personal": { "preferredName": "…" },
-  "allSites": { "workAuthorized": "Yes", "needsSponsorship": "No", "howHeard": "Jobright AI", "timeZone": "Pacific Time", "contract": "" },
-  "sites": {
-    "workday": { "autoSubmit": "on", "answers": { "howHeard": "Indeed", "phoneDevice": "Mobile" } },
-    "taleo": { "autoSubmit": "off" }
+  "personal": { "city": "San Mateo" },
+  "allSites": {
+    "questions": { "workAuthorized": "Yes", "needsSponsorship": "No", "howDidYouHear": "Jobright AI", "desiredSalary": "150000" },
+    "eeo": { "gender": "…" },
+    "education": { "school": "…", "degree": "Bachelor's Degree" },
+    "remote": { "timeZone": "Pacific Time", "contractType": "" },
+    "more": { "primaryLanguage": "English" }
   },
-  "saved": [{ "question": "…", "answer": "…", "site": "greenhouse", "by": "…", "at": "…" }]
+  "qa": [
+    { "id": "criminal", "question": "Have you ever been convicted of a felony or misdemeanor?", "answer": "No" },
+    { "id": "driversLicense", "question": "Do you have a valid driver’s license?", "answer": "" },
+    { "id": "u-3f9c1a2b07", "question": "Are you comfortable with on-call rotations?", "answer": "Yes" }
+  ],
+  "sites": {
+    "workday": { "autoSubmit": "on", "answers": { "questions.howDidYouHear": "Indeed", "qa.wd.phoneDevice": "Mobile" } },
+    "jobvite": { "autoSubmit": "dry", "answers": { "qa.driversLicense": "Yes" }, "qa": [{ "id": "u-9d2e", "question": "…", "answer": "…" }] },
+    "taleo": { "autoSubmit": "off", "answers": {} }
+  }
 }
 ```
 
-Personal info keeps only what differs from the Profile. The job-site password
-is never in it.
+Version, who saved it and when are kept beside it (and in History). Personal
+info keeps only what differs from the Profile; a site keeps only what differs
+from the common answers. The job-site password and the saved answers are kept
+apart, never in it.
 
 ## romva.space (backend): what is added
 
@@ -53,8 +83,9 @@ is never in it.
 | `GET /api/profiles/:id/apply-defaults/history`, `POST …/restore/:version` | same; restore: admins | every version: who, when, what changed |
 | `PUT` · `GET /api/profiles/:id/job-site-password` | the Profile's token, admins | encrypted, apart from the JSON, never logged |
 
-Tables: `profile_apply_defaults` (profile, json, version, saved at, saved by)
-and `profile_apply_defaults_history`.
+Tables: `profile_apply_defaults` (profile, json, version, saved at, saved by,
+the encrypted job-site password), `profile_apply_defaults_versions` (History)
+and `profile_saved_answers`.
 
 ## Sync in betaR
 

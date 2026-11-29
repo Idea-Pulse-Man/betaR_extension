@@ -10,9 +10,11 @@
 export const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  /** `data`: the error's own data from romva.space (a 409's newer version, say). */
+  constructor(status, message, data) {
     super(message);
     this.status = status;
+    if (data !== undefined) this.data = data;
   }
 }
 
@@ -53,7 +55,7 @@ export async function api(path, { method = 'GET', body } = {}) {
       response.status === 401
         ? `The Romva token was refused (${data?.error?.message || 'revoked?'}). Paste a new one in the betaR dashboard.`
         : data?.error?.message || `${response.status} ${response.statusText}`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, data?.error?.data);
   }
   return data;
 }

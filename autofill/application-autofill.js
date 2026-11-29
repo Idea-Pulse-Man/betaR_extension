@@ -4262,6 +4262,25 @@
         status: String(typeof $ === "function" ? $("status")?.textContent || "" : ""),
       };
     },
+    /**
+     * betaR: what went in each field of this page and where it came from (a dry run's
+     * report): { q, v, from, key, status, required } for each question (passwords hidden).
+     */
+    report: () =>
+      state.questions.slice(0, 80).map((question) => {
+        const answer = answerFor(question);
+        const found = state.profileAnswers?.[question.id];
+        const secret = question.element === "password" || /password/i.test(question.question || "");
+        const value = question.element === "file" ? (state.results?.[question.id]?.status === "filled" ? "file attached" : "") : answerText(answer);
+        return {
+          q: clip(question.question, 90),
+          v: secret && value ? "••••••" : clip(value, 80),
+          from: question.element === "file" ? "application" : answer?.source || "",
+          key: String(found?.key || ""),
+          status: state.results?.[question.id]?.status || (answer ? "pending" : "empty"),
+          required: Boolean(question.required),
+        };
+      }),
     /** betaR: a note in this window's status line (opened), e.g. why auto apply left this page for you. */
     notice: (text) => {
       openDialog();

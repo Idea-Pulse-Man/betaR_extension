@@ -12,14 +12,28 @@
  *      and submitted by itself; one that needs a person is left for you.
  *    - romva.space's **Apply** button (site-bridge.js) and **Alt+B**: the form
  *      on that tab is filled; you submit.
+ * 3. **Defaults** (apply/defaults.js): the Profile's shared answers on
+ *    romva.space (each job site's default form, the Q&A for every site, saved
+ *    answers, the job-site password), loaded every 15 minutes and before each
+ *    auto-apply job; the dashboard's Defaults tab edits them through here.
  */
 
-import './maker.js';
+import { workerName } from './maker.js';
 import * as bridge from './apply/bridge.js';
 import { onPinMessage } from './apply/pins.js';
 import * as ai from './apply/ai-answers.js';
 import * as runner from './apply/runner.js';
+import * as defaults from './apply/defaults.js';
 import { note } from './apply/romva.js';
+
+defaults.useComputerName(workerName);
+
+/** The token's Profile id, for the Defaults tab's messages. */
+async function profileIdNow() {
+  const owner = await bridge.tokenProfile();
+  if (!owner?.id) throw new Error('No Romva token for a Profile: paste it under Settings.');
+  return owner.id;
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
@@ -28,7 +42,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // The Autofill in the job pages.
   if (message.action === 'backendFetch') {
-    bridge.handle(message).then(sendResponse, (error) => sendResponse({ ok: false, status: 0, error: String(error?.message || error), text: '' }));
+    bridge.handle(message, sender).then(sendResponse, (error) => sendResponse({ ok: false, status: 0, error: String(error?.message || error), text: '' }));
     return true;
   }
   if (onPinMessage(message, sender, sendResponse)) return true;
@@ -70,6 +84,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return answer(runner.forgetNeeds(message.bidId).then(() => ({ ok: true })));
     case 'needs-forget-all':
       return answer(runner.forgetNeeds(null).then(() => ({ ok: true })));
+    // The dashboard's Defaults tab.
+    case 'defaults-view':
+      return answer(profileIdNow().then((id) => defaults.view(id, { force: Boolean(message.force) })).then((view) => ({ ok: true, view })));
+    case 'defaults-save':
+      return answer(
+        profileIdNow()
+          .then((id) => defaults.save(id, { doc: message.doc, base: message.base, summary: message.summary }).then(() => defaults.view(id)))
+          .then((view) => ({ ok: true, view })),
+      );
+    case 'defaults-resolve':
+      return answer(
+        profileIdNow()
+          .then((id) => defaults.resolve(id, { doc: message.doc ?? null, drop: Boolean(message.drop) }).then(() => defaults.view(id)))
+          .then((view) => ({ ok: true, view })),
+      );
+    case 'defaults-retry':
+      return answer(profileIdNow().then((id) => defaults.retry(id).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
+    case 'defaults-saved-delete':
+      return answer(profileIdNow().then((id) => defaults.deleteSaved(id, message.id).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
+    case 'defaults-password':
+      return answer(profileIdNow().then((id) => defaults.setPassword(id, message.password).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
+    case 'defaults-history':
+      return answer(profileIdNow().then((id) => defaults.history(id)).then((rows) => ({ ok: true, rows: Array.isArray(rows) ? rows : [] })));
     default:
       break;
   }
@@ -90,7 +127,16 @@ chrome.windows.onRemoved.addListener((windowId) => {
 });
 
 const ALARM = 'betar-apply';
+const DEFAULTS_ALARM = 'betar-defaults';
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === DEFAULTS_ALARM) {
+    // The shared answers, every 15 minutes: a newer version from another bidder.
+    void bridge
+      .tokenProfile()
+      .then((owner) => (owner?.id ? defaults.load(owner.id, { force: true }) : null))
+      .catch(() => undefined);
+    return;
+  }
   if (alarm.name !== ALARM) return;
   void runner.pump();
   void ai.checkTimeouts();
@@ -98,9 +144,23 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 function schedule() {
   chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
+  chrome.alarms.create(DEFAULTS_ALARM, { periodInMinutes: defaults.REFRESH_MS / 60_000 });
 }
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 schedule();
 void runner.pump();
 void ai.pump();
+// The shared answers when the token is pasted or changed (the dashboard's Settings).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.settings) return;
+  const before = changes.settings.oldValue ?? {};
+  const after = changes.settings.newValue ?? {};
+  if (before.token === after.token && before.apiUrl === after.apiUrl) return;
+  setTimeout(() => {
+    void bridge
+      .tokenProfile({ fresh: true })
+      .then((owner) => (owner?.id ? defaults.load(owner.id, { force: true }) : null))
+      .catch(() => undefined);
+  }, 500);
+});

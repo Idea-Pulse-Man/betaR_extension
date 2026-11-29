@@ -13,11 +13,14 @@
  *   by page and submitted by itself. On the way: a job post's Apply button
  *   (Workday: "Apply Manually"), a form shown in a frame from the job site
  *   (opened itself), and a sign-in or new account (Workday, iCIMS…) with the
- *   Profile's email and the job-site password set on the dashboard. One that
- *   needs a person — no password set, an emailed code or link, a captcha, a
- *   required question nobody could answer, a form the site would not take, no
- *   Submit button, LinkedIn / Indeed's own Easy Apply — is left open for you
- *   under "Needs you", and the next one starts.
+ *   Profile's email and the job-site password (the dashboard's Defaults tab).
+ *   One that needs a person — no password set, an emailed code or link, a
+ *   captcha, a required question nobody could answer, a form the site would
+ *   not take, no Submit button, LinkedIn / Indeed's own Easy Apply — is left
+ *   open for you under "Needs you", and the next one starts.
+ *   Each job site has its own switch on the Defaults tab: Auto-submit; Dry run
+ *   (filled page by page, then left for you at the final Submit, with a report
+ *   of what went in each field); Off (left for you, not filled).
  *
  * When the site says the application was sent, it becomes Applied on
  * romva.space (from Draft only) and the tab closes.
@@ -29,6 +32,8 @@
 import { api, note, sleep, within } from './romva.js';
 import { dataFor, dropData, markApplied, numberFor, onApplied, tokenProfile } from './bridge.js';
 import { answersFor } from './answers.js';
+import * as defaults from './defaults.js';
+import { siteForUrl, siteName } from './site-forms.js';
 import { setPin } from './pins.js';
 
 const TICK_MS = 2500;
@@ -214,6 +219,26 @@ async function notice(tabId, text) {
   await exec(tabId, (t) => window.JobStrikeApplicationAutofill?.notice?.(t), [text], 4000).catch(() => undefined);
 }
 
+/** What went in each field of the page now (a dry run's report): { url, at, fields }. */
+async function pageReport(tabId, url) {
+  const fields = await exec(tabId, () => window.JobStrikeApplicationAutofill?.report?.() ?? [], [], 5000).catch(() => []);
+  return { url: String(url || ''), at: Date.now(), fields: (Array.isArray(fields) ? fields : []).slice(0, 60) };
+}
+
+/** Adds this page's report to the job's (the last few pages). */
+async function keepReport(job, url) {
+  const page = await pageReport(job.tabId, url);
+  if (!page.fields.length) return;
+  job.report = [...(job.report ?? []).filter((item) => item.url !== page.url || item.fields.length !== page.fields.length), page].slice(-6);
+}
+
+/** A site's switch on the Defaults tab ('on', 'dry', 'off'). */
+async function siteSwitch(siteId) {
+  const owner = await tokenProfile().catch(() => null);
+  if (!owner?.id) return 'on';
+  return defaults.autoSubmitFor(owner.id, siteId).catch(() => 'dry');
+}
+
 // ---------------------------------------------------------------------------- ends of a job
 async function dropJob(job) {
   if (jobs.get(job.tabId) === job) jobs.delete(job.tabId);
@@ -250,7 +275,7 @@ async function tabClosed(job) {
   if (job.mode === 'auto') await scheduleNext();
 }
 
-async function parkNeeds(job, reason) {
+async function parkNeeds(job, reason, extra = {}) {
   const list = await readNeeds();
   list[job.bidId] = {
     bidId: job.bidId,
@@ -263,16 +288,19 @@ async function parkNeeds(job, reason) {
     reason,
     mode: job.mode,
     at: Date.now(),
+    ...(extra.report ? { report: extra.report } : {}),
   };
   await writeNeeds(list);
 }
 
-/** Left open for you, with why; auto apply goes on with the next one. */
-async function needsYou(job, reason) {
+/** Left open for you, with why (and what went in each field so far); auto apply goes on with the next one. */
+async function needsYou(job, reason, extra = {}) {
   if (job.done) return;
   job.done = true;
   await dropJob(job);
-  await parkNeeds(job, reason);
+  const siteId = siteForUrl(job.lastUrl || job.jobUrl);
+  const report = extra.report ?? (job.report?.length ? { site: siteId, siteName: siteName(siteId), pages: job.report } : null);
+  await parkNeeds(job, reason, { ...extra, report });
   await notice(job.tabId, `betaR left this application for you: ${reason}. Finish it here (press Alt+B on the form to fill it again).`);
   await note(`Needs you — ${label(job)}: ${reason}`, 'warn');
   if (job.mode === 'auto') await scheduleNext();
@@ -325,12 +353,14 @@ export const bigBoard = (url) => siteOf(url, BIG_BOARDS);
 /** The talent platform a page is on (Toptal, Turing…), or ''. */
 export const talentPlatform = (url) => siteOf(url, TALENT_SITES);
 
-/** The sign-in for job-site accounts: the Profile's email and the password set on the dashboard (Answers). */
+/** The sign-in for job-site accounts: the Profile's email and the job-site password (the Defaults tab). */
 async function credentialsFor(job) {
   const data = await dataFor(job.bidId).catch(() => null);
   const owner = await tokenProfile().catch(() => null);
-  const answers = await answersFor(owner?.id || '_default');
-  return { email: String(data?.applicant?.email || ''), password: answers.account.password };
+  const shared = owner?.id ? await defaults.answersForSite(owner.id, siteForUrl(job.lastUrl || job.jobUrl)).catch(() => null) : null;
+  const password = shared ? shared.account.password : (await answersFor(owner?.id || '_default')).account.password;
+  const email = String(shared?.personal?.email || data?.applicant?.email || '');
+  return { email, password };
 }
 
 /**
@@ -358,7 +388,7 @@ async function accountStep(job, probe) {
   }
   const creds = await credentialsFor(job);
   if (!creds.password || !creds.email) {
-    const why = !creds.email ? 'the Profile has no email' : 'set a job-site password on the dashboard (Answers) to let betaR do it';
+    const why = !creds.email ? 'the Profile has no email' : 'set the job-site password on the dashboard (Defaults → Common answers) to let betaR do it';
     if (job.mode === 'auto') await needsYou(job, `${site} wants a sign-in or a new account (${why})`);
     else setStep(job, 'Sign in or create an account here');
     return;
@@ -416,7 +446,7 @@ async function emailFirstStep(job, probe) {
     // kept
   }
   if (!creds.password || !creds.email) {
-    if (job.mode === 'auto') await needsYou(job, `${site} wants a sign-in (set a job-site password on the dashboard, under Answers, to let betaR do it)`);
+    if (job.mode === 'auto') await needsYou(job, `${site} wants a sign-in (set the job-site password on the dashboard, Defaults → Common answers, to let betaR do it)`);
     else setStep(job, 'Sign in here');
     return;
   }
@@ -467,6 +497,13 @@ async function tickJob(job) {
   const talent = talentPlatform(probe.url);
   if (talent && job.mode === 'auto') {
     await needsYou(job, `${talent} is a talent platform (one profile, tests and interviews, not a form per job): apply there yourself`);
+    return;
+  }
+  // The job site's switch on the Defaults tab: Off is left for you (once there is something to fill).
+  const siteId = siteForUrl(probe.url);
+  const siteMode = job.mode === 'auto' ? await siteSwitch(siteId) : 'on';
+  if (siteMode === 'off' && (probe.form || probe.account || probe.emailFirst || autofill?.hasQuestions)) {
+    await needsYou(job, `${siteName(siteId)} is Off on the Defaults tab: apply there yourself`);
     return;
   }
   // The site emailed a code or a link (Greenhouse's security code, a new account's check).
@@ -548,6 +585,7 @@ async function tickJob(job) {
     return;
   }
   if (autofill.requiredLeft > 0) {
+    await keepReport(job, probe.url);
     await needsYou(job, `${autofill.requiredLeft} required question(s) left: ${autofill.requiredLeftNames.join('; ')}`);
     return;
   }
@@ -575,6 +613,14 @@ async function tickJob(job) {
   }
   if (job.presses >= MAX_PRESSES) {
     await needsYou(job, `still not sent after ${MAX_PRESSES} pages`);
+    return;
+  }
+  // What went in this page's fields (the dry run's report, and a Needs you entry's).
+  await keepReport(job, probe.url);
+  if (probe.submit.kind === 'submit' && siteMode === 'dry') {
+    await needsYou(job, `Dry run on ${siteName(siteId)}: filled, not submitted — check it and press “${probe.submit.label}” yourself`, {
+      report: { site: siteId, siteName: siteName(siteId), pages: job.report ?? [], dry: true },
+    });
     return;
   }
   job.presses += 1;
@@ -661,6 +707,9 @@ async function nextJob(auto) {
     return;
   }
   await writeAuto({ tried: [...(auto.tried ?? []), pick.bidId].slice(-500), note: '' });
+  // The newest shared answers (and each site's switch) before each job.
+  const owner = await tokenProfile().catch(() => null);
+  if (owner?.id) await within(defaults.load(owner.id, { force: true }), 10_000).catch(() => undefined);
   let data;
   try {
     data = await dataFor(pick.bidId, { fresh: true });
@@ -688,7 +737,10 @@ export async function startAuto() {
   if (auto.running) return { ok: true, already: true };
   await writeAuto({ running: true, startedAt: Date.now(), count: 0, tried: [], note: '', nextAt: 0 });
   const { submit, limit } = await autoSettings();
-  await note(`Auto apply started: up to ${limit} applications, ${submit ? 'each submitted by itself' : 'each left for you to submit'}.`, 'ok');
+  await note(
+    `Auto apply started: up to ${limit} applications, ${submit ? 'submitted by itself on the sites set to Auto-submit (Defaults tab; Dry run: filled, left for you)' : 'each left for you to submit'}.`,
+    'ok',
+  );
   void pump();
   return { ok: true };
 }

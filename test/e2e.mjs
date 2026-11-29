@@ -15,6 +15,13 @@
  *                                   communities, language, salary from the post, cover letter,
  *                                   SMS ticked, job news not ticked → Applied
  *  10. email first, then password → Apply for this job online, email + Next, password + Sign In → Applied
+ *  11. Jobvite (jobs.jobvite.com)  → the site's own answers (How did you hear, a Q&A answered its own
+ *                                   way, a question only it asks) → Applied
+ *  12. Taleo (acme.taleo.net)      → Dry run: filled, not submitted, left for you with a report
+ *   then the dashboard's Defaults tab: a change saved (version 2), another bidder's save merged by
+ *   itself, a clash chosen in the review, a site's switch and own answer, a question for every
+ *   site, History, and a second computer loading the Profile (nothing sent). The job-site password
+ *   set in 1.2.0 moves up to romva.space first.
  *
  *   node test/e2e.mjs            (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
  *
@@ -43,7 +50,8 @@ const browser = await puppeteer.launch({
   pipe: true,
   enableExtensions: true,
   userDataDir: profileDir,
-  args: ['--no-first-run', '--no-default-browser-check', '--window-size=1320,920'],
+  // Jobs 11 and 12 are on job sites' own addresses, served by the fake.
+  args: ['--no-first-run', '--no-default-browser-check', '--window-size=1320,920', '--host-resolver-rules=MAP jobs.jobvite.com 127.0.0.1,MAP acme.taleo.net 127.0.0.1'],
 });
 
 let failed = false;
@@ -62,7 +70,7 @@ try {
       chrome.storage.local.set({
         settings: { token: 'rmv_test', apiUrl },
         autoApplySettings: { submit: true, limit: 10, pauseSec: 1, maxMinutes: 5 },
-        // The job-site password for the token's Profile (the dashboard's Answers card).
+        // The job-site password as betaR 1.2.0 kept it (the old Answers card): it moves up to romva.space.
         answers: { 'prof-1': { account: { password } } },
       }),
     fake.url,
@@ -115,19 +123,13 @@ try {
   let needs = {};
   while (Date.now() < deadline) {
     needs = (await worker.evaluate(() => chrome.storage.local.get('needsYou'))).needsYou ?? {};
-    const applied = [101, 102, 105, 106, 108, 109, 110].every((n) => status(n) === 'Applied');
-    if (applied && Object.keys(needs).length >= 2) break;
+    const applied = [101, 102, 105, 106, 108, 109, 110, 111].every((n) => status(n) === 'Applied');
+    if (applied && Object.keys(needs).length >= 3) break;
     await sleep(3000);
   }
   await sleep(1500);
   await dashboard.bringToFront();
   await dashboard.screenshot({ path: path.join(SHOTS, 'betar-dashboard-after.png'), fullPage: true });
-  await dashboard.evaluate(() => {
-    document.getElementById('answersBox').open = true;
-  });
-  await sleep(500);
-  const answersBox = await dashboard.$('#answersBox');
-  await answersBox.screenshot({ path: path.join(SHOTS, 'betar-answers.png') });
   const popup = await browser.newPage();
   await popup.setViewport({ width: 380, height: 1000 });
   await popup.goto(`chrome-extension://${id}/popup.html`);
@@ -191,7 +193,126 @@ try {
   check(/name="gender"\r\n\r\nMale/.test(one), 'job 1: gender = Male');
   const two = fake.submissions['/jobs/2/submit'] || '';
   check(/filename="Jordan_Tester_Globex_resume\.pdf"/.test(two) && /name="auth"\r\n\r\nYes/.test(two), 'job 2 (page 2) sent the Resume and work authorization');
-  check((autoApply.count ?? 0) === 7, `this run counted ${autoApply.count} applied (7 expected)`);
+  check(fake.shared.password === PASSWORD, "1.2.0's job-site password moved up to romva.space");
+
+  // Job 11: Jobvite's own answers.
+  check(status(111) === 'Applied', `job 11 (Jobvite) is Applied — ${status(111)}`);
+  const eleven = fake.submissions['/jobvite/11/submit'] || '';
+  const field11 = (name) => (new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(eleven) || [])[1];
+  check(field11('source') === 'Company website', `job 11: how did you hear = ${field11('source')} (Jobvite's own; elsewhere Jobright AI)`);
+  check(field11('license') === 'Yes', `job 11: driver's license = ${field11('license')} (a Q&A not set for all sites, Yes on Jobvite)`);
+  check(field11('oncall') === 'Yes', `job 11: on-call rotations = ${field11('oncall')} (a question only Jobvite asks)`);
+  check(field11('felony') === 'No', `job 11: felony = ${field11('felony')}`);
+
+  // Job 12: Taleo in Dry run.
+  check(status(112) === 'Draft' && !fake.submissions['/taleo/12/submit'], `job 12 (Taleo, Dry run) was not submitted — ${status(112)}`);
+  const twelve = Object.values(needs).find((n) => n.company === 'Stark Industries');
+  check(Boolean(twelve) && /Dry run on Taleo/.test(twelve.reason), `job 12 is under Needs you — ${twelve?.reason}`);
+  const reported = twelve?.report?.pages?.flatMap((page) => page.fields) ?? [];
+  check(reported.some((f) => /first name/i.test(f.q) && f.v === 'Jordan') && reported.some((f) => /sponsorship/i.test(f.q) && f.v === 'No'), `job 12's report says what went in (${reported.length} fields)`);
+  check((autoApply.count ?? 0) === 8, `this run counted ${autoApply.count} applied (8 expected)`);
+
+  // ---- The Defaults tab
+  const setField = (target, value) =>
+    dashboard.evaluate(
+      (t, v) => {
+        const node = document.getElementById(`f-${t}`);
+        if (!node) return false;
+        node.value = v;
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      },
+      target,
+      value,
+    );
+  const act = (name, arg) =>
+    dashboard.evaluate(
+      (a, g) => {
+        const node = [...document.querySelectorAll('#defaultsPage [data-act]')].find((n) => n.dataset.act === a && (g === null || n.dataset.arg === g));
+        if (!node || node.disabled) return false;
+        node.click();
+        return true;
+      },
+      name,
+      arg ?? null,
+    );
+  const bar = () => dashboard.evaluate(() => document.querySelector('#defaultsPage .dsync')?.innerText ?? '');
+  const until = async (test, ms = 20_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; ) {
+      if (await test()) return true;
+      await sleep(300);
+    }
+    return false;
+  };
+  await dashboard.bringToFront();
+  await dashboard.evaluate(() => document.querySelector('.tabs [data-tab="defaults"]').click());
+  check(await until(async () => /version 1\b/.test(await bar())), `the Defaults tab loaded version 1 (${(await bar()).split('\n')[0]})`);
+  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-common.png'), fullPage: true });
+  check(await setField('allSites.questions.desiredSalary', '155000'), 'typed a desired salary');
+  check(/1 change/.test(await bar()), 'one change, not saved yet');
+  await act('save');
+  check(await until(() => fake.shared.version === 2), `saved on romva.space as version ${fake.shared.version}`);
+  check(fake.shared.defaults?.allSites?.questions?.desiredSalary === '155000', 'romva.space has the new desired salary');
+  check(await until(async () => /version 2\b/.test(await bar())), 'the tab shows version 2');
+  // Another bidder saves other answers meanwhile: merged by itself.
+  fake.otherSave((d) => {
+    d.allSites.more.suffix = 'Jr';
+  });
+  await setField('allSites.remote.timeZone', 'Eastern Time');
+  await act('save');
+  check(await until(() => fake.shared.version === 4), `merged with another bidder's save: version ${fake.shared.version}`);
+  check(fake.shared.defaults.allSites.more.suffix === 'Jr' && fake.shared.defaults.allSites.remote.timeZone === 'Eastern Time', 'both changes kept');
+  // Both changed the same answer: the review.
+  fake.otherSave((d) => {
+    d.allSites.questions.noticePeriod = '1 month';
+  });
+  await until(async () => /version 4\b/.test(await bar()));
+  await setField('allSites.questions.noticePeriod', '3 weeks');
+  await act('save');
+  check(await until(async () => /changed both here and there/.test(await bar())), 'the clash is shown for a choice');
+  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-clash.png'), fullPage: true });
+  await act('resolve', 'theirs');
+  check(await until(() => fake.shared.version === 6), `saved after the choice: version ${fake.shared.version}`);
+  check(fake.shared.defaults.allSites.questions.noticePeriod === '1 month', "took theirs (the other bidder's 1 month)");
+  // A site's switch, and its own answer.
+  await act('section', 'taleo');
+  await act('mode', 'taleo|on');
+  await act('section', 'workday');
+  // Indeed is Workday's own already (its lists have no Jobright AI): another answer is kept as Workday's.
+  check(await setField('site.workday.questions.howDidYouHear', 'Company Career Site'), "typed Workday's own How did you hear");
+  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-workday.png'), fullPage: true });
+  await act('save');
+  check(await until(() => fake.shared.version === 7), `saved: version ${fake.shared.version}`);
+  check(
+    fake.shared.defaults.sites.taleo.autoSubmit === 'on' && fake.shared.defaults.sites.workday.answers['questions.howDidYouHear'] === 'Company Career Site',
+    `Taleo on Auto-submit (${fake.shared.defaults.sites.taleo.autoSubmit}); Workday's own How did you hear (${fake.shared.defaults.sites.workday.answers['questions.howDidYouHear']})`,
+  );
+  // A question for every site.
+  await act('section', 'qa');
+  await dashboard.evaluate(() => {
+    for (const [id, value] of [['new-q-all', 'Do you have a passport?'], ['new-a-all', 'Yes']]) {
+      const node = document.getElementById(id);
+      node.value = value;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  await act('addQa', 'all');
+  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-qa.png'), fullPage: true });
+  await act('save');
+  check(await until(() => fake.shared.version === 8), `saved: version ${fake.shared.version}`);
+  check(fake.shared.defaults.qa.some((e) => e.question === 'Do you have a passport?' && e.answer === 'Yes'), 'the question for every site is on romva.space');
+  await act('section', 'history');
+  check(await until(async () => (await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? '')).includes('v8')), 'History lists version 8');
+  // A second computer opens the Profile: romva.space's version 8, nothing sent.
+  const putsBefore = fake.shared.puts.length;
+  await worker.evaluate(() => chrome.storage.local.remove('sharedDefaults'));
+  const second = await dashboard.evaluate(() => chrome.runtime.sendMessage({ type: 'defaults-view', force: true }));
+  check(second?.view?.version === 8 && fake.shared.puts.length === putsBefore, `a second computer loads version ${second?.view?.version}, sends nothing`);
+  check(
+    second?.view?.working?.sites?.workday?.answers?.['questions.howDidYouHear'] === 'Company Career Site' && second?.view?.password === PASSWORD,
+    'with the answers and the job-site password',
+  );
 } catch (error) {
   failed = true;
   console.error(error);

@@ -18,6 +18,10 @@
  *   POST   /api/resume-db/generate-docs                 nothing to make: romva.space has the files
  *   GET    /api/profiles   PATCH /api/profiles/:id      the token's Profile, and its saved answers
  *
+ * The Profile each page gets has the answers for the page's job site (the
+ * Profile's shared answer defaults on romva.space, apply/defaults.js): the
+ * site is known from the address of the page that asks.
+ *
  * The Autofill counts applications by number; romva.space by uuid. betaR gives
  * each application a number of its own the first time it is seen (kept in
  * chrome.storage.local "applicationIds").
@@ -26,6 +30,8 @@
 import { api, note } from './romva.js';
 import { answersFor, profileFor, saveAnswers } from './answers.js';
 import * as ai from './ai-answers.js';
+import * as defaults from './defaults.js';
+import { siteForUrl } from './site-forms.js';
 import '../lib/job-link.js';
 
 const jobLinkKey = (url) => globalThis.JobMachJobLink?.jobLinkKey?.(url) ?? String(url || '').trim().toLowerCase();
@@ -136,9 +142,9 @@ export function everyApplication({ fresh = false } = {}) {
 
 let meCache = null; // { at, profile }
 
-/** The token's Profile ({ id, name }), or null. */
-export async function tokenProfile() {
-  if (meCache && Date.now() - meCache.at < 5 * 60_000) return meCache.profile;
+/** The token's Profile ({ id, name }), or null (`fresh`: asked again, after a new token). */
+export async function tokenProfile({ fresh = false } = {}) {
+  if (!fresh && meCache && Date.now() - meCache.at < 5 * 60_000) return meCache.profile;
   const me = await api('/api/auth/me');
   meCache = { at: Date.now(), profile: me?.token?.profile ?? null };
   return meCache.profile;
@@ -152,12 +158,17 @@ async function promptKitFor(profileId) {
   return String(kits?.[String(profileId)] || '').trim();
 }
 
-/** The Profile, for the token (from an application's applicant, else the last one seen). */
-async function profileNow(applicant) {
+/**
+ * The Profile, for the token (from an application's applicant, else the last one seen),
+ * with the answers for the site of `pageUrl` (the shared answer defaults; this Chrome's
+ * own answers without a token).
+ */
+async function profileNow(applicant, pageUrl = '') {
   const owner = await tokenProfile().catch(() => null);
   const profileId = owner?.id || 'romva';
   const known = applicant ?? (await chrome.storage.local.get('lastApplicant')).lastApplicant ?? null;
-  return profileFor(known, await answersFor(profileId), profileId, await promptKitFor(profileId));
+  const answers = owner?.id ? await defaults.answersForSite(owner.id, siteForUrl(pageUrl)).catch(() => null) : null;
+  return profileFor(known, answers ?? (await answersFor(profileId)), profileId, await promptKitFor(profileId));
 }
 
 const text = (value) => (typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim());
@@ -236,9 +247,9 @@ export function salaryMidpoint(post) {
   return null;
 }
 
-/** The application as the Autofill reads it (JobMach's applicationPublic). */
-async function applicationPublic(n, data, status, number) {
-  const profile = await profileNow(data.applicant);
+/** The application as the Autofill reads it (JobMach's applicationPublic), for a page at `pageUrl`. */
+async function applicationPublic(n, data, status, number, pageUrl = '') {
+  const profile = await profileNow(data.applicant, pageUrl || data.jobUrl);
   // This application's own: the cover letter text (a "Cover letter" text box), and the posted salary range's middle.
   profile.cover_letter_text = String(data.coverLetterText || '');
   const middle = salaryMidpoint(data.jobDescription);
@@ -265,11 +276,11 @@ async function applicationPublic(n, data, status, number) {
   };
 }
 
-export async function loadApplication(n) {
+export async function loadApplication(n, pageUrl = '') {
   const bidId = await bidFor(n);
   if (!bidId) return { ok: false, reason: 'no_match' };
   const [data, info] = await Promise.all([dataFor(bidId), bidInfo(bidId).catch(() => ({ status: 'Draft', number: null }))]);
-  return { ok: true, application: await applicationPublic(Number(n), data, info.status, info.number) };
+  return { ok: true, application: await applicationPublic(Number(n), data, info.status, info.number, pageUrl) };
 }
 
 const matchNorm = (value) =>
@@ -290,7 +301,7 @@ function labelScore(have, want) {
 }
 
 /** The application this page is for: the same job link, else (unique) title + company. Drafts first, then the newest. */
-async function matchByLink(jobLink, hints) {
+async function matchByLink(jobLink, hints, pageUrl = '') {
   const key = jobLinkKey(jobLink);
   const all = await everyApplication();
   let matches = key && key.length >= 5 ? all.filter((job) => job.jobUrl && jobLinkKey(job.jobUrl) === key) : [];
@@ -307,7 +318,7 @@ async function matchByLink(jobLink, hints) {
   }
   if (!matches.length) return { ok: false, reason: 'no_match' };
   matches.sort((a, b) => Number(b.status === 'Draft') - Number(a.status === 'Draft') || (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-  return loadApplication(await numberFor(matches[0].bidId));
+  return loadApplication(await numberFor(matches[0].bidId), pageUrl);
 }
 
 async function searchRows(query) {
@@ -393,13 +404,13 @@ function readBody(body) {
   }
 }
 
-async function route(method, path, params, body) {
+async function route(method, path, params, body, pageUrl = '') {
   // The page's application
   if (method === 'GET' && path === '/api/autogen/answer-tasks') {
     const n = Number(params.get('applicationId') || '');
-    if (n) return json(200, await loadApplication(n));
+    if (n) return json(200, await loadApplication(n, pageUrl));
     const hints = { jobTitle: params.get('jobTitle') || '', company: params.get('company') || '' };
-    return json(200, await matchByLink(params.get('jobLink') || '', hints));
+    return json(200, await matchByLink(params.get('jobLink') || '', hints, pageUrl));
   }
   if (method === 'GET' && path === '/api/autogen/answer-tasks/search') {
     return json(200, { rows: await searchRows(params.get('q') || '') });
@@ -495,23 +506,30 @@ async function route(method, path, params, body) {
 
   // The Profile
   if (method === 'GET' && path === '/api/profiles') {
-    return json(200, { profiles: [await profileNow(null)] });
+    return json(200, { profiles: [await profileNow(null, pageUrl)] });
   }
   const profileMatch = path.match(/^\/api\/profiles\/([^/]+)$/);
   if (method === 'PATCH' && profileMatch) {
     const payload = readBody(body);
     const profileId = decodeURIComponent(profileMatch[1]);
-    // "Save to profile" in the Autofill window: the saved question and answer (the rest is the dashboard's).
-    if (payload.application_answers?.saved) {
-      const current = await answersFor(profileId);
-      await saveAnswers(profileId, { ...current, saved: payload.application_answers.saved });
+    // "Save to profile" in the Autofill window: the new question and answer come first in its list
+    // (the rest is the dashboard's). Saved on romva.space for every betaR on the Profile.
+    const saved = payload.application_answers?.saved;
+    if (Array.isArray(saved) && saved.length) {
+      const owner = await tokenProfile().catch(() => null);
+      if (owner?.id) {
+        await defaults.addSaved(owner.id, { question: saved[0]?.question, answer: saved[0]?.answer, site: siteForUrl(pageUrl) });
+      } else {
+        const current = await answersFor(profileId);
+        await saveAnswers(profileId, { ...current, saved });
+      }
     }
     if (payload.promptKit != null || payload.autofillPromptKit != null) {
       const { [KIT_KEY]: kits = {} } = await chrome.storage.local.get(KIT_KEY);
       kits[profileId] = String(payload.autofillPromptKit ?? payload.promptKit ?? '');
       await chrome.storage.local.set({ [KIT_KEY]: kits });
     }
-    return json(200, { profile: await profileNow(null) });
+    return json(200, { profile: await profileNow(null, pageUrl) });
   }
 
   return json(404, { error: `betaR has no ${method} ${path}` });
@@ -519,9 +537,10 @@ async function route(method, path, params, body) {
 
 /**
  * A backendFetch from the Autofill: { url, method, body, binary } →
- * { ok, status, text, base64?, contentType?, fileName?, error? }.
+ * { ok, status, text, base64?, contentType?, fileName?, error? }. `sender`: the page
+ * (frame) that asks, for its job site.
  */
-export async function handle(request) {
+export async function handle(request, sender = null) {
   let parsed;
   try {
     parsed = new URL(String(request.url || ''));
@@ -531,7 +550,7 @@ export async function handle(request) {
   const path = (parsed.pathname || '').replace(/\/+$/, '') || '/';
   if (!path.startsWith('/api/')) return json(404, { error: 'Not an Autofill API path.' });
   try {
-    return await route(String(request.method || 'GET').toUpperCase(), path, parsed.searchParams, request.body);
+    return await route(String(request.method || 'GET').toUpperCase(), path, parsed.searchParams, request.body, String(sender?.url || sender?.tab?.url || ''));
   } catch (error) {
     return json(error.status === 401 ? 401 : 500, { error: String(error?.message || error) });
   }

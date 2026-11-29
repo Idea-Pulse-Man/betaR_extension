@@ -10,6 +10,10 @@ romva.space's two jobs in one extension, like Romva Apply (altv):
   The form is filled by **JobMach's Autofill** (the "apply part" of JobMach),
   with your Profile, the application's Resume and cover letter from romva.space,
   and ChatGPT for the questions only you could answer.
+- **Defaults**: the Profile's shared answers for application forms (each job
+  site's default form, the questions and answers for every site, saved
+  answers, the job-site password), kept on romva.space: the same for every
+  bidder and computer on the Profile.
 
 ## Install
 
@@ -39,12 +43,17 @@ On the dashboard's **Auto apply** card, press **Start**.
   thinks nobody can see.
 - On each page of the form:
   1. JobMach's Autofill fills what the **Profile** knows (name, email, phone,
-     links, address), the **Answers** (work authorization, sponsorship, EEO,
-     education…), the agreement tick boxes, and attaches the **Resume** and
-     **cover letter** PDFs from romva.space.
+     links, address), the Profile's shared answers from the **Defaults** tab
+     (this job site's own answers first, then saved answers, the common
+     answers and the questions and answers for every site), the agreement tick
+     boxes, and attaches the **Resume** and **cover letter** PDFs from
+     romva.space.
   2. Required questions still empty go to **ChatGPT** (a small window opens
      and closes by itself) with the job post, the Resume and the Profile.
-  3. betaR presses **Next** or **Submit**.
+  3. betaR presses **Next**, and **Submit** when the job site is on
+     **Auto-submit** (Defaults tab). A site in **Dry run** is filled page by
+     page and left for you at its final Submit, with a report of what went in
+     each field; a site that is **Off** is left for you without filling it.
 - A job post with no form yet: betaR presses its **Apply** button first
   (Workday: **Apply Manually**). A form that opens in a new tab is followed
   there; a company page that shows the form in a frame from the job site
@@ -58,11 +67,17 @@ On the dashboard's **Auto apply** card, press **Start**.
 | Site | What auto apply does |
 | --- | --- |
 | **Greenhouse**, **Lever**, **Ashby**, **Workable**, **BambooHR**, **Breezy**, **JazzHR**, **SmartRecruiters**, **Recruitee**, **Rippling**… (no account) | fills the form (Apply / "I'm interested" first when the page has none yet) and submits |
-| **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Answers); then each step (Save and Continue) and Submit. A sign-in that asks for the email first and the password on the next page (iCIMS) too. Without a password: left for you |
+| **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Defaults → Common answers); then each step (Save and Continue) and Submit. A sign-in that asks for the email first and the password on the next page (iCIMS) too. Without a password: left for you |
 | remote job boards (**We Work Remotely**, **Remote OK**, **Remotive**, **Himalayas**) and job search sites (**Jobright**, **HiringCafe**) | presses the board's Apply button and follows it to the company's form, then as above |
 | a site that **emails a code or a link** (Greenhouse's security code, a new account's email check) | left for you: enter or open it, then submit |
 | **LinkedIn**, **Indeed**, Dice, ZipRecruiter, Glassdoor, Wellfound… | never by auto apply (they block accounts that apply by bot): left for you |
 | talent platforms (**Toptal**, **Turing**, Arc, Andela, Crossover, Upwork…) | not a form per job (one profile, tests and interviews): left for you |
+
+Each of the twelve job sites on the Defaults tab (Workday, Greenhouse, Lever,
+Ashby, iCIMS, SmartRecruiters, Workable, BambooHR, Jobvite, Taleo,
+SuccessFactors, Other sites) has its own switch: **Auto-submit**, **Dry run**
+(the start for every site: switch it to Auto-submit once its dry runs are
+right) or **Off**. The site is known from the page's address.
 
 Each company's Workday is its own account. A site that says the account
 exists already is signed in to instead. A site that says the password is
@@ -78,6 +93,8 @@ with the next one:
 
 | Why | What to do |
 | --- | --- |
+| **Dry run** on this job site: filled, not submitted | check it (**Report** shows what went in each field and from where), then submit |
+| the job site is **Off** on the Defaults tab | apply there yourself |
 | the site wants a **sign-in** or a new account (no job-site password set), or the sign-in failed | sign in on that tab, go to the form, press **Alt+B** |
 | the site **emailed a code or a link** | enter or open it, then submit |
 | **LinkedIn / Indeed**'s own apply | apply there yourself |
@@ -93,8 +110,9 @@ romva.space. **Forget** takes it off the list (the tab stays open).
 
 ### Options (dashboard)
 
-- **Submit by itself** (on): off = each form is filled and left for you to
-  check and submit, and the next one starts.
+- **Submit by itself** (on): submits on the job sites set to Auto-submit
+  (Defaults tab). Off = each form is filled and left for you to check and
+  submit, on every site, and the next one starts.
 - **Applications per run** (25): auto apply stops after this many.
 - **Pause between jobs** (20 s).
 - **Leave a job for you after** (12 min).
@@ -111,40 +129,50 @@ romva.space. **Forget** takes it off the list (the tab stays open).
   each answer came from (Profile, ChatGPT, …), and has **Ask ChatGPT** for
   ticked questions and **Mark as Applied**.
 
-## Answers (dashboard)
+## Defaults (dashboard)
 
-What the form gets for **work authorization, sponsorship, citizenship,
-clearance, relocation, salary, notice period, "how did you hear", background
-check, drug screen, previous employment, non-compete, age**, the **voluntary
-EEO** questions (gender, race and Asian group, Hispanic or Latino,
-transgender, sexual orientation, veteran, disability), **education** (school,
-degree, field, years, GPA), links that overrule the Profile's, **remote
-work** (time zone, working from where you live, hours, overlap with a US
-team's day, home office and internet, open to contract, employment type,
-hourly rate), **more** (age range, communities, name suffix, primary
-language), and the **password for job-site accounts** (Workday…; kept only in
-this Chrome, never sent to romva.space or ChatGPT; empty = sign-ins are left
-for you). A remote answer left empty is *not set*: ChatGPT answers it from the
-job post and the Resume, as altv does for its "not set yet" questions.
+The Profile's **shared answers** for application forms: one set on
+romva.space for the Profile, the same for every betaR (every bidder and
+computer) on it. The dashboard's **Defaults** tab edits them:
 
-Also answered the way altv's confirmed answers say (`autofill/betar-rules.js`,
-on top of JobMach's own rules): start date (tomorrow, or the next Monday from
-Thursday to Sunday), referred by an employee No (a referrer's name never
-typed; **N/A** where required), knows someone at the company No, "if no, type
-N/A", needs authorization / a visa No, source of right to work Citizen,
-country of citizenship United States, sanctioned countries No, the legal
-availability comment, Top Secret / TS/SCI No (willing to obtain Yes), current
-job title, a Work Experience location (city, state, USA), "do you have a
-bachelor's degree" Yes, GPA (also a list of ranges, and "at least 3.0"),
-student No, text messages Yes, felony No, under 18 No, desired salary = the
-middle of the job post's range, a cover letter box = this application's
-cover letter; newsletter / marketing / job-alert boxes are never ticked.
+| Page | What it holds |
+| --- | --- |
+| **Personal info** | the Profile's name, email, phone, address, location and links, from romva.space; a change here is for forms only (the Profile itself is changed on romva.space). What the Profile lacks is marked **Missing** |
+| **Common answers** | work authorization, sponsorship, citizenship, clearance, relocation, salary, notice period, "how did you hear", background check, drug screen, previous employment, non-compete, age; the voluntary **EEO** answers; **education**; **remote work** (time zone, from where you live, hours, overlap, home office, contract, employment type, hourly rate); **more** (age range, communities, suffix, language); the **job-site password** |
+| **Questions & answers** | default answers to questions every site asks: the confirmed ones (referred No, knows someone No, felony No, student No, text messages Yes, sanctioned countries No, willing to obtain a clearance Yes, TS/SCI No, under 18 No, lives in the US Yes, US hours Yes, bachelor's Yes, right to work Citizen, citizenship United States, the legal-status comment) and those not set yet (driver's license, transportation, travel, on-site / hybrid, overtime, on-call, applied before, dismissed, conflict of interest, essential functions, military service, military spouse, government official, NDA, credit check, English, pronouns, prefix); bidders add their own |
+| **Workday … Other sites** | each job site's form in its own words: where each answer comes from (Profile, all sites, this site only, each application, ChatGPT), the answers that differ on that site, the questions only it asks, and its Auto-submit / Dry run / Off switch |
+| **Saved answers** | answers saved with *Save to profile* in the Autofill window: shared with everyone on the Profile at once |
+| **History** | every saved version: who saved it, when, what changed (an admin can put an older one back on romva.space) |
 
-They start from the answers confirmed in `altv/ANSWERS.md` (see
-`apply/answers.js`). They are kept **per Profile** in this Chrome: check them
-when you use another Profile's token. *Save to profile* in
-the Autofill window adds a question and its answer here, so the same question
-is answered at once next time.
+Which answer a form gets, first one that has it: this application's own (its
+PDFs, the posted salary range's middle, the top job on its Resume) → this
+site's own answer or question → a saved answer (the same question) → the
+common answers and the Q&A → the Profile → **ChatGPT** for what is still
+empty. An empty answer is *not set*: ChatGPT decides; nothing is made up.
+
+**Save** sends the changes to romva.space with the version they were made
+on. When another bidder saved meanwhile, what only one of you changed is
+merged and saved by itself; answers you both changed are shown side by side
+to choose (Keep mine / Take theirs / one by one, or drop yours). betaR loads
+the newest version every 15 minutes, before each auto-apply job, and when the
+tab opens. When romva.space cannot be reached, changes wait in this Chrome
+("not sent yet") and are used meanwhile. The **job-site password** is kept on
+romva.space encrypted, apart from the answers (never in their JSON, never sent
+to ChatGPT); every betaR on the Profile signs in with it.
+
+From betaR 1.2.0: the first time a Profile has nothing on romva.space, this
+Chrome's old **Answers** go up as version 1 (else the confirmed answers with
+the Profile's own job-form answers), with 1.2.0's password and saved answers.
+A romva.space without these calls yet (before its update) keeps everything in
+this Chrome, as 1.2.0 did, until it has them.
+
+The rules behind the confirmed answers (`autofill/betar-rules.js`, on top of
+JobMach's own): start date (tomorrow, or the next Monday from Thursday to
+Sunday), a referrer's name never typed (**N/A** where required), "if no, type
+N/A", current job title, a Work Experience location (city, state, USA), GPA
+(also a list of ranges, and "at least 3.0"), desired salary = the middle of
+the job post's range, a cover letter box = this application's cover letter;
+newsletter / marketing / job-alert boxes are never ticked.
 
 ## Resume
 
@@ -165,7 +193,10 @@ log. See altv's README.
 | `apply/runner.js` | the job tabs and auto apply: fill, Next / Submit, sent, Needs you |
 | `apply/bridge.js` | the Autofill's `/api/*`, answered from romva.space (applications, Profile, PDFs, Applied) |
 | `apply/ai-answers.js` | ChatGPT's answers to the form's questions, one chat at a time |
-| `apply/answers.js` | the Answers (defaults, per Profile) and the Profile in JobMach's shape |
+| `apply/answers.js` | the common answers' fields and confirmed answers, and the Profile in JobMach's shape |
+| `apply/site-forms.js` | the twelve job sites (known from the address), their default forms, the Q&A for every site |
+| `apply/defaults-doc.js` | the shared answers document: bounds, a site's answers over the common ones, the first one from 1.2.0, changes, clashes |
+| `apply/defaults.js` | the shared answers kept in step with romva.space (load, save, clashes, offline, saved answers, the password) |
 | `apply/pins.js` | which application a tab is for |
 | `apply/romva.js` | romva.space calls with the token, the Apply log |
 | `autofill/*` | JobMach's Autofill (scan, fill, profile answers, confirmation, its window) |
@@ -173,5 +204,6 @@ log. See altv's README.
 | `autofill/page-probe.js` | what auto apply checks on a page (sent, a code by email, a sign-in or new account, a captcha, a form in a frame) and the page's buttons it presses (Apply, Apply Manually, Sign In, Create Account, Next, Submit) |
 | `lib/job-link.js` | JobMach's job-link matching |
 | `dashboard.html`, `dashboard.js` | the dashboard (options page) |
+| `defaults-page.js` | the dashboard's Defaults tab |
 | `popup.html`, `popup.js` | the popup |
-| `test/` | `node test/unit.mjs`; `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to ten fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button) |
+| `test/` | `node test/unit.mjs`; `node test/defaults.mjs` (the job sites' forms, the Q&A, the shared answers and their sync, against a fake romva.space); `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to twelve fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button, Jobvite's own answers, a Taleo dry run), then saves on the Defaults tab (a change, another bidder's save merged, a clash chosen, a site's switch, a question for every site, a second computer) |

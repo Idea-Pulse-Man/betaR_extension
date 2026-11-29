@@ -4,10 +4,18 @@
  * asks these first (answerFromProfile); null lets JobMach's own rules decide,
  * { leave: true } leaves the box empty (and stops JobMach's rules from filling it).
  *
- * The answers come from the Profile the background builds (apply/answers.js):
- * application_answers.questions / .remote / .more, the Profile's city and state,
- * this application's cover letter text. A remote answer the dashboard has not set
- * (contract type, hourly rate, home office…) is left to ChatGPT, as altv does.
+ * The answers come from the Profile the background builds (apply/answers.js) for
+ * the page's job site, from the Profile's shared answer defaults (the dashboard's
+ * Defaults tab): application_answers.questions / .remote / .more, the Profile's
+ * city and state, this application's cover letter text, and since 1.3.0:
+ *   siteQa   the questions only this site asks (with their answers)        first
+ *   saved    answers saved from the Autofill window, the same question      then
+ *   qa       the questions and answers for every site: a bidder's own, and those found
+ *            by their own words (`match`); the rest (`rule`) give the answers of the
+ *            rules below, by id
+ *   siteSet  the common answers this site has its own of
+ * An empty answer is "Not set": ChatGPT decides. A remote answer the dashboard has
+ * not set (contract type, hourly rate, home office…) is left to ChatGPT, as altv does.
  * Uses no extension APIs.
  */
 (function () {
@@ -19,6 +27,73 @@
     text(value) || (Array.isArray(value) && value.length) ? { value, alternatives, key: `betar.${key}` } : null;
   const LEAVE = { value: '', alternatives: [], key: 'betar.leave', leave: true };
   const yes = (value) => /^yes$/i.test(text(value));
+  const filled = (value) => (Array.isArray(value) ? value.length > 0 : text(value) !== '');
+
+  /** Other wordings of a Yes or a No, never the opposite answer (as JobMach's rules have them). */
+  const SAME_MEANING = {
+    yes: ['Y', 'Yes, I have', 'Yes, I am', 'Yes, I do', 'Yes, I will', 'Yes, I can', 'I have', 'True'],
+    no: ['N', 'No, I have not', 'No, I am not', 'No, I do not', 'No, I will not', 'No, I cannot', 'I have not', 'I have never', 'Never', 'False'],
+  };
+  const sameMeaning = (value) => (typeof value === 'string' ? SAME_MEANING[value.trim().toLowerCase()] ?? [] : []);
+
+  const words = (value) => text(value).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  const STOP = new Set('a an the to of in on for with your you are do does did have has had is be will would can could any or and this that our we us at by as it its from if please currently'.split(' '));
+  /**
+   * The same question in other words: the same words; or nearly (85% shared, 4+ words);
+   * or (`loose`, a question a bidder added to the Q&A) every word that matters in `asked`
+   * (3 or more) is in the form's question, which is not much longer.
+   */
+  function sameQuestion(asked, onForm, loose = false) {
+    const want = words(onForm);
+    const have = words(asked);
+    if (!want.length || !have.length) return false;
+    if (have.join(' ') === want.join(' ')) return true;
+    if (have.length >= 4 && want.length >= 4) {
+      const a = new Set(have);
+      const b = new Set(want);
+      const shared = [...a].filter((word) => b.has(word)).length;
+      if (shared / new Set([...a, ...b]).size >= 0.85) return true;
+    }
+    const key = [...new Set(have.filter((word) => !STOP.has(word)))];
+    if (loose && key.length >= 3 && want.length <= Math.max(2 * have.length, have.length + 6)) {
+      const onFormWords = new Set(want);
+      if (key.every((word) => onFormWords.has(word))) return true;
+    }
+    return false;
+  }
+
+  const patterns = new Map();
+  function pattern(source) {
+    if (!patterns.has(source)) {
+      let re = null;
+      try {
+        re = new RegExp(source, 'i');
+      } catch {
+        re = null;
+      }
+      patterns.set(source, re);
+    }
+    return patterns.get(source);
+  }
+
+  /**
+   * The first entry of a Q&A list with an answer that is this question: by its own words
+   * (`match`), else the same question. One not set is passed over (ChatGPT decides, unless
+   * another entry or rule knows).
+   */
+  function qaFor(list, question, ctx, loose = true) {
+    for (const entry of Array.isArray(list) ? list : []) {
+      if (!entry || !text(entry.question) || !filled(entry.answer)) continue;
+      const hit = entry.match ? Boolean(pattern(entry.match)?.test(ctx.q)) : sameQuestion(entry.question, question.question, loose);
+      if (!hit) continue;
+      // A Yes / No answer only on a Yes / No question (buttons, a list with Yes and No, or a box that asks it).
+      if (entry.yesNo && !ctx.yesNoLike) continue;
+      return entry;
+    }
+    return null;
+  }
+
+  const HOW_HEARD = /how did you (hear|find|learn)|where did you (hear|find|learn)|referral source|source of (your )?application/;
 
   const STATES = {
     alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE',
@@ -79,6 +154,36 @@
     const more = profile.application_answers?.more || {};
     const usCitizen = yes(qa.usCitizen);
     const section = norm(question.section);
+    const shared = profile.application_answers || {};
+    const asks = /^(are|do|did|does|have|has|had|were|was|will|would|is|can|could|should)\b/i.test(text(question.question)) && text(question.question).length <= 250;
+    // Curly quotes as straight ones, for the Q&A's words ("driver’s license").
+    const ctx = { q: q.replace(/[‘’]/g, "'"), yesNoLike: yesNo || (choice && options.some((o) => /^(yes|no)\b/i.test(o.trim()))) || (textBox && asks) };
+    const asked = !question.kind || question.kind === 'question';
+
+    // ---- The Defaults tab's answers: this site's own questions, saved answers, the Q&A for every site
+    if (asked) {
+      const own = qaFor(shared.siteQa, question, ctx);
+      if (own) return answer(own.answer, `site.${own.id}`, sameMeaning(own.answer));
+      const saved = qaFor((shared.saved || []).map((item) => ({ question: item.question, answer: item.answer })), question, { ...ctx, yesNoLike: true }, false);
+      if (saved) return answer(saved.answer, 'saved', sameMeaning(saved.answer));
+      const listed = qaFor((shared.qa || []).filter((entry) => !entry.rule), question, ctx);
+      if (listed) return answer(listed.answer, `qa.${listed.id}`, sameMeaning(listed.answer));
+    }
+    // A built-in rule's answer, as the Q&A has it (empty: not set, ChatGPT decides).
+    const byId = {};
+    for (const entry of shared.qa || []) if (entry?.id) byId[entry.id] = entry;
+    const fixed = (id, value, alternatives = []) => {
+      const chosen = byId[id] ? byId[id].answer : value;
+      if (!filled(chosen)) return null;
+      return answer(chosen, id, text(chosen) === text(value) ? alternatives : sameMeaning(chosen));
+    };
+    // This site's own "How did you hear about us?" (JobMach's Workday list keeps its own pick otherwise).
+    if ((shared.siteSet || []).includes('questions.howDidYouHear') && HOW_HEARD.test(q) && text(qa.howDidYouHear)) {
+      return answer(qa.howDidYouHear, 'site.howDidYouHear', ['Job board', 'Online job board', 'Other']);
+    }
+    if (/preferred (first )?name|nickname/.test(q) && textBox && text(profile.preferred_name)) {
+      return answer(profile.preferred_name, 'preferredName');
+    }
 
     // ---- Dates and availability
     // Not a past job's or school's dates (a Work Experience / Education row).
@@ -94,7 +199,7 @@
       if (textBox || element === 'number') return answer(day.us, 'startDate', [day.long]);
     }
     if (/(able|willing|comfortable|can you|could you)[^?]{0,60}\b(work|overlap)\b[^?]{0,60}\b(est|edt|eastern|cst|central|mst|mountain|pst|pdt|pacific|us|u\.s\.|american)\b[^?]{0,20}(hours|time|time ?zone|business hours)/.test(q) && yesNo) {
-      return answer('Yes', 'usHours');
+      return fixed('usHours', 'Yes');
     }
     if (/\btime ?zone\b/.test(q) && !yesNo) {
       return answer(remote.timeZone || 'Pacific Time', 'timeZone', [
@@ -127,7 +232,7 @@
       return answer(remote.workFromHome || 'Yes', 'workFromHome');
     }
     if (/(do you|have you) (currently )?(live|reside|lived|resided) in the (united states|u\.?s\.?a?)\b|(currently )?(located|based) in the (united states|u\.?s\.?a?)\b|(u\.?s\.?|united states) (resident|based)\b/.test(q) && yesNo) {
-      return text(profile.state) || /united states|^us$|^usa$/i.test(text(profile.country)) ? answer('Yes', 'livesInUs') : null;
+      return text(profile.state) || /united states|^us$|^usa$/i.test(text(profile.country)) ? fixed('livesInUs', 'Yes') : null;
     }
     if (/home office|dedicated (work ?space|office|work area)|(reliable|high[- ]speed|stable|fast) (internet|connection)|internet (speed|connection)/.test(q) && (yesNo || choice)) {
       return remote.homeOffice ? answer(remote.homeOffice, 'homeOffice') : null;
@@ -146,7 +251,7 @@
 
     // ---- This company, referrals
     if (/were you referred|referred by (an? )?(current )?(employee|someone|a friend)|employee referral\b|did (someone|an employee) refer you/.test(q) && (yesNo || choice)) {
-      return answer('No', 'referred', ['No, I was not referred', 'Not referred']);
+      return fixed('referred', 'No', ['No, I was not referred', 'Not referred']);
     }
     if (/(referr(er|al|ing)('s)? (full )?(name|e-?mail)|who referred you|name of (the )?(person|employee|individual|colleague) who referred)/.test(q)) {
       return question.required && textBox ? answer('N/A', 'referrer') : LEAVE;
@@ -156,7 +261,7 @@
       /(do you know|are you acquainted with) (anyone|someone|any(one)? (who|that)|any (current )?(employees?|staff)|a current employee)|(relatives?|family members?|friends?|spouse|partner|household members?)[^?]{0,60}\b(currently )?(works?|worked|employed|working)\b[^?]{0,30}\b(at|for|by|with|here)\b|related to (an? )?(current )?(employee|board member)|personal relationship with (an? )?(current )?employee/.test(q) &&
       (yesNo || choice)
     ) {
-      return answer('No', 'knowsSomeone');
+      return fixed('knowsSomeone', 'No');
     }
     if (/\bif (no|not|none)\b[^.?]{0,60}\b(n\/?a|not applicable)\b|\b(type|enter|write|list|put)( in)? ["“]?n\/?a\b|if yes to the previous question/.test(q) && textBox) {
       return answer('N/A', 'notApplicable');
@@ -167,23 +272,23 @@
       return answer(qa.needsSponsorship === 'Yes' ? 'Yes' : 'No', 'requiresAuthorization');
     }
     if (/source of (your )?right to work|basis (of|for) (your )?(right|eligibility|authori[sz]ation) to work/.test(q) && usCitizen) {
-      return answer('Citizen', 'rightToWork', ['Citizen or permanent resident', 'U.S. Citizen', 'US Citizen', 'Citizen of the United States']);
+      return fixed('rightToWork', 'Citizen', ['Citizen or permanent resident', 'U.S. Citizen', 'US Citizen', 'Citizen of the United States']);
     }
     if (/dual citizenship|other citizenships?|second citizenship|additional citizenship/.test(q)) return LEAVE;
     if (/country of citizenship|citizenship country|nationality|countr(y|ies) of (your )?citizenship|which countr(y|ies) are you a citizen/.test(q) && !yesNo && usCitizen) {
-      return answer('United States', 'citizenship', ['United States of America', 'USA', 'US', 'U.S.', 'U.S. Citizen', 'American']);
+      return fixed('citizenship', 'United States', ['United States of America', 'USA', 'US', 'U.S.', 'U.S. Citizen', 'American']);
     }
     if (/cuba|iran|north korea|syria|crimea|sanctioned (country|countries)|\bofac\b|export control|embargoed/.test(q) && (yesNo || choice)) {
-      return answer('No', 'sanctions');
+      return fixed('sanctions', 'No');
     }
     if (/comments? (about|regarding|on) (your )?(legal|work)|legal (availability|status) to work|explain your (work )?authori[sz]ation|work authori[sz]ation (status|details|comments)/.test(q) && textBox && usCitizen) {
-      return answer('I am a U.S. citizen, authorized to work in the United States without sponsorship.', 'legalComments');
+      return fixed('legalComments', 'I am a U.S. citizen, authorized to work in the United States without sponsorship.');
     }
     if (/willing to (obtain|get|undergo|apply for)[^?]{0,40}(clearance|polygraph)/.test(q) && (yesNo || choice)) {
-      return answer('Yes', 'clearanceWilling');
+      return fixed('clearanceWilling', 'Yes');
     }
     if (/top secret|ts\/sci|\bsci\b|polygraph/.test(q) && yesNo && !/top secret|ts\/sci/i.test(text(qa.securityClearance))) {
-      return answer('No', 'topSecret');
+      return fixed('topSecret', 'No');
     }
 
     // ---- Current job and work history
@@ -198,7 +303,7 @@
     // ---- Education
     if (/(do you have|have you (completed|earned|obtained|received))[^?]{0,40}\b(bachelor'?s?|undergraduate|4[- ]year|four[- ]year|college) degree/.test(q) && (yesNo || choice)) {
       const degree = norm(profile.education?.degree);
-      return /bachelor|master|phd|doctor|mba|b\.?s\.?|b\.?a\.?/.test(degree) ? answer('Yes', 'bachelors') : null;
+      return /bachelor|master|phd|doctor|mba|b\.?s\.?|b\.?a\.?/.test(degree) ? fixed('bachelors', 'Yes') : null;
     }
     if (/\bgpa\b|grade point average|cumulative grade/.test(q) && text(profile.education?.gpa)) {
       if (yesNo) {
@@ -214,7 +319,7 @@
       return answer(profile.education.gpa, 'gpa');
     }
     if (/are you (currently )?(a )?(full[- ]?time |part[- ]?time )?(college |university )?student|currently enrolled|enrolled in (a |an )?(degree|school|university|college|program)/.test(q) && (yesNo || choice)) {
-      return answer('No', 'student');
+      return fixed('student', 'No');
     }
     if (/primary language|native language|first language|mother tongue/.test(q)) {
       return answer(more.primaryLanguage || 'English', 'primaryLanguage');
@@ -223,13 +328,13 @@
 
     // ---- Consents and background
     if (/(text messages?|\bsms\b|texting|text alerts)/.test(q) && /(consent|agree|opt[- ]?in|receive|okay|\bok\b|may we|can we)/.test(q) && (yesNo || choice)) {
-      return answer('Yes', 'sms', ['Yes, I consent', 'I consent', 'Yes, I agree', 'I agree']);
+      return fixed('sms', 'Yes', ['Yes, I consent', 'I consent', 'Yes, I agree', 'I agree']);
     }
     if (/felony|misdemeanor|convicted|criminal (record|conviction|offen[cs]e|history)|pleaded (guilty|no contest)/.test(q) && (yesNo || choice)) {
-      return answer('No', 'criminal');
+      return fixed('criminal', 'No');
     }
     if (/\bunder (the age of )?(18|eighteen)\b|younger than (18|eighteen)/.test(q) && (yesNo || choice)) {
-      return answer('No', 'under18');
+      return fixed('under18', 'No');
     }
     if (/age range|current age|^(your )?age\??$|how old are you|age group|what is your age/.test(q) && !/\b(18|21|eighteen|twenty-one)\b/.test(q)) {
       return answer(more.ageRange || '30-39', 'ageRange', ['30 - 39', '30 to 39', '30-39 years']);
@@ -251,5 +356,5 @@
     return null;
   }
 
-  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, LEAVE };
+  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, LEAVE };
 })();

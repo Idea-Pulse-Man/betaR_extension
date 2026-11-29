@@ -2,10 +2,14 @@
  * betaR — the answers Autofill gives an application form (JobMach's profile
  * answers: autofill/application-autofill-profile.js reads them).
  *
- * Kept per Profile in this Chrome (chrome.storage.local "answers"), set on the
- * dashboard's Answers card. They start from the answers confirmed for this
- * Profile's forms (altv/ANSWERS.md); the name, email, phone, links and address
- * come from the Profile on romva.space, with each application.
+ * Since 1.3.0 they are the Profile's shared answer defaults on romva.space
+ * (apply/defaults.js keeps a copy; the dashboard's Defaults tab edits them), one
+ * set for every betaR on the Profile, with each job site's own answers over the
+ * common ones. The fields and confirmed answers here are the common answers'
+ * (altv/ANSWERS.md). Before 1.3.0 they were kept per Profile in this Chrome
+ * (chrome.storage.local "answers"): that copy is read once, to be moved up.
+ * The name, email, phone, links and address come from the Profile on
+ * romva.space, with each application (and any change on the Personal info page).
  *
  * Used by the background (apply/bridge.js) and by the dashboard.
  */
@@ -99,8 +103,10 @@ export const MORE_FIELDS = [
 /**
  * Job-site accounts (Workday, iCIMS, Taleo…: one account per company site). With a
  * password, auto apply signs in, or creates the account, with the Profile's email; it is
- * also typed into a password box inside an application form. Kept only in this Chrome,
- * never sent to romva.space or to ChatGPT (JobMach's prompt drops every *password* key).
+ * also typed into a password box inside an application form. Since 1.3.0 it is kept on
+ * romva.space, encrypted and apart from the shared answers (every bidder on the Profile
+ * signs in to the same accounts); never sent to ChatGPT (JobMach's prompt drops every
+ * *password* key).
  */
 export const ACCOUNT_FIELDS = [{ key: 'password', label: 'Password for job-site accounts', secret: true }];
 
@@ -187,19 +193,25 @@ export function normalizeAnswers(raw) {
   }
   // A password is kept as typed (spaces and all), up to 128 characters.
   out.account.password = typeof source.account?.password === 'string' ? source.account.password.slice(0, 128) : '';
-  out.saved =(Array.isArray(source.saved) ? source.saved : [])
+  out.saved = (Array.isArray(source.saved) ? source.saved : [])
     .filter((item) => item && String(item.question ?? '').trim())
-    .slice(0, 50)
+    .slice(0, 500)
     .map((item) => ({ question: String(item.question).trim().slice(0, 600), answer: item.answer }));
   return out;
 }
 
 const KEY = 'answers';
 
-/** This Profile's answers (the defaults until set on the dashboard). */
-export async function answersFor(profileId) {
+/** This Chrome's answers from betaR 1.2.0 for the Profile, as saved (null: none were saved). */
+export async function localAnswers(profileId) {
   const { [KEY]: all = {} } = await chrome.storage.local.get(KEY);
-  return normalizeAnswers(all[String(profileId || '_default')]);
+  const saved = all[String(profileId || '_default')];
+  return saved && typeof saved === 'object' ? saved : null;
+}
+
+/** This Profile's answers kept in this Chrome (betaR 1.2.0; the defaults until set). */
+export async function answersFor(profileId) {
+  return normalizeAnswers(await localAnswers(profileId));
 }
 
 export async function saveAnswers(profileId, answers) {
@@ -211,10 +223,16 @@ export async function saveAnswers(profileId, answers) {
 
 /**
  * The Profile as JobMach's Autofill reads it (its profilePublic shape), from an
- * application's `applicant` (GET /api/auto-make/apply/:bidId) and this Profile's answers.
+ * application's `applicant` (GET /api/auto-make/apply/:bidId) and the answers for
+ * the page's site (apply/defaults-doc.js effectiveAnswers: the common groups, plus
+ * `personal` changes for forms, the Q&A, the site's own questions and which common
+ * answers it has its own of). 1.2.0's answers (groups only) work too.
  */
 export function profileFor(applicant, answers, profileId, promptKit = '') {
   const a = applicant && typeof applicant === 'object' ? applicant : {};
+  const extra = answers && typeof answers === 'object' ? answers : {};
+  const personal = extra.personal && typeof extra.personal === 'object' ? extra.personal : {};
+  const mine = (key) => String(personal[key] ?? '').trim();
   const set = normalizeAnswers(answers);
   // JobMach types `defaultPassword` into password boxes (and never puts it in a ChatGPT prompt).
   const questions = { ...set.questions, defaultPassword: set.account.password };
@@ -224,26 +242,44 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
   }
   const education = { ...set.education };
   const years = [education.startYear, education.endYear].filter(Boolean).join('-');
+  const first = mine('firstName') || String(a.firstName ?? '').trim();
+  const last = mine('lastName') || String(a.lastName ?? '').trim();
+  const fullName = mine('firstName') || mine('lastName') ? [first, last].filter(Boolean).join(' ') : String(a.fullName || [a.firstName, a.lastName].filter(Boolean).join(' ')).trim();
+  const email = mine('email') || String(a.email ?? '').trim();
+  const phone = mine('phone') || String(a.phone ?? '').trim();
+  const website = mine('website') || set.links.website || String(a.website ?? '');
   return {
     id: profileId || 'romva',
-    full_name: String(a.fullName || [a.firstName, a.lastName].filter(Boolean).join(' ')).trim(),
-    work_emails: a.email ? [String(a.email)] : [],
-    phone_numbers: a.phone ? [String(a.phone)] : [],
-    address: String(a.address ?? ''),
-    city: String(a.city ?? ''),
-    state: String(a.state ?? ''),
-    postal_code: String(a.zipCode ?? ''),
-    country: String(a.country ?? ''),
-    location: String(a.location ?? ''),
+    full_name: fullName,
+    preferred_name: mine('preferredName'),
+    work_emails: email ? [email] : [],
+    phone_numbers: phone ? [phone] : [],
+    address: mine('address') || String(a.address ?? ''),
+    city: mine('city') || String(a.city ?? ''),
+    state: mine('state') || String(a.state ?? ''),
+    postal_code: mine('zipCode') || String(a.zipCode ?? ''),
+    country: mine('country') || String(a.country ?? ''),
+    location: mine('location') || String(a.location ?? ''),
     university: education.school ? `${education.school}${years ? ` (${years})` : ''}` : '',
     education,
-    linkedin: set.links.linkedin || String(a.linkedin ?? ''),
-    github_url: set.links.github || String(a.github ?? '') || String(a.website ?? ''),
-    website: set.links.website || String(a.website ?? ''),
+    linkedin: mine('linkedin') || set.links.linkedin || String(a.linkedin ?? ''),
+    github_url: mine('github') || set.links.github || String(a.github ?? '') || String(a.website ?? ''),
+    website,
     current_company: String(a.currentCompany ?? ''),
     currentCompany: String(a.currentCompany ?? ''),
     current_title: String(a.currentTitle ?? ''),
-    application_answers: { questions, eeo: { ...set.eeo }, remote: { ...set.remote }, more: { ...set.more }, saved: set.saved },
+    application_answers: {
+      questions,
+      eeo: { ...set.eeo },
+      remote: { ...set.remote },
+      more: { ...set.more },
+      saved: set.saved,
+      // betaR 1.3.0 (autofill/betar-rules.js): the questions and answers, this site's own, and its switch.
+      qa: Array.isArray(extra.qa) ? extra.qa : [],
+      siteQa: Array.isArray(extra.siteQa) ? extra.siteQa : [],
+      siteSet: Array.isArray(extra.siteSet) ? extra.siteSet : [],
+      site: String(extra.siteId ?? ''),
+    },
     promptKit: String(promptKit || '').trim(),
   };
 }

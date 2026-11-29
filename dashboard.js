@@ -9,12 +9,14 @@
  *   (PUT /api/auto-make/computers/:worker, with the token). The Profile is the token's.
  * - Auto apply: Start / Stop, its options, the next Ready applications, the tabs
  *   being filled and the ones that need you (apply/runner.js keeps them).
- * - Answers: what the Autofill puts in work authorization, EEO and education
- *   questions for this Profile (apply/answers.js).
+ * - Defaults (its own tab, defaults-page.js): the Profile's shared answers for
+ *   application forms — each job site's default form, the Q&A for every site,
+ *   saved answers, the job-site password, History (apply/defaults.js).
+ * - Settings (its own tab): the Romva token and romva.space's address.
  * Each card has its own log (Resume: maker.js "makerEvents"; Apply: "events") with Clear.
  */
 
-import { ACCOUNT_FIELDS, DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, LINK_FIELDS, MORE_FIELDS, QUESTION_FIELDS, REMOTE_FIELDS, answersFor, normalizeAnswers, saveAnswers } from './apply/answers.js';
+import { mountDefaults, showDefaults, tokenChanged } from './defaults-page.js';
 
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 const $ = (id) => document.getElementById(id);
@@ -332,7 +334,62 @@ async function focusTab(tabId) {
   }
 }
 
-const row = (text, ...actions) => el('li', {}, el('span', { textContent: text, title: text }), actions.length ? el('span', { style: 'display:flex;gap:10px' }, ...actions) : null);
+const row = (text, ...actions) => {
+  const shown = actions.filter(Boolean);
+  return el('li', {}, el('span', { textContent: text, title: text }), shown.length ? el('span', { style: 'display:flex;gap:10px' }, ...shown) : null);
+};
+
+/** Where a field's answer came from, in words (the Autofill's source and answer key). */
+function fromWords(field) {
+  const key = String(field.key || '');
+  if (field.from === 'application') return 'Each application';
+  if (field.from === 'chatgpt') return 'ChatGPT';
+  if (field.from === 'you') return 'You';
+  if (field.from === 'saved') return 'An earlier page';
+  if (field.from === 'prepared') return 'Agreement';
+  if (field.from === 'profile') {
+    if (/^betar\.site\./.test(key)) return 'This site’s answer';
+    if (/^betar\.qa\./.test(key)) return 'Q&A (all sites)';
+    if (/^(betar\.)?saved$/.test(key)) return 'Saved answer';
+    if (/^betar\./.test(key)) return 'Q&A (betaR rule)';
+    return 'Profile / common answers';
+  }
+  return field.status === 'empty' ? 'Left empty' : '';
+}
+
+/** A dry run's report: each page's fields, what went in, from where. */
+function reportItem(report) {
+  const rows = [];
+  (report.pages ?? []).forEach((page, i) => {
+    rows.push(el('tr', {}, el('td', { colSpan: 3, class: 'muted', textContent: `Page ${i + 1} · ${page.url}` })));
+    for (const field of page.fields ?? []) {
+      const empty = !String(field.v ?? '').trim();
+      rows.push(
+        el(
+          'tr',
+          {},
+          el('td', { textContent: `${field.q}${field.required ? ' *' : ''}` }),
+          el('td', { class: empty && field.required ? 'warn' : '', textContent: empty ? '(empty)' : field.v }),
+          el('td', { class: 'muted', textContent: fromWords(field) }),
+        ),
+      );
+    }
+  });
+  return el(
+    'li',
+    { class: 'needs-report', style: 'display:block' },
+    el('div', {
+      class: 'muted',
+      textContent: report.dry
+        ? `Dry run on ${report.siteName ?? report.site}: what went in each field. Switch the site to Auto-submit on the Defaults tab once these are right.`
+        : `What went in each field before betaR stopped (${report.siteName ?? report.site}).`,
+    }),
+    el('table', {}, el('tbody', {}, ...rows)),
+  );
+}
+
+/** Needs you entries whose dry-run report is open. */
+const openReports = new Set();
 const link = (text, onClick) => el('button', { class: 'link', textContent: text, onclick: onClick });
 
 const AUTO_DEFAULTS = { submit: true, limit: 25, pauseSec: 20, maxMinutes: 12 };
@@ -346,7 +403,7 @@ let optionsTouched = false; // a number being typed: not overwritten meanwhile
 function renderOptNote(s) {
   $('optNote').textContent =
     s.submit !== false
-      ? 'Each form is filled and submitted by itself. One that needs you (a sign-in, a captcha, a question nobody could answer, a form the site would not take) stays open under Needs you, and the next one starts.'
+      ? 'Each form is filled and submitted by itself on the sites set to Auto-submit (Defaults tab); on a site in Dry run it is filled and left for you at the final Submit, with a report. One that needs you (a sign-in, a captcha, a question nobody could answer, a form the site would not take) stays open under Needs you, and the next one starts.'
       : 'Each form is filled, then left open for you to check and submit; the next one starts.';
 }
 
@@ -423,15 +480,26 @@ async function renderApply() {
   );
   $('needs').replaceChildren(
     ...(needs.length
-      ? needs.map((job) =>
-          row(
-            `${job.company} — ${job.role}: ${job.reason}`,
-            link('Open', async () => {
-              if (!(await focusTab(job.tabId))) await chrome.tabs.create({ url: job.jobUrl });
-            }),
-            link('Forget', () => send({ type: 'needs-forget', bidId: job.bidId })),
-          ),
-        )
+      ? needs.flatMap((job) => {
+          const items = [
+            row(
+              `${job.company} — ${job.role}: ${job.reason}`,
+              link('Open', async () => {
+                if (!(await focusTab(job.tabId))) await chrome.tabs.create({ url: job.jobUrl });
+              }),
+              job.report
+                ? link(openReports.has(job.bidId) ? 'Hide report' : 'Report', () => {
+                    if (openReports.has(job.bidId)) openReports.delete(job.bidId);
+                    else openReports.add(job.bidId);
+                    void renderApply();
+                  })
+                : null,
+              link('Forget', () => send({ type: 'needs-forget', bidId: job.bidId })),
+            ),
+          ];
+          if (job.report && openReports.has(job.bidId)) items.push(reportItem(job.report));
+          return items;
+        })
       : [row('None.')]),
   );
   $('needsCount').textContent = needs.length ? `(${needs.length})` : '';
@@ -488,62 +556,31 @@ async function renderLogs() {
   $('applyLog').replaceChildren(...logItems(events));
 }
 
-// ---------------------------------------------------------------------------- the Answers card
-let answersTouched = false;
-let shownAnswers = null;
-const answerProfileId = () => me?.token?.profile?.id || '_default';
+// ---------------------------------------------------------------------------- the tabs
+const TABS = ['main', 'defaults', 'settings'];
 
-function answerField(group, field, value) {
-  const touch = () => {
-    answersTouched = true;
-  };
-  const input = field.options
-    ? select(value, field.options.map((option) => [option, option || 'Not set: ChatGPT decides']), touch)
-    : el('input', { type: field.secret ? 'password' : 'text', value: value ?? '', oninput: touch, autocomplete: field.secret ? 'new-password' : 'off', spellcheck: false });
-  input.dataset.group = group;
-  input.dataset.key = field.key;
-  return el('label', {}, field.label, input);
+function showTab(name) {
+  const tab = TABS.includes(name) ? name : 'main';
+  for (const id of TABS) $(`tab-${id}`).hidden = id !== tab;
+  for (const node of document.querySelectorAll('.tabs [data-tab]')) node.classList.toggle('on', node.dataset.tab === tab);
+  try {
+    localStorage.setItem('betarTab', tab);
+  } catch {
+    // a page without storage
+  }
+  if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
+  if (tab === 'defaults') void showDefaults();
 }
 
-async function renderAnswers(force = false) {
-  if (answersTouched && !force) return;
-  const answers = await answersFor(answerProfileId());
-  shownAnswers = answers;
-  $('answers').replaceChildren(
-    el('h4', { textContent: 'Work eligibility' }),
-    ...QUESTION_FIELDS.map((field) => answerField('questions', field, answers.questions[field.key])),
-    el('h4', { textContent: 'Voluntary EEO' }),
-    ...EEO_FIELDS.map((field) => answerField('eeo', field, answers.eeo[field.key])),
-    el('h4', { textContent: 'Education' }),
-    ...EDUCATION_FIELDS.map((field) => answerField('education', field, answers.education[field.key])),
-    el('h4', { textContent: "Links (empty: the Profile's own)" }),
-    ...LINK_FIELDS.map((field) => answerField('links', field, answers.links[field.key])),
-    el('h4', { textContent: 'Remote work' }),
-    ...REMOTE_FIELDS.map((field) => answerField('remote', field, answers.remote[field.key])),
-    el('div', { class: 'muted', style: 'grid-column: 1 / -1; font-size: 12px' }, 'An empty one is not set: ChatGPT answers it from the job post and the Resume.'),
-    el('h4', { textContent: 'More' }),
-    ...MORE_FIELDS.map((field) => answerField('more', field, answers.more[field.key])),
-    el('h4', { textContent: 'Job-site accounts (Workday, iCIMS, Taleo…)' }),
-    ...ACCOUNT_FIELDS.map((field) => answerField('account', field, answers.account[field.key])),
-    el(
-      'div',
-      { class: 'muted', style: 'grid-column: span 2; font-size: 12px; align-self: end' },
-      answers.account.password
-        ? "Auto apply signs in, or creates the account, with the Profile's email and this password. Kept only in this Chrome."
-        : 'Empty: a site that wants a sign-in or a new account is left for you. With a password, auto apply signs in or creates the account itself (8+ characters, upper and lower case, a number and a symbol suit most sites).',
-    ),
-  );
-  const profile = me?.token?.profile;
-  const saved = answers.saved.length ? ` · ${answers.saved.length} answer(s) saved from the Autofill window` : '';
-  $('answersWho').textContent = `${profile ? `${profile.name}: ` : ''}what the form gets for work authorization, sponsorship, EEO and education questions${saved}`;
+function firstTab() {
+  const fromHash = location.hash.replace(/^#/, '');
+  if (TABS.includes(fromHash)) return fromHash;
+  try {
+    return localStorage.getItem('betarTab') || 'main';
+  } catch {
+    return 'main';
+  }
 }
-
-function readAnswersForm() {
-  const out = { questions: {}, eeo: {}, education: {}, links: {}, remote: {}, more: {}, account: {}, saved: shownAnswers?.saved ?? [] };
-  for (const node of $('answers').querySelectorAll('[data-group]')) out[node.dataset.group][node.dataset.key] = node.value;
-  return normalizeAnswers(out);
-}
-
 
 // ---------------------------------------------------------------------------- romva.space
 async function loadServer() {
@@ -569,7 +606,6 @@ async function loadServer() {
     computer = (Array.isArray(rows) ? rows : []).find((r) => r.worker === worker) ?? null;
     setDot('computerDot', computer?.online ? 'ok' : computer ? 'warn' : '');
     fillForm();
-    await renderAnswers();
   } catch (error) {
     me = null;
     computer = null;
@@ -686,26 +722,16 @@ $('forgetAll').addEventListener('click', async () => {
   if (!count || !window.confirm(`Forget all ${count} applications that need you? Their tabs stay open; nothing changes on romva.space.`)) return;
   await send({ type: 'needs-forget-all' });
 });
-$('answersSave').addEventListener('click', async () => {
-  await saveAnswers(answerProfileId(), readAnswersForm());
-  answersTouched = false;
-  $('answersMsg').textContent = 'Saved: the next form gets these answers.';
-  await renderAnswers(true);
-});
-$('answersReset').addEventListener('click', async () => {
-  if (!window.confirm('Put every answer back to the confirmed answers? Answers saved from the Autofill window are kept.')) return;
-  await saveAnswers(answerProfileId(), { ...DEFAULT_ANSWERS, saved: shownAnswers?.saved ?? [] });
-  answersTouched = false;
-  $('answersMsg').textContent = 'Back to the confirmed answers.';
-  await renderAnswers(true);
-});
+for (const node of document.querySelectorAll('[data-tab]')) node.addEventListener('click', () => showTab(node.dataset.tab));
 $('token').addEventListener('change', async (event) => {
   await saveSettings({ token: event.target.value.trim() });
   await loadServer();
+  void tokenChanged();
 });
 $('apiUrl').addEventListener('change', async (event) => {
   await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });
   await loadServer();
+  void tokenChanged();
 });
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.maker) void renderResume();
@@ -715,6 +741,8 @@ chrome.storage.onChanged.addListener((changes) => {
   if (changes.events || changes.makerEvents) void renderLogs();
 });
 
+mountDefaults($('defaultsPage'));
+showTab(firstTab());
 renderOrder();
 renderParts();
 void loadServer();

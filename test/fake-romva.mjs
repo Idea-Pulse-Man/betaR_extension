@@ -9,6 +9,10 @@
  *   /wd/globex-wd/job   the same, where the account exists already (Create Account fails → Sign In)
  *   /jobs/7   a form whose Submit asks for the security code sent to the email (left for the person)
  *   /jobs/8   a company page showing the application in a frame (opened itself)
+ *   /jobvite/11  on jobs.jobvite.com (the test maps the host here): the site's own answers
+ *   /taleo/12    on acme.taleo.net: Taleo is in Dry run (filled, left for the person)
+ * and the Profile's shared answer defaults (apply-defaults, its History, saved
+ * answers, the job-site password), starting at version 1 as another bidder saved it.
  * A submitted form is kept (its body), to check what was sent.
  */
 import http from 'node:http';
@@ -172,6 +176,72 @@ const ICIMS = {
   form: oneForm('Cloud Engineer', 'Initrode', '/icims/submit'),
 };
 
+/** Jobvite (on jobs.jobvite.com): the site's own "How did you hear", a Q&A it answers its own way, a question only it asks. */
+JOB_PAGES['/jobvite/11'] = page(
+  'Frontend Engineer at Wayne Enterprises',
+  `<h1>Frontend Engineer</h1><p>Wayne Enterprises · Jobvite</p>
+<form action="/jobvite/11/submit" method="post" enctype="multipart/form-data" id="application">
+  <h2>Apply for this job</h2>${contactFields}
+  <label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file" required>
+  <label for="source">How did you hear about us? *</label><input id="source" name="source" required>
+  ${radios('license', 'Do you have a valid driver’s license?')}
+  <label for="oncall">Are you comfortable with on-call rotations? *</label>
+  <select id="oncall" name="oncall" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+  ${radios('felony', 'Have you ever been convicted of a felony?')}
+  <button type="submit">Submit Application</button>
+</form>`,
+);
+
+/** Taleo (on acme.taleo.net), in Dry run: filled, then left for the person. */
+JOB_PAGES['/taleo/12'] = page(
+  'QA Engineer at Stark Industries',
+  `<h1>QA Engineer</h1><p>Stark Industries · Taleo</p>
+<form action="/taleo/12/submit" method="post" enctype="multipart/form-data" id="application">
+  <h2>Apply for this job</h2>${contactFields}${workFields}
+  ${radios('referred', 'Were you referred by an employee?')}
+  <button type="submit">Submit Application</button>
+</form>`,
+);
+
+/** The Profile as romva.space's GET /api/profiles/:id has it (the Defaults tab's Personal info). */
+const PROFILE_DETAIL = {
+  id: 'prof-1',
+  profile: {
+    firstName: 'Jordan',
+    lastName: 'Tester',
+    hasPreferredName: false,
+    preferredFirstName: '',
+    email: APPLICANT.email,
+    phone: APPLICANT.phone,
+    addressLine: APPLICANT.address,
+    city: APPLICANT.city,
+    state: APPLICANT.state,
+    zipCode: APPLICANT.zipCode,
+    country: APPLICANT.country,
+    location: APPLICANT.location,
+    linkedinUrl: APPLICANT.linkedin,
+    githubUrl: APPLICANT.github,
+    portfolioUrl: '',
+  },
+};
+
+/** Version 1 of the shared answers, as another bidder saved it: the switches, Jobvite's own answers. */
+const FIRST_DEFAULTS = {
+  schema: 1,
+  personal: {},
+  allSites: {},
+  qa: [],
+  sites: {
+    other: { autoSubmit: 'on', answers: {} },
+    jobvite: {
+      autoSubmit: 'on',
+      answers: { 'questions.howDidYouHear': 'Company website', 'qa.driversLicense': 'Yes' },
+      qa: [{ id: 'u-jv1', question: 'Are you comfortable with on-call rotations?', answer: 'Yes' }],
+    },
+    taleo: { autoSubmit: 'dry', answers: {} },
+  },
+};
+
 const THANKS = page('Application submitted', '<h1>Thank you for applying!</h1><p>Your application has been submitted. We will be in touch.</p>');
 
 const CODE_PAGE = page(
@@ -289,8 +359,31 @@ export function startFake() {
       ['88888888-8888-4888-8888-888888888888', 108, 'Umbrella', 'Security Engineer', '/jobs/8'],
       ['99999999-9999-4999-8999-999999999999', 109, 'Nimbus', 'Staff Engineer (Remote)', '/jobs/9'],
       ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 110, 'Initrode', 'Cloud Engineer', '/icims/job'],
-    ].map(([id, number, company, role, path], i) => [id, { id, number, company, role, path, status: 'Draft', createdAt: new Date(Date.now() - (20 - i) * 60_000).toISOString() }]),
+      ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 111, 'Wayne Enterprises', 'Frontend Engineer', '/jobvite/11', 'jobs.jobvite.com'],
+      ['cccccccc-cccc-4ccc-8ccc-cccccccccccc', 112, 'Stark Industries', 'QA Engineer', '/taleo/12', 'acme.taleo.net'],
+    ].map(([id, number, company, role, path, host], i) => [id, { id, number, company, role, path, host, status: 'Draft', createdAt: new Date(Date.now() - (20 - i) * 60_000).toISOString() }]),
   );
+  // The shared answer defaults (one Profile).
+  const shared = {
+    version: 1,
+    savedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    savedBy: 'maria · Qt app',
+    defaults: structuredClone(FIRST_DEFAULTS),
+    history: [{ version: 1, savedAt: new Date(Date.now() - 3_600_000).toISOString(), savedBy: 'maria · Qt app', summary: 'First answers' }],
+    saved: [],
+    password: '',
+    puts: [], // every PUT's body
+    conflicts: 0,
+    missing: false, // true: answers as an older romva.space (403 for these calls)
+  };
+  /** Another bidder saves (a new version), as from another computer. */
+  const otherSave = (change, summary = 'Another bidder’s change') => {
+    change(shared.defaults);
+    shared.version += 1;
+    shared.savedAt = new Date().toISOString();
+    shared.savedBy = 'maria · Qt app';
+    shared.history.unshift({ version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy, summary });
+  };
   const tenants = { 'acme-wd': 'Acme Workday', 'globex-wd': 'Globex Workday' };
   // Workday accounts by site: Globex's was made before (with the same password), Acme's is new.
   const accounts = { 'acme-wd': {}, 'globex-wd': { [APPLICANT.email]: PASSWORD }, icims: { [APPLICANT.email]: PASSWORD } };
@@ -298,6 +391,8 @@ export function startFake() {
   const submissions = {}; // path → raw body
   const calls = [];
   let base = '';
+  /** A job's link: on its own host (mapped here by the test) or on this server. */
+  const urlOf = (b) => (b.host ? `http://${b.host}:${new URL(base).port}${b.path}` : base + b.path);
 
   const json = (res, status, data) => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -332,11 +427,11 @@ export function startFake() {
           .filter((b) => b.status === 'Draft' && !skip.has(b.id))
           .sort((a, b) => a.number - b.number)
           .slice(0, limit)
-          .map((b) => ({ bidId: b.id, number: b.number, company: b.company, role: b.role, jobUrl: base + b.path }));
+          .map((b) => ({ bidId: b.id, number: b.number, company: b.company, role: b.role, jobUrl: urlOf(b) }));
         return json(res, 200, { jobs });
       }
       if (path === '/api/auto-make/apply/all') {
-        return json(res, 200, { jobs: [...bids.values()].map((b) => ({ bidId: b.id, number: b.number, company: b.company, role: b.role, jobUrl: base + b.path, status: b.status, createdAt: b.createdAt })) });
+        return json(res, 200, { jobs: [...bids.values()].map((b) => ({ bidId: b.id, number: b.number, company: b.company, role: b.role, jobUrl: urlOf(b), status: b.status, createdAt: b.createdAt })) });
       }
       let m;
       if ((m = /^\/api\/auto-make\/apply\/([0-9a-f-]{36})$/.exec(path))) {
@@ -346,7 +441,7 @@ export function startFake() {
           bidId: b.id,
           company: b.company,
           role: b.role,
-          jobUrl: base + b.path,
+          jobUrl: urlOf(b),
           applicant: APPLICANT,
           resume: { name: `Jordan_Tester_${b.company.replace(/\W+/g, '_')}_resume.pdf`, base64: PDF },
           coverLetter: { name: `Jordan_Tester_${b.company.replace(/\W+/g, '_')}_cover_letter.pdf`, base64: PDF },
@@ -368,6 +463,74 @@ export function startFake() {
       if (path.startsWith('/api/maker/')) return json(res, 200, { ok: true });
       if (path === '/api/auto-make/computers') return json(res, 200, []);
       if (/^\/api\/profiles\/[^/]+\/prompts$/.test(path)) return json(res, 200, { resumePrompt: 'x', hasOwnTemplate: true });
+      // The shared answer defaults (romva.space's apply-defaults calls).
+      const readJson = () => JSON.parse(body.toString() || '{}');
+      // An older romva.space: its token rules do not have these calls yet.
+      if (shared.missing && /\/(apply-defaults|job-site-password)/.test(path)) return json(res, 403, { error: { message: 'A Romva token may only be used for its own Profile.' } });
+      if (path === '/api/profiles/prof-1' && req.method === 'GET') return json(res, 200, PROFILE_DETAIL);
+      if (path === '/api/profiles/prof-1/apply-defaults' && req.method === 'GET') {
+        return json(res, 200, {
+          version: shared.version,
+          savedAt: shared.version ? shared.savedAt : null,
+          savedBy: shared.version ? shared.savedBy : '',
+          defaults: shared.version ? shared.defaults : null,
+          saved: shared.saved,
+          seed: { gender: 'Male', ethnicity: 'South Asian' },
+          hasJobSitePassword: Boolean(shared.password),
+        });
+      }
+      if (path === '/api/profiles/prof-1/apply-defaults' && req.method === 'PUT') {
+        const input = readJson();
+        shared.puts.push(input);
+        // A test's "someone else saves just before this one" (once).
+        if (typeof shared.beforePut === 'function') {
+          const hook = shared.beforePut;
+          shared.beforePut = null;
+          hook();
+        }
+        if (input.baseVersion !== shared.version) {
+          shared.conflicts += 1;
+          return json(res, 409, {
+            error: {
+              code: 'CONFLICT',
+              message: 'Someone saved these answers since you loaded them: review, then save again.',
+              data: { version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy, defaults: shared.version ? shared.defaults : null },
+            },
+          });
+        }
+        shared.version += 1;
+        shared.defaults = input.defaults;
+        shared.savedAt = new Date().toISOString();
+        shared.savedBy = `token · ${input.computer || ''}`;
+        shared.history.unshift({ version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy, summary: input.summary || '' });
+        return json(res, 200, { version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy });
+      }
+      if (path === '/api/profiles/prof-1/apply-defaults/history') return json(res, 200, shared.history);
+      if (path === '/api/profiles/prof-1/apply-defaults/saved' && req.method === 'POST') {
+        const input = readJson();
+        const key = String(input.question || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        let row_ = shared.saved.find((item) => item.key === key);
+        if (!row_) {
+          row_ = { id: `5a7ed000-0000-4000-8000-${String(shared.saved.length + 1).padStart(12, '0')}`, key };
+          shared.saved.unshift(row_);
+        }
+        Object.assign(row_, { question: input.question, answer: input.answer, site: input.site || '', savedBy: `token · ${input.computer || ''}`, at: new Date().toISOString() });
+        return json(res, 200, row_);
+      }
+      if ((m = /^\/api\/profiles\/prof-1\/apply-defaults\/saved\/([0-9a-f-]+)$/.exec(path)) && req.method === 'DELETE') {
+        const before = shared.saved.length;
+        shared.saved = shared.saved.filter((item) => item.id !== m[1]);
+        if (before === shared.saved.length) return json(res, 404, { error: { message: 'No such saved answer.' } });
+        res.writeHead(204);
+        return res.end();
+      }
+      if (path === '/api/profiles/prof-1/job-site-password') {
+        if (req.method === 'PUT') {
+          shared.password = String(readJson().password ?? '');
+          return json(res, 200, { set: Boolean(shared.password) });
+        }
+        return json(res, 200, { password: shared.password });
+      }
       if (path.startsWith('/api/')) return json(res, 404, { error: { message: `fake has no ${path}` } });
 
       // The Workday-style sites.
@@ -451,7 +614,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, bids, submissions, calls, accounts, accountLog, close: () => server.close() });
+      resolve({ url: base, bids, submissions, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
     });
   });
 }

@@ -7,12 +7,12 @@
   <style>
     :root {
       --bg: #f6f7f9; --card: #ffffff; --fg: #0f172a; --muted: #64748b; --line: #e2e8f0; --soft: #f1f5f9;
-      --green: #10b981; --green-ink: #064e3b; --blue: #3b82f6; --amber: #d97706; --red: #dc2626;
+      --green: #10b981; --green-ink: #064e3b; --blue: #3b82f6; --amber: #d97706; --red: #dc2626; --purple: #7c3aed;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #0b1120; --card: #111827; --fg: #e5e7eb; --muted: #94a3b8; --line: #1f2937; --soft: #0f172a;
-        --green: #34d399; --green-ink: #052e22; --blue: #60a5fa; --amber: #fbbf24; --red: #f87171;
+        --green: #34d399; --green-ink: #052e22; --blue: #60a5fa; --amber: #fbbf24; --red: #f87171; --purple: #a78bfa;
       }
     }
     * { box-sizing: border-box; }
@@ -95,6 +95,67 @@
     details > summary::before { content: '▸'; color: var(--muted); }
     details[open] > summary::before { content: '▾'; }
     .notice { border: 1px solid var(--amber); color: var(--amber); border-radius: 10px; padding: 10px 12px; margin-bottom: 16px; }
+    /* Tabs */
+    .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -6px 0 18px; flex-wrap: wrap; }
+    .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--muted); }
+    .tabs button.on { color: var(--fg); border-bottom-color: var(--green); font-weight: 600; }
+    /* The Defaults tab */
+    .chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+    .chip.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+    .chip.blue { background: color-mix(in srgb, var(--blue) 15%, transparent); color: var(--blue); }
+    .chip.purple { background: color-mix(in srgb, var(--purple) 15%, transparent); color: var(--purple); }
+    .chip.gray { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+    .chip.amber { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
+    .small { font-size: 12px; }
+    .strong { font-weight: 600; }
+    button.small { padding: 3px 10px; font-size: 12px; }
+    #defaultsPage { display: flex; flex-direction: column; gap: 14px; }
+    .dsync { display: flex; flex-direction: column; gap: 12px; }
+    .dsync-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .dsync-text { flex: 1 1 380px; min-width: 0; }
+    .dot.big { width: 10px; height: 10px; }
+    .dactions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .dlayout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; }
+    @media (max-width: 860px) { .dlayout { grid-template-columns: 1fr; } }
+    .dmenu { display: flex; flex-direction: column; gap: 2px; padding: 12px; position: sticky; top: 12px; }
+    .dmenu h4 { margin: 10px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+    .dmenu h4:first-child { margin-top: 0; }
+    .dmenu button { display: flex; align-items: center; gap: 8px; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 8px; }
+    .dmenu button:hover { background: var(--soft); }
+    .dmenu button.on { background: var(--soft); font-weight: 600; }
+    .dmenu .badge { margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 400; }
+    .dmenu .legend { display: flex; flex-direction: column; gap: 4px; font-size: 11px; margin-top: 10px; padding: 8px; border-top: 1px dashed var(--line); }
+    .dcontent { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .dcard { padding: 14px 18px; }
+    .dcard-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+    .dcard-head h2 { font-size: 15px; margin: 0; }
+    .dcard-head .muted { font-size: 12px; }
+    .dhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .dhead-text { flex: 1 1 320px; min-width: 0; }
+    .dhead h1 { font-size: 18px; margin: 0 0 4px; }
+    .dlegend { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+    .drow { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 236px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+    .drow:last-child { border-bottom: 0; }
+    @media (max-width: 760px) { .drow { grid-template-columns: 1fr; } .dside { justify-content: flex-start; } }
+    .dlabel { min-width: 0; }
+    .dval { min-width: 0; }
+    .dval input, .dval select, .dval textarea, .dlabel input { width: 100%; }
+    .dside { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .dnote { padding: 6px 0; }
+    .ro { overflow-wrap: anywhere; }
+    input.missing { border-color: var(--amber); }
+    textarea { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); resize: vertical; }
+    .switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .switch button { border: 0; border-radius: 0; padding: 5px 12px; }
+    .switch button.on.on { background: var(--green); color: var(--green-ink); font-weight: 700; }
+    .switch button.on.dry { background: var(--amber); color: #1f1300; font-weight: 700; }
+    .switch button.on.off { background: var(--muted); color: var(--bg); font-weight: 700; }
+    .review-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; overflow-x: auto; }
+    .review { display: grid; grid-template-columns: minmax(160px, 1.3fr) minmax(120px, 1fr) minmax(120px, 1fr); gap: 8px; align-items: center; }
+    button.pick.on { border-color: var(--green); background: color-mix(in srgb, var(--green) 15%, transparent); }
+    pre.json { max-height: 420px; overflow: auto; font: 12px ui-monospace, Consolas, monospace; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0 0; white-space: pre-wrap; }
+    .needs-report { margin: 4px 0 2px; font-size: 12px; }
+    .needs-report table td { padding: 2px 8px 2px 0; vertical-align: top; }
   </style>
 </head>
 <body>
@@ -111,10 +172,17 @@
     </div>
   </header>
 
+  <nav class="tabs" aria-label="Dashboard">
+    <button data-tab="main" class="on">Resume · Auto apply</button>
+    <button data-tab="defaults">Defaults</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+
   <div class="notice" id="tokenNotice" hidden>
-    Paste the Romva token for your Profile under <strong>Settings</strong> below (the Super Admin makes it on romva.space → Tokens).
+    Paste the Romva token for your Profile under <button class="link" data-tab="settings">Settings</button> (the Super Admin makes it on romva.space → Tokens).
   </div>
 
+  <div id="tab-main">
   <div class="grid">
     <!-- Resume maker -->
     <section class="card">
@@ -185,7 +253,7 @@
 
       <h3>Options</h3>
       <div class="options">
-        <label class="check"><input type="checkbox" id="optSubmit" /> Submit by itself</label>
+        <label class="check" title="Only on the sites set to Auto-submit on the Defaults tab"><input type="checkbox" id="optSubmit" /> Submit by itself (sites on Auto-submit)</label>
         <label>Applications per run <input type="number" id="optLimit" min="1" max="500" /></label>
         <label>Pause between jobs <input type="number" id="optPause" min="0" max="600" /> s</label>
         <label>Leave a job for you after <input type="number" id="optMinutes" min="2" max="60" /> min</label>
@@ -218,26 +286,23 @@
       <ul class="list events scroll" id="applyLog"></ul>
     </section>
   </div>
+  </div>
 
-  <section class="card wide">
-    <details id="answersBox">
-      <summary><h3 style="margin:0">Answers</h3><span class="muted" id="answersWho">what the form gets for work authorization, sponsorship, EEO and education questions</span></summary>
-      <div class="answers" id="answers"></div>
-      <div class="actions">
-        <button class="primary" id="answersSave">Save answers</button>
-        <button id="answersReset">Back to the confirmed answers</button>
-        <span class="msg muted" id="answersMsg"></span>
+  <!-- The Profile's shared answers for application forms (defaults-page.js) -->
+  <div id="tab-defaults" hidden>
+    <div id="defaultsPage"></div>
+  </div>
+
+  <div id="tab-settings" hidden>
+    <section class="card">
+      <h3 style="margin-top:0">Settings</h3>
+      <div class="settings">
+        <label>Romva token<br /><input type="password" id="token" placeholder="rmv_…" autocomplete="off" spellcheck="false" /></label>
+        <label>romva.space address<br /><input type="text" id="apiUrl" /></label>
       </div>
-    </details>
-  </section>
-
-  <section class="card wide">
-    <h3 style="margin-top:0">Settings</h3>
-    <div class="settings">
-      <label>Romva token<br /><input type="password" id="token" placeholder="rmv_…" autocomplete="off" spellcheck="false" /></label>
-      <label>romva.space address<br /><input type="text" id="apiUrl" /></label>
-    </div>
-  </section>
+      <div class="muted small" style="margin-top:10px">The token acts as one Profile on romva.space: its applications, Resumes and shared answers (Defaults). The Super Admin makes it on romva.space → Tokens.</div>
+    </section>
+  </div>
 </main>
 <script src="dashboard.js" type="module"></script>
 </body>
