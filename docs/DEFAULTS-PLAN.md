@@ -1,8 +1,9 @@
 # Plan: shared answer defaults (not built yet)
 
-Mockup: `docs/mockup/defaults-mockup.html` (open it in any browser), also on
-https://claude.ai/artifact/96ThnbpmRQJfdK7HDvtg2m (needs the claude.ai account that made it). A clickable Defaults
-page, the first load, the clash review, and this plan).
+Mockup: `docs/mockup/defaults-mockup.html` (open it in any browser): a
+clickable Defaults page, the first load, the clash review, and this plan. Also
+on https://claude.ai/artifact/96ThnbpmRQJfdK7HDvtg2m (only the claude.ai
+account that made it can open that link).
 
 Each job site gets a **default form** in its own words. Pasting the token fills
 it from the Profile; bidders edit it on the dashboard's new **Defaults** tab;
