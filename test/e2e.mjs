@@ -9,7 +9,7 @@
  *   3. a sign-in that fails       → three tries, then "Needs you", still Draft
  *   5. Workday-style, new account → Apply, Apply Manually, Create Account, 5 steps, Submit, Applied
  *   6. Workday-style, account exists → Create Account fails, Sign In, 5 steps, Submit, Applied
- *   7. a security code by email   → "Needs you", still Draft
+ *   7. a security code by email   → typed in from romva.space's Outlook read, Applied
  *   8. a form inside a frame      → the frame's form opened, filled, submitted, Applied
  *   9. a remote job's questions   → time zone, overlap, start date, referral, felony, age,
  *                                   communities, language, salary from the post, cover letter,
@@ -123,8 +123,9 @@ try {
   let needs = {};
   while (Date.now() < deadline) {
     needs = (await worker.evaluate(() => chrome.storage.local.get('needsYou'))).needsYou ?? {};
-    const applied = [101, 102, 105, 106, 108, 109, 110, 111].every((n) => status(n) === 'Applied');
-    if (applied && Object.keys(needs).length >= 3) break;
+    const applied = [101, 102, 105, 106, 107, 108, 109, 110, 111].every((n) => status(n) === 'Applied');
+    // Needs you: job 3 (sign-in refused) and job 12 (Taleo dry run). Job 7's emailed code comes from romva.space now.
+    if (applied && Object.keys(needs).length >= 2) break;
     await sleep(3000);
   }
   await sleep(1500);
@@ -158,9 +159,9 @@ try {
   check(/authorized=Yes/.test(fake.submissions['/wd/acme-wd/apply/3'] || '') && /sponsorship=No/.test(fake.submissions['/wd/acme-wd/apply/3'] || ''), 'Workday step 3: authorized Yes, sponsorship No');
   const wd4 = decodeURIComponent((fake.submissions['/wd/acme-wd/apply/4'] || '').replace(/\+/g, ' '));
   check(/gender=Male/.test(wd4) && /ethnicity=Asian/.test(wd4) && /veteran=I am not a protected veteran/.test(wd4) && /terms=yes/.test(wd4), `Workday step 4: EEO and terms (${wd4})`);
-  check(status(107) === 'Draft', `job 7 (security code) is still Draft — ${status(107)}`);
-  const seven = Object.values(needs).find((n) => n.company === 'Vandelay');
-  check(Boolean(seven) && /code or a link/i.test(seven.reason), `job 7 is under Needs you — ${seven?.reason}`);
+  check(status(107) === 'Applied', `job 7 (security code) is Applied — ${status(107)}`);
+  check(/security_code=K7Q2M9XP/.test(fake.submissions['/jobs/7/code'] || ''), `job 7: the emailed code was typed in (${fake.submissions['/jobs/7/code'] || 'not sent'})`);
+  check(fake.mailAsks.length >= 1 && /since=/.test(fake.mailAsks[0]), `job 7: asked romva.space for the code (${fake.mailAsks.join(' | ')})`);
   check(status(108) === 'Applied' && Boolean(fake.submissions['/embed/8/submit']), `job 8 (form in a frame) is Applied — ${status(108)}`);
 
   // Job 9: a remote job's questions.
@@ -210,7 +211,7 @@ try {
   check(Boolean(twelve) && /Dry run on Taleo/.test(twelve.reason), `job 12 is under Needs you — ${twelve?.reason}`);
   const reported = twelve?.report?.pages?.flatMap((page) => page.fields) ?? [];
   check(reported.some((f) => /first name/i.test(f.q) && f.v === 'Jordan') && reported.some((f) => /sponsorship/i.test(f.q) && f.v === 'No'), `job 12's report says what went in (${reported.length} fields)`);
-  check((autoApply.count ?? 0) === 8, `this run counted ${autoApply.count} applied (8 expected)`);
+  check((autoApply.count ?? 0) === 9, `this run counted ${autoApply.count} applied (9 expected: job 7 too, with its emailed code)`);
 
   // ---- The Defaults tab
   const setField = (target, value) =>

@@ -7,7 +7,7 @@
  *   /jobs/4   a one-page form opened with romva.space's Apply button (filled, the person submits)
  *   /wd/acme-wd/job     a Workday-style site: Apply → Apply Manually → Create Account → 5 steps → Submit
  *   /wd/globex-wd/job   the same, where the account exists already (Create Account fails → Sign In)
- *   /jobs/7   a form whose Submit asks for the security code sent to the email (left for the person)
+ *   /jobs/7   a form whose Submit asks for the security code sent to the email (romva.space's /api/mail/code hands it over)
  *   /jobs/8   a company page showing the application in a frame (opened itself)
  *   /jobvite/11  on jobs.jobvite.com (the test maps the host here): the site's own answers
  *   /taleo/12    on acme.taleo.net: Taleo is in Dry run (filled, left for the person)
@@ -389,6 +389,8 @@ export function startFake() {
   const accounts = { 'acme-wd': {}, 'globex-wd': { [APPLICANT.email]: PASSWORD }, icims: { [APPLICANT.email]: PASSWORD } };
   const accountLog = []; // "created acme-wd", "signed in globex-wd", "refused …"
   const submissions = {}; // path → raw body
+  const mailAsks = []; // the query of each /api/mail/code ask
+  let mailCodeGiven = false;
   const calls = [];
   let base = '';
   /** A job's link: on its own host (mapped here by the test) or on this server. */
@@ -418,6 +420,13 @@ export function startFake() {
       if (path.startsWith('/api/')) {
         calls.push(`${req.method} ${path}`);
         if (req.headers.authorization !== 'Bearer rmv_test') return json(res, 401, { error: { message: 'bad token' } });
+      }
+      // The Profile's Outlook (romva.space reads it): job 7's security code, once.
+      if (path === '/api/mail/code') {
+        mailAsks.push(url.search);
+        if (mailCodeGiven) return json(res, 200, { code: null, link: null, from: '', subject: '', receivedAt: null });
+        mailCodeGiven = true;
+        return json(res, 200, { code: 'K7Q2M9XP', link: null, from: 'Vandelay', subject: 'Security code for your application to Vandelay', receivedAt: new Date().toISOString() });
       }
       if (path === '/api/auth/me') return json(res, 200, { token: { profile: { id: 'prof-1', name: 'Jordan Tester' }, label: 'test', expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() } });
       if (path === '/api/auto-make/apply/next') {
@@ -599,6 +608,10 @@ export function startFake() {
         submissions[path] = body.toString('latin1');
         return html(res, CODE_PAGE);
       }
+      if (path === '/jobs/7/code' && req.method === 'POST') {
+        submissions[path] = body.toString('latin1');
+        return html(res, /security_code=K7Q2M9XP/.test(submissions[path]) ? THANKS : CODE_PAGE);
+      }
       if (path === '/jobs/8') return html(res, COMPANY_FRAME_PAGE(base));
       if (/\/submit$/.test(path) && req.method === 'POST') {
         submissions[path] = body.toString('latin1');
@@ -614,7 +627,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, bids, submissions, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
+      resolve({ url: base, bids, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
     });
   });
 }

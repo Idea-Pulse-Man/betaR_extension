@@ -69,7 +69,7 @@ On the dashboard's **Auto apply** card, press **Start**.
 | **Greenhouse**, **Lever**, **Ashby**, **Workable**, **BambooHR**, **Breezy**, **JazzHR**, **SmartRecruiters**, **Recruitee**, **Rippling**… (no account) | fills the form (Apply / "I'm interested" first when the page has none yet) and submits |
 | **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Defaults → Common answers); then each step (Save and Continue) and Submit. A sign-in that asks for the email first and the password on the next page (iCIMS) too. Without a password: left for you |
 | remote job boards (**We Work Remotely**, **Remote OK**, **Remotive**, **Himalayas**) and job search sites (**Jobright**, **HiringCafe**) | presses the board's Apply button and follows it to the company's form, then as above |
-| a site that **emails a code or a link** (Greenhouse's security code, a new account's email check) | left for you: enter or open it, then submit |
+| a site that **emails a code or a link** (Greenhouse's security code, a new account's email check) | romva.space reads the Profile's Outlook (Edit Profile → Email there) and hands it over: the code is typed in and the button pressed; a link is opened in a background tab, then the form reloaded. None in 3 minutes, or Outlook not connected: left for you |
 | **LinkedIn**, **Indeed**, Dice, ZipRecruiter, Glassdoor, Wellfound… | never by auto apply (they block accounts that apply by bot): left for you |
 | talent platforms (**Toptal**, **Turing**, Arc, Andela, Crossover, Upwork…) | not a form per job (one profile, tests and interviews): left for you |
 
@@ -96,7 +96,7 @@ with the next one:
 | **Dry run** on this job site: filled, not submitted | check it (**Report** shows what went in each field and from where), then submit |
 | the job site is **Off** on the Defaults tab | apply there yourself |
 | the site wants a **sign-in** or a new account (no job-site password set), or the sign-in failed | sign in on that tab, go to the form, press **Alt+B** |
-| the site **emailed a code or a link** | enter or open it, then submit |
+| the site **emailed a code or a link**, and none came to the Profile's Outlook in 3 minutes (or it is not connected on romva.space) | enter or open it, then submit |
 | **LinkedIn / Indeed**'s own apply | apply there yourself |
 | a **captcha** | solve it, then submit |
 | a **required question** nobody could answer | answer it, then submit |

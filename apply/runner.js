@@ -461,6 +461,124 @@ async function emailFirstStep(job, probe) {
   await exec(job.tabId, (e) => window.__betaRProbe?.fillEmailNext?.(e), [creds.email]).catch(() => false);
 }
 
+// ---------------------------------------------------------------------------- emailed codes
+/**
+ * The site emailed a code or a link. romva.space reads the Profile's Outlook
+ * (Edit Profile → Email there) and hands it over: `GET /api/mail/code` waits
+ * up to 20 s for it and is asked again until 3 minutes have gone by. The ask
+ * runs beside the loop, so other tabs are not held up while it waits.
+ *
+ *   code → typed in (one box or one per character), then Verify / Submit pressed;
+ *   link → opened in a background tab, closed after 15 s, the form reloaded.
+ *
+ * Kept in memory only (by bidId): a restarted service worker simply asks again.
+ */
+const codeAsks = new Map();
+const CODE_WAIT_MS = 3 * 60_000;
+/** Codes the site sent a little before the page asked are the right ones too. */
+const CODE_LOOKBACK_MS = 3 * 60_000;
+
+async function emailedCodeStep(job, probe) {
+  let ask = codeAsks.get(job.bidId);
+  if (!ask) {
+    ask = { since: Date.now() - CODE_LOOKBACK_MS, until: Date.now() + CODE_WAIT_MS, pending: null, answer: null, error: null, typed: 0, typedAt: 0 };
+    codeAsks.set(job.bidId, ask);
+    await note(`Waiting for the emailed code (Outlook) — ${label(job)}`);
+  }
+
+  // A link opened a moment ago: close it, then the form again.
+  if (ask.linkTab) {
+    if (Date.now() - ask.linkAt < 15_000) {
+      setStep(job, 'Opened the emailed link');
+      return;
+    }
+    await chrome.tabs.remove(ask.linkTab).catch(() => undefined);
+    codeAsks.delete(job.bidId);
+    job.pageAt = Date.now();
+    setStep(job, 'Emailed link opened: back to the form');
+    await chrome.tabs.reload(job.tabId).catch(() => undefined);
+    return;
+  }
+
+  // Typed a moment ago: the site is checking it.
+  if (ask.typedAt && Date.now() - ask.typedAt < 20_000) {
+    setStep(job, 'Code typed in: waiting for the site');
+    return;
+  }
+  // Typed, and the page still asks: a wrong or old code. One more try with a newer one, then you.
+  if (ask.typedAt && ask.typed >= 2) {
+    codeAsks.delete(job.bidId);
+    await needsYou(job, 'the emailed code was typed in twice and the site still asks for it');
+    return;
+  }
+
+  if (ask.error) {
+    codeAsks.delete(job.bidId);
+    const why = `the site emailed a code or a link, and romva.space could not get it: ${ask.error.message}`;
+    if (job.mode === 'auto') await needsYou(job, why);
+    else setStep(job, `The site emailed a code or a link: finish it here (${ask.error.message})`);
+    return;
+  }
+
+  if (ask.answer) {
+    const answer = ask.answer;
+    ask.answer = null;
+    if (answer.code) {
+      const result = await exec(job.tabId, (c) => window.__betaRProbe?.fillCode?.(c), [answer.code]).catch(() => null);
+      if (!result?.filled) {
+        codeAsks.delete(job.bidId);
+        await needsYou(job, `the emailed code is ${answer.code}, but betaR found no box to type it in`);
+        return;
+      }
+      ask.typed += 1;
+      ask.typedAt = Date.now();
+      ask.since = Date.now() - 30_000; // a second try wants a newer code
+      ask.until = Date.now() + CODE_WAIT_MS;
+      setStep(job, `Typed the emailed code${result.pressed ? ' and pressed the button' : ''}`);
+      await note(`Typed the emailed code from ${answer.from || 'Outlook'} — ${label(job)}`);
+      return;
+    }
+    if (answer.link) {
+      const tab = await chrome.tabs.get(job.tabId).catch(() => null);
+      const opened = await chrome.tabs.create({ url: answer.link, active: false, ...(tab ? { windowId: tab.windowId } : {}) }).catch(() => null);
+      if (!opened) {
+        codeAsks.delete(job.bidId);
+        await needsYou(job, `open the emailed link yourself: ${answer.link}`);
+        return;
+      }
+      ask.linkTab = opened.id;
+      ask.linkAt = Date.now();
+      setStep(job, 'Opened the emailed link');
+      await note(`Opened the emailed link from ${answer.from || 'Outlook'} — ${label(job)}`);
+      return;
+    }
+  }
+
+  if (Date.now() > ask.until) {
+    codeAsks.delete(job.bidId);
+    const why = 'the site emailed a code or a link, and none came to Outlook in 3 minutes';
+    if (job.mode === 'auto') await needsYou(job, why);
+    else setStep(job, 'The site emailed a code or a link: finish it here');
+    return;
+  }
+
+  if (!ask.pending) {
+    const since = new Date(ask.since).toISOString();
+    ask.pending = api(`/api/mail/code?since=${encodeURIComponent(since)}&wait=20`)
+      .then((answer) => {
+        if (answer?.code || answer?.link) ask.answer = answer;
+      })
+      .catch((error) => {
+        ask.error = error;
+      })
+      .finally(() => {
+        ask.pending = null;
+      });
+  }
+  setStep(job, 'Waiting for the emailed code (Outlook)');
+  void probe;
+}
+
 // ---------------------------------------------------------------------------- one look at a tab
 async function tickJob(job) {
   const tab = await chrome.tabs.get(job.tabId).catch(() => null);
@@ -506,12 +624,14 @@ async function tickJob(job) {
     await needsYou(job, `${siteName(siteId)} is Off on the Defaults tab: apply there yourself`);
     return;
   }
-  // The site emailed a code or a link (Greenhouse's security code, a new account's check).
-  if (probe.verify && !probe.form) {
-    if (job.mode === 'auto') await needsYou(job, 'the site sent a code or a link to the email: enter or open it, then submit');
-    else setStep(job, 'The site emailed a code or a link: finish it here');
+  // The site emailed a code or a link (Greenhouse's security code, a new account's check): romva.space reads the Profile's Outlook.
+  if (probe.code || (probe.verify && !probe.form) || codeAsks.get(job.bidId)?.linkTab) {
+    await emailedCodeStep(job, probe);
     return;
   }
+  // Kept for 2 minutes after a code was typed: when the site asks again, that counts as the second try.
+  const lastAsk = codeAsks.get(job.bidId);
+  if (lastAsk && !(lastAsk.typedAt && Date.now() - lastAsk.typedAt < 120_000)) codeAsks.delete(job.bidId);
   // A sign-in or new-account page (Workday, iCIMS…), not an application form with a password box in it.
   if (probe.account && !probe.form) {
     await accountStep(job, probe);

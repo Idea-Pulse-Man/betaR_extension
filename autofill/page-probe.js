@@ -14,6 +14,8 @@
  *   window.__betaRProbe.pressAccount(guest) → its Sign In / Create Account button (guest: "Continue as guest" when offered)
  *   window.__betaRProbe.switchToSignIn() → "Sign in" on a new-account form (the account exists already)
  *   window.__betaRProbe.fillEmailNext(email) → an email-first sign-in (iCIMS…): the email, then Next
+ *   window.__betaRProbe.fillCode(code)   → an emailed code typed in (one box or one per character), then Verify / Submit
+ *   state().code                         → an empty code box the page asks for (Greenhouse's security code, inside the form too)
  *
  * "Sent" is altv's rule (apply-fill.js submitted()): thank-you wording or a
  * confirmation address, and no application form left on the page; or the
@@ -87,16 +89,55 @@
   const VERIFY_WORDS =
     /verify your (email|e-mail|account|identity)|verification (email|e-mail|link|code)|confirm your (email|e-mail)|check your (email|e-mail|inbox)|we('ve| have)? (just )?sent (you )?(an? )?(email|e-mail|code|link)|code (was )?sent to (your|the) (email|e-mail)|security code|enter the (\d+[- ])?(character |digit )?code|activate your account|one[- ]time (pass)?code/;
 
-  function verify() {
-    if (!VERIFY_WORDS.test(pageText(6000))) return false;
-    const codeBox = Array.from(document.querySelectorAll('input')).some(
+  /** The boxes an emailed code goes in: one box, or one per character (Greenhouse's security code: 8 boxes). */
+  function codeBoxes() {
+    return Array.from(document.querySelectorAll('input')).filter(
       (el) =>
         visible(el) &&
         !isOurs(el) &&
         el.type !== 'password' &&
-        (el.autocomplete === 'one-time-code' || /\b(code|otp|pin|token|passcode)\b/i.test(`${el.name} ${el.id} ${el.getAttribute('aria-label') || ''} ${el.placeholder || ''}`.replace(/[_-]/g, ' '))),
+        el.type !== 'hidden' &&
+        el.type !== 'checkbox' &&
+        el.type !== 'radio' &&
+        (el.autocomplete === 'one-time-code' ||
+          /\b(code|otp|pin|token|passcode|security)\b/i.test(
+            `${el.name} ${el.id} ${el.getAttribute('aria-label') || ''} ${el.placeholder || ''} ${el.getAttribute('data-automation-id') || ''}`.replace(/[_-]/g, ' '),
+          )),
     );
-    return codeBox || (fields().length === 0 && passwordBoxes().length === 0);
+  }
+
+  function verify() {
+    if (!VERIFY_WORDS.test(pageText(6000))) return false;
+    return codeBoxes().length > 0 || (fields().length === 0 && passwordBoxes().length === 0);
+  }
+
+  /** An empty code box the page asks for (also inside a form, as Greenhouse does after Submit). */
+  function codeWanted() {
+    if (!VERIFY_WORDS.test(pageText(8000))) return false;
+    const boxes = codeBoxes();
+    return boxes.length > 0 && boxes.some((el) => !el.value);
+  }
+
+  /** Types the emailed code, then presses the page's Verify / Continue / Submit. */
+  function fillCode(code) {
+    const boxes = codeBoxes();
+    if (!boxes.length || !code) return { filled: 0, pressed: false };
+    const perCharacter = boxes.length > 1 && boxes.every((el) => Number(el.maxLength) === 1);
+    if (perCharacter) {
+      String(code)
+        .split('')
+        .slice(0, boxes.length)
+        .forEach((ch, i) => {
+          setValue(boxes[i], ch);
+          boxes[i].dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: ch }));
+        });
+    } else {
+      setValue(boxes[0], String(code));
+    }
+    const verifyButton = buttons().find((el) => /^(verify|confirm|continue|submit|next|done|sign ?in|log ?in)\b/.test(label(el)) && label(el).length <= 40);
+    const target = submitButton()?.el ?? verifyButton;
+    if (target) setTimeout(() => realClick(target), 600);
+    return { filled: perCharacter ? Math.min(boxes.length, String(code).length) : 1, pressed: Boolean(target) };
   }
 
   /** A captcha that wants a person: a challenge, or an "I'm not a robot" box (not the small invisible-reCAPTCHA badge). */
@@ -365,6 +406,7 @@
       signIn: /\b(sign ?in|log ?in|sign ?up|create (an |your )?account|register)\b/.test(text),
       sent: sent(),
       verify: verify(),
+      code: codeWanted(),
       captcha: captcha(),
       submit: button ? { kind: button.kind, label: button.words } : null,
       apply: apply ? label(apply) : null,
@@ -398,6 +440,7 @@
       return button ? realClick(button) : false;
     },
     fillAccount,
+    fillCode,
     pressAccount: (guest = false) => {
       const form = accountForm();
       const button = (guest && form?.guest) || form?.button;
