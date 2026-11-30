@@ -2502,7 +2502,15 @@
       .replaceAll("{questions_json}", JSON.stringify(questions, null, 2))
       .replaceAll("APPLICATION_ID", String(application.id));
     // Whatever the Profile's own prompt kit says, the answer must come back in the one shape betaR reads.
+    // The user's standing answers (2026-11-30), whatever the Profile's prompt kit says.
+    const candidate =
+      "\n\n=== ABOUT THE CANDIDATE (always) ===\n" +
+      "- A U.S. citizen living in the United States (the Profile's location): authorized to work in the U.S., never needs sponsorship. Any country question: United States.\n" +
+      "- Works remote only: answer No to on-site, hybrid, in-office, relocation and travel questions; Yes to remote work.\n" +
+      "- Native English speaker. Needs no accommodation.\n" +
+      "- Answer every question (required or optional) from the Resume and the Profile; for experience and skill questions, answer in the candidate's favor, consistent with the Resume.";
     const format =
+      candidate +
       "\n\n=== ANSWER FORMAT (required) ===\n" +
       "Reply with JSON only, in exactly this shape, one item for every question id above (no other keys, no markdown):\n" +
       `{"applicationId": ${JSON.stringify(String(application.id))}, "answers": [{"id": "<question id>", "value": "<string, or array of option labels>", "confidence": "high"}]}`;

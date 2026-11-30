@@ -403,7 +403,7 @@
     const yesNoDefault = matchYesNoRule(question, qa);
     if (yesNoDefault) return yesNoDefault;
 
-    if (/how did you (hear|find|learn)|where did you (hear|find|learn)|referral source|source of (your )?application/.test(q)) {
+    if (/how did you (hear|find|learn)|how (you|did you) (found|find|heard|came across) (us|about us|this|our)|how you (heard|learned) (of|about) us|where did you (hear|find|learn)|referral source|source of (your )?application/.test(q)) {
       const saved = text(qa.howDidYouHear);
       // Workday lists usually offer Indeed / Company Career Site — try those before LinkedIn.
       if (isWorkdayHost()) {

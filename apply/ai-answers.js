@@ -276,6 +276,8 @@ function answerList(data, questions = []) {
   const visit = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 3) return null;
     if (Array.isArray(node)) return fromArray(node);
+    // One answer on its own: { "id": "q1", "value": "No" }.
+    if (idOf(node) && ['value', 'answer', 'response', 'selected', 'choice'].some((key) => key in node)) return fromArray([node]);
     for (const key of ['answers', 'questions', 'fields', 'items', 'results']) {
       const inner = node[key];
       if (Array.isArray(inner)) {

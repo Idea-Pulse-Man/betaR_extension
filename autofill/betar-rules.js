@@ -93,7 +93,7 @@
     return null;
   }
 
-  const HOW_HEARD = /how did you (hear|find|learn)|where did you (hear|find|learn)|referral source|source of (your )?application/;
+  const HOW_HEARD = /how did you (hear|find|learn)|how (you|did you) (found|find|heard|came across) (us|about us|this|our)|how you (heard|learned) (of|about) us|where did you (hear|find|learn)|referral source|source of (your )?application/;
 
   const STATES = {
     alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE',
@@ -275,8 +275,37 @@
     }
     // On-site / hybrid / in the office N days a week: No (the user's answer, 2026-11-30). A Profile's own
     // answer on the Defaults tab (the Q&A "onsite") comes first, above; not set → No, never ChatGPT.
+    // ---- The user's standing answers (2026-11-30): a normal U.S. citizen, remote only, no travel,
+    // no relocation. A Profile's own Q&A answer comes first (above); not set → these, never ChatGPT.
+    // Travel for work (any %).
+    if (/\btravel(l?ing|l?ed)?\b/.test(q) && /(willing|able|open|comfortable|ok|okay|available|travel (up to|requirement|is required|of up to)|\d+ ?%|percent|of the time|customer sites|client sites)/.test(q) && !/travel (time|distance) to|commut/.test(q) && ctx.yesNoLike) {
+      return answer('No', 'travel', ['No, I am not able to travel', 'No, I am not', 'No, I cannot']);
+    }
+    // The country you live / will work in: the Profile's (United States).
+    if (/\bcountry\b/.test(q) && /(based|located|live|living|reside|residence|resident|work(ing)? from|be working|currently in|where are you)/.test(q) && !/citizen|nationalit|passport|birth|born|visa|issued/.test(q) && !ctx.yesNoLike) {
+      const country = text(profile.country) && !/^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i.test(text(profile.country)) ? text(profile.country) : 'United States';
+      return answer(country, 'country', country === 'United States' ? ['United States of America', 'USA', 'US', 'U.S.'] : []);
+    }
+    // "What is your current visa / residence status?": U.S. Citizen (not a Yes/No sponsorship answer).
+    if (/(visa|residence|residency|immigration|citizenship|work authori[sz]ation|work permit|legal) ?(\/ ?\w+ )?status|current (visa|immigration)/.test(q) && !ctx.yesNoLike && !/sponsor/.test(q) && !/^no$/i.test(text(qa.usCitizen))) {
+      return answer('U.S. Citizen', 'visaStatus', ['US Citizen', 'U.S. citizen', 'Citizen', 'United States Citizen', 'Citizen / Permanent Resident', 'U.S. Citizen or Permanent Resident']);
+    }
+    // Accommodation to apply or interview: No.
+    if (/\b(require|need|request)\b.{0,60}\baccomm?odations?\b|\baccomm?odations?\b.{0,40}\b(needed|required|request)/.test(q) && !/essential (job )?functions|with or without/.test(q) && ctx.yesNoLike) {
+      return answer('No', 'accommodation', ['No, I do not', 'I do not require accommodation']);
+    }
+    // English: native.
+    if (/\benglish\b/.test(q) && /(comfortable|fluent|fluency|proficien|speak|writ|level|working in english|business english)/.test(q)) {
+      if (ctx.yesNoLike) return answer('Yes', 'english', ['Yes, I am', 'Yes, I do']);
+      if (choice) return answer('Native', 'english', ['Native or bilingual', 'Native speaker', 'Fluent', 'Full professional proficiency', 'Advanced', 'C2']);
+    }
+    // Relocation: the Profile's own answer, else No (the user: no relocation, 2026-11-30).
+    if (/relocat/.test(q) && ctx.yesNoLike) {
+      const own = text(qa.willingToRelocate);
+      return answer(own || 'No', own ? 'willingToRelocate' : 'relocate', own ? sameMeaning(own) : ['No, I am not willing to relocate', 'No, I am not', 'No, I cannot']);
+    }
     if (
-      /\bon[- ]?site\b|\bhybrid\b|\bin[- ](the |our |an |a )?office\b|(commute|report|come|go) (in)?to (the|our|an|a|your) office|days (a|per|each) week (in|at|from) (the|our|an|a) (office|location)|in[- ]person (work|role|position|at)|work (from|at) (the|our) (office|location)/.test(q) &&
+      /\bon[- ]?site\b|\bhybrid\b|\bin[- ](the |our |an |a )?office\b|(commute|report|come|go) (in)?to (the|our|an|a|your) office|days (a|per|each) week (in|at|from) (the|our|an|a) (office|location)|in[- ]person (work|role|position|at)|work (from|at) (the|our) (office|location)|\bhq\b|headquarters|\b(\d|one|two|three|four|five) ?(x|times|days) (a|per|each) week\b|\bin[- ]person\b|work (from|at|in) (our|the|[\w.&-]+'s) [^?]{0,40}\b(office|hq|headquarters|campus|studio|location)\b/.test(q) &&
       !/home office|remote(ly)? or|fully remote|open to remote|work remotely\b(?!.*office)/.test(q) &&
       ctx.yesNoLike
     ) {
@@ -413,6 +442,10 @@
     }
 
     // ---- Long answers from this application
+    // A "CV" / "Motivation letter" text box: the cover letter text, when the form has no cover letter field of its own.
+    if (/^(cv|c\.v\.|curriculum vitae|motivation letter|letter of motivation|motivational letter)\s*:?$/.test(q) && element === 'long text' && text(profile.cover_letter_text) && !hasCoverLetterField(context.questions)) {
+      return answer(profile.cover_letter_text, 'coverLetter');
+    }
     if (/cover letter/.test(q) && element === 'long text' && text(profile.cover_letter_text)) {
       return answer(profile.cover_letter_text, 'coverLetter');
     }

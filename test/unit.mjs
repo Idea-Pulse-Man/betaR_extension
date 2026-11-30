@@ -53,6 +53,8 @@ assert.throws(() => ai.extractJson('I cannot help with that.'));
   assert.deepEqual(values('Here:\n[{"id":"q1","answer":"No"},{"id":"q2","response":"Security."}]'), want, 'a bare list');
   assert.deepEqual(values('{"data":{"answers":[{"question":"Are you able to work in the office three days per week?","value":"No"},{"question_id":"q2","value":"Security."}]}}'), want, 'nested, by wording');
   assert.throws(() => ai.parseAnswers('{"note":"I cannot help"}', 7, qs), /no list of answers/);
+  assert.deepEqual(values('json\nCopy code\n[\n {"id": "q1", "value": "No"},\n {"id": "q2", "value": "Security."}\n]\nGood luck!'), want, 'a list with words around it');
+  assert.equal(ai.parseAnswers('{"id":"q1","value":"No"}', 7, qs).answers[0].value, 'No', 'one answer on its own');
 }
 const parsed = ai.parseAnswers('{"applicationId":5,"answers":[{"id":"q1","value":["A","B"],"confidence":"low"},{"id":"","value":"dropped"},{"id":"q3","answer":"from answer"}]}', 5);
 assert.equal(parsed.applicationId, 5);
@@ -194,6 +196,21 @@ assert.equal(value({ question: 'Do you currently or will you in the future requi
   assert.equal(R.answer(other, linked, { questions: [other, { question: 'Portfolio URL' }] }).value, 'https://github.com/jordan');
   assert.equal(R.answer(other, ruleProfile, { questions: [other] })?.leave, true);
 }
+// Radar (Ashby): HQ 4x a week, relocation, a "CV" text box.
+assert.equal(value({ question: "Are you able to work from Radar's New York HQ 4x a week (Mon-Thurs)?", element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
+assert.equal(value({ question: "Are you currently located or willing to relocate to Radar's New York HQ?", element: 'radio group', options: ['Yes, I currently live within commuting distance of New York City.', 'Yes, I am planning to relocate to New York.', 'No, I am not willing to relocate to New York.'] }), 'No');
+assert.equal(value({ question: 'Are you willing to relocate?', ...yn }), 'No');
+assert.equal(value({ question: 'CV', element: 'long text' }), 'Dear team, I would love to join.');
+assert.equal(value({ question: 'Are you able to work 40 hours a week?', ...yn }), undefined, 'hours a week is not on-site');
+// OWKIN (Ashby): the standing answers — U.S., no travel, no accommodation, native English, how you found us.
+assert.equal(value({ question: 'Which country are you currently based in?', element: 'dropdown', options: ['France', 'United States', 'United Kingdom'] }), 'United States');
+assert.equal(value({ question: 'From which country will you be working?', element: 'text' }), 'United States');
+assert.equal(value({ question: 'Are you comfortable traveling and working at customer sites (US, EU) up to 30% of the time?', ...yn }), 'No');
+assert.equal(value({ question: 'Do you require reasonable accomodation in completing your application?', ...yn }), 'No');
+assert.equal(value({ question: 'I am totally comfortable speaking and writing English on a daily basis and I am happy to be working in an international environment.', ...yn }), 'Yes');
+assert.equal(ask({ question: 'What is your country of citizenship?', element: 'text' })?.key, 'betar.citizenship', 'citizenship is its own rule');
+assert.equal(value({ question: 'What is your current visa / residence status in the US?', element: 'text' }), 'U.S. Citizen');
+assert.equal(value({ question: 'Visa status', element: 'dropdown', options: ['H-1B', 'Green card', 'U.S. Citizen'] }), 'U.S. Citizen');
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

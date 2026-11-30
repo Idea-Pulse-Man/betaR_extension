@@ -157,8 +157,13 @@ try {
     const textAnswers = answers.filter((a) => /^Stand-in answer/.test(a.value)).length;
     check(onPage === textAnswers, `the text answers are in the page's boxes (${onPage} of ${textAnswers})`);
     await sleep(50_000);
-    const later = await worker.evaluate(async () => Object.values((await chrome.storage.session.get('answerTasks')).answerTasks?.tasks || {}).length);
-    check(later === tasks.length, `ChatGPT not asked again after answering (${tasks.length} → ${later} requests in 50 s)`);
+    // Asked again only for questions that appeared after the answers went in (a follow-up), never the same ones.
+    const laterTasks = await worker.evaluate(async () => Object.values((await chrome.storage.session.get('answerTasks')).answerTasks?.tasks || {}));
+    const firstWords = new Set((pending.questions || []).map((q) => q.question));
+    const repeated = laterTasks.filter((task) => task.id !== pending.id).flatMap((task) => task.questions || []).filter((q) => firstWords.has(q.question));
+    const newOnes = laterTasks.filter((task) => task.id !== pending.id).flatMap((task) => (task.questions || []).map((q) => q.question));
+    if (newOnes.length) console.log('  asked afterwards (new on the page):', newOnes.join(' | '));
+    check(!repeated.length, `ChatGPT not asked the same questions again (${laterTasks.length} request(s) in all${repeated.length ? `; repeated: ${repeated.map((q) => q.question).join(' | ')}` : ''})`);
     const kept = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^Stand-in answer/.test(v)).length);
     check(kept === textAnswers, `the answers are still there 50 s later (${kept} of ${textAnswers})`);
   }
