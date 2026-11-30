@@ -321,6 +321,23 @@ assert.equal(value({ question: "Do you have a valid driver's license?", ...yn })
   const q = { id: 'g', kind: 'eeo', eeo: 'sameAsBirth', element: 'radio group', question: 'Is the gender you identify with the same as the biological sex registered at birth?', options: ['Yes', 'No', 'Prefer not to say'] };
   assert.equal(P.answerFromProfile(q, me, {}, { questions: [q] })?.value, 'Yes');
 }
+// The prompt: education from the Resume, field of study Computer Science when it does not say (2026-11-30).
+{
+  globalThis.window ??= globalThis;
+  await import('../autofill/betar-prompt.js');
+  const prompt = globalThis.BetarPrompt.questionsPrompt({ jobTitle: 'Engineer', company: 'Pilotbase', profile: { full_name: 'Jordan Tester', education: { school: 'University of California - Berkeley', degree: "Bachelor's Degree" }, application_answers: {} } }, [{ id: 'q1', question: 'Field of Study', required: false, element: 'text' }], '');
+  assert.ok(/Education details \(school, degree, field of study[^\n]*from the Resume[^\n]*Computer Science/.test(prompt), 'the education line');
+}
+// Dates: today when the question asks for today's date; the start date otherwise (2026-11-30).
+{
+  const now = new Date();
+  const today = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}/${now.getFullYear()}`;
+  for (const question of ["Today's date", 'Date', 'Signature date', 'Date of application']) {
+    assert.equal(value({ question, element: 'text' }), today, question);
+  }
+  assert.equal(value({ question: 'When is the earliest you would want to start working with us?', element: 'text' }), R.startDate().us);
+  assert.notEqual(value({ question: 'When is the earliest you would want to start working with us?', element: 'text' }), today === R.startDate().us ? 'x' : today);
+}
 // The listed salary fits: Yes (2026-11-30, Alt).
 assert.equal(value({ question: 'Does the listed salary meet your compensation requirements?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'Yes');
 assert.equal(value({ question: 'Are you comfortable with the compensation range for this role?', ...yn }), 'Yes');

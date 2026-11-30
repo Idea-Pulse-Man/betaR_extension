@@ -2039,11 +2039,28 @@
     return count;
   }
 
+  /**
+   * Field of study / major that neither the Profile nor the Resume gave: Computer Science (the user,
+   * 2026-11-30: "yes"). Runs after the Resume's answers, so the Resume's own field comes first.
+   */
+  function takeFieldOfStudyDefault() {
+    for (const question of state.questions) {
+      if (question.kind !== "question" || question.element === "file") continue;
+      if (!/\b(field of study|area of study|major|discipline|concentration|course of study)\b/i.test(question.question || "")) continue;
+      if (/\bminor\b|\bmajor (accomplishment|achievement|project)/i.test(question.question || "")) continue;
+      if (answerFor(question) || state.prefilled.has(question.id)) continue;
+      state.answers.push({ id: question.id, value: "Computer Science", alternatives: ["Computer Science and Engineering", "Computer Engineering", "CS", "Engineering"], confidence: "high", source: "prepared" });
+    }
+  }
+
   /** Work Experience / Education answers from the matched job's Built Resume JSON. */
   function takeBuiltResumeAnswers() {
     const answers = window.JobStrikeProfileAnswers;
     const resumeJson = state.match?.application?.resumeJson;
-    if (!answers?.answerFromBuiltResume || !resumeJson) return 0;
+    if (!answers?.answerFromBuiltResume || !resumeJson) {
+      takeFieldOfStudyDefault();
+      return 0;
+    }
     let count = 0;
     for (const question of state.questions) {
       const found = answers.answerFromBuiltResume(question, resumeJson);
@@ -2054,6 +2071,7 @@
       else state.answers.push({ id: question.id, value: found.value, alternatives: found.alternatives || [], confidence: "high", source: "resume" });
       count += 1;
     }
+    takeFieldOfStudyDefault();
     return count;
   }
 

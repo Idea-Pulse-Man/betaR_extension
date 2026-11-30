@@ -128,6 +128,14 @@
     };
   }
 
+  /** Today, in the same three forms as startDate(). */
+  function todayDate(now = new Date()) {
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return { iso: `${yyyy}-${mm}-${dd}`, us: `${mm}/${dd}/${yyyy}`, long: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) };
+  }
+
   /** A choice list's option holding the number (GPA ranges "3.5 - 3.99", "3.5+"). */
   function rangeHolding(options, value) {
     const n = Number(value);
@@ -228,9 +236,19 @@
     }
 
     // ---- Dates and availability
+    // The question read first (the user, 2026-11-30): a date that is today's — "Today's date", "Date of
+    // signature", "Date signed", a box named only "Date" — is today, not the start date.
+    if (
+      (/\b(today'?s date|current date|date of (today|application|signature|submission)|signature date|date signed|signed (on|date)|e-?signature date|application date|submission date)\b/.test(q) || /^date\s*\*?:?$/.test(q)) &&
+      !/experience|employment|education|history|school/.test(section) &&
+      (element === 'date' || textBox)
+    ) {
+      const day = todayDate();
+      return element === 'date' ? answer(day.iso, 'today') : answer(day.us, 'today', [day.long, day.iso]);
+    }
     // Not a past job's or school's dates (a Work Experience / Education row).
     if (
-      /\b(start date|starting date|when (can|could|would) you (start|begin|join)|available to (start|begin)|availability to (start|begin)|earliest (possible )?(start|starting|available) date|date (you are|you're|you would be) available|availability date)\b/.test(q) &&
+      /\b(start date|starting date|when (can|could|would) you (start|begin|join)|available to (start|begin)|availability to (start|begin)|earliest (possible )?(start|starting|available) date|date (you are|you're|you would be) available|availability date|when is the earliest (that )?you (would|could|can) (want to |like to |be able to )?(start|begin|join)|when would you (want|like) to (start|begin|join))\b/.test(q) &&
       !/experience|employment|education|history|school/.test(section) &&
       !/\b(month|year)\b/.test(q) &&
       !/interview/.test(q)
