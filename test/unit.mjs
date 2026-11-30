@@ -173,6 +173,11 @@ assert.equal(R.answer({ kind: 'question', options: [], ...anything }, ruleProfil
 // Ashby wordings: payroll location, sponsorship, a referrer's name.
 assert.equal(value({ question: 'Where do you plan on working from (for payroll tax purposes)?', element: 'text' }), 'Millbrae, California');
 assert.equal(value({ question: 'Do you currently or will you in the future require visa sponsorship to continue working in the country in which this role is located in?', ...yn }), 'No');
+// On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
+assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
+assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');
+assert.equal(value({ question: 'This role is on-site in Austin. Can you commute to the office?', ...yn }), 'No');
+assert.equal(ask({ question: 'Do you have a home office with reliable internet?', ...yn }), null, 'a home office is not on-site');
 assert.equal(ask({ question: 'Has someone at Linear referred you for this role? If so, please include their name here', element: 'text' })?.leave, true);
 assert.equal(R.isMarketingOptIn({ question: 'I agree to receive text messages about my application' }), false);
 console.log('ok   answer rules: remote, dates, referrals, citizenship, clearance, education, consents, age, communities, cover letter');

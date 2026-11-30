@@ -273,6 +273,15 @@
     if (/home office|dedicated (work ?space|office|work area)|(reliable|high[- ]speed|stable|fast) (internet|connection)|internet (speed|connection)/.test(q) && (yesNo || choice)) {
       return remote.homeOffice ? answer(remote.homeOffice, 'homeOffice') : null;
     }
+    // On-site / hybrid / in the office N days a week: No (the user's answer, 2026-11-30). A Profile's own
+    // answer on the Defaults tab (the Q&A "onsite") comes first, above; not set → No, never ChatGPT.
+    if (
+      /\bon[- ]?site\b|\bhybrid\b|\bin[- ](the |our |an |a )?office\b|(commute|report|come|go) (in)?to (the|our|an|a|your) office|days (a|per|each) week (in|at|from) (the|our|an|a) (office|location)|in[- ]person (work|role|position|at)|work (from|at) (the|our) (office|location)/.test(q) &&
+      !/home office|remote(ly)? or|fully remote|open to remote|work remotely\b(?!.*office)/.test(q) &&
+      ctx.yesNoLike
+    ) {
+      return answer('No', 'onsite', ['No, I am not able to', 'No, I cannot', 'No, I am looking for remote work']);
+    }
     if (/(open|willing) to (a )?(contract|1099|c2c|contractor|freelance)|(consider|accept) (a )?contract (role|position)/.test(q) && (yesNo || choice)) {
       return remote.openToContract ? answer(remote.openToContract, 'openToContract') : null;
     }
