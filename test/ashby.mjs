@@ -11,11 +11,12 @@
  *   node test/ashby.mjs [https://jobs.ashbyhq.com/<company>/<job id>/application]
  */
 import { createRequire } from 'node:module';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake } from './fake-romva.mjs';
+import { startFakeChatGpt } from './fake-chatgpt.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,9 @@ const SHOTS = process.env.SHOTS || tmpdir();
 const JOB = process.argv[2] || 'https://jobs.ashbyhq.com/walrus/e6c66391-6ac7-4251-b893-4a9fc6d63f5c/application';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const FAIL_GPT = Boolean(process.env.FAIL_GPT);
+/** FAKE_CHATGPT=plain|fenced: a stand-in chatgpt.com page; betaR's real chatgpt.js asks it and reads its reply. */
+const FAKE_CHATGPT = process.env.FAKE_CHATGPT || '';
+const fakeGpt = FAKE_CHATGPT ? await startFakeChatGpt(FAKE_CHATGPT) : null;
 
 const fake = await startFake();
 const BID = 'aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa';
@@ -37,7 +41,13 @@ const browser = await puppeteer.launch({
   pipe: true,
   enableExtensions: true,
   userDataDir: mkdtempSync(path.join(tmpdir(), 'betar-ashby-')),
-  args: ['--no-first-run', '--no-default-browser-check', '--window-size=1320,1000', '--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9, MAP *.chatgpt.com 127.0.0.1:9'],
+  args: [
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--window-size=1320,1000',
+    fakeGpt ? `--host-resolver-rules=MAP chatgpt.com 127.0.0.1:${fakeGpt.port}, MAP *.chatgpt.com 127.0.0.1:${fakeGpt.port}` : '--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9, MAP *.chatgpt.com 127.0.0.1:9',
+    ...(fakeGpt ? ['--ignore-certificate-errors'] : []),
+  ],
 });
 
 let failed = false;
@@ -74,7 +84,7 @@ try {
   await worker.evaluate((apiUrl) => chrome.storage.local.set({ settings: { token: 'rmv_test', apiUrl } }), fake.url);
   // A stand-in ChatGPT (FAIL_GPT=1: the real path, chatgpt.com unreachable → the ask fails): betaR's
   // ChatGPT window gets nothing injected, and the test answers in its place (below).
-  if (!FAIL_GPT) {
+  if (!FAIL_GPT && !FAKE_CHATGPT) {
     await worker.evaluate(() => {
       const real = chrome.scripting.executeScript.bind(chrome.scripting);
       chrome.scripting.executeScript = async (details) => {
@@ -131,30 +141,45 @@ try {
   // The stand-in ChatGPT answers every question; each answer must land in its box on the page.
   if (!FAIL_GPT && tasks.length) {
     const pending = tasks.find((task) => task.status === 'generating') || tasks[tasks.length - 1];
-    const answers = (pending.questions || []).map((q) => ({
+    // GPT_REPLY=<file>: ChatGPT's real reply (as the user saw it) instead of the stand-in's.
+    const realReply = process.env.GPT_REPLY ? readFileSync(process.env.GPT_REPLY, 'utf8') : '';
+    console.log('\nQuestions sent (id · element · options):');
+    for (const q of pending.questions || []) console.log(`  ${q.id} · ${q.element} · ${String(q.question).slice(0, 50)}${q.options?.length ? ` · [${q.options.slice(0, 6).join(' | ')}]` : ''}`);
+    // The stand-in chatgpt.com page's answers (test/fake-chatgpt.mjs answerFor).
+    const fakeAnswer = (q) => (q.options?.length ? (q.options.length > 1 ? q.options[1] : q.options[0]) : /yes or no/i.test(q.answerStyle || '') ? 'Yes' : `Fake ChatGPT: ${String(q.question).slice(0, 30)}`);
+    const answers = FAKE_CHATGPT ? (pending.questions || []).map((q) => ({ id: q.id, value: fakeAnswer(q) })) : realReply ? JSON.parse(realReply).answers.filter((a) => (pending.questions || []).some((q) => q.id === a.id)) : (pending.questions || []).map((q) => ({
       id: q.id,
       value: q.options?.length ? (q.options.find((o) => /^no$/i.test(o)) ?? q.options[0]) : /yes or no/i.test(q.answerStyle || '') ? 'No' : `Stand-in answer: ${String(q.question).slice(0, 40)}`,
       alternatives: [],
       confidence: 'high',
     }));
-    await dashboard.evaluate(
+    if (!FAKE_CHATGPT) await dashboard.evaluate(
       (requestId, answer) => chrome.runtime.sendMessage({ type: 'chatgpt-answer', requestId, answer }),
       pending.requestId,
-      '```json\n' + JSON.stringify({ applicationId: pending.applicationId, answers }) + '\n```',
+      realReply || '```json\n' + JSON.stringify({ applicationId: pending.applicationId, answers }) + '\n```',
     );
     let rows = [];
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) {
       await sleep(1000);
       rows = (await inTab('report')) || [];
       if (answers.every((a) => rows.some((row) => row.from === 'chatgpt' && row.status === 'filled' && (pending.questions.find((q) => q.id === a.id)?.question || '').startsWith(String(row.q).replace(/…$/, '').slice(0, 30))))) break;
+    }
+    const states = await worker.evaluate(async () => Object.values((await chrome.storage.session.get('answerTasks')).answerTasks?.tasks || {}).map((t) => `#${t.id} ${t.status}${t.error ? `: ${t.error}` : ''}`));
+    console.log('\nChatGPT requests:', states.join(' · '));
+    const got = await worker.evaluate(async () => Object.values((await chrome.storage.session.get('answerTasks')).answerTasks?.tasks || {}).map((t) => (t.answers?.answers || []).slice(0, 4).map((a) => `${a.id}=${String(a.value).slice(0, 20)}`).join(', ')));
+    console.log('ChatGPT answers (first 4):', got.join(' · '));
+    console.log('Panel status:', (await inTab('summary'))?.status);
+    if (FAKE_CHATGPT) {
+      const gptPage = (await browser.pages()).find((p) => /chatgpt\.com/.test(p.url()));
+      console.log('ChatGPT window:', gptPage ? `${gptPage.url()} — ${(await gptPage.evaluate(() => document.body.innerText.slice(0, 160)).catch((e) => e.message)).replace(/\s+/g, ' ')}` : 'closed');
     }
     console.log('\nAfter ChatGPT answered:');
     for (const row of rows.filter((r) => r.from === 'chatgpt' || !r.status || r.status === 'empty' || r.status === 'needs')) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 70).padEnd(70)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(row.v ?? '').slice(0, 40)}`);
     const filledByGpt = rows.filter((row) => row.from === 'chatgpt' && row.status === 'filled').length;
     check(filledByGpt === answers.length, `every ChatGPT answer was filled in (${filledByGpt} of ${answers.length})`);
     // On the page itself (React keeps it): each text answer is in its box.
-    const onPage = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^Stand-in answer/.test(v)).length);
-    const textAnswers = answers.filter((a) => /^Stand-in answer/.test(a.value)).length;
+    const onPage = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^(Stand-in answer|Fake ChatGPT)/.test(v)).length);
+    const textAnswers = answers.filter((a) => /^(Stand-in answer|Fake ChatGPT)/.test(a.value)).length;
     check(onPage === textAnswers, `the text answers are in the page's boxes (${onPage} of ${textAnswers})`);
     await sleep(50_000);
     // Asked again only for questions that appeared after the answers went in (a follow-up), never the same ones.
@@ -164,7 +189,7 @@ try {
     const newOnes = laterTasks.filter((task) => task.id !== pending.id).flatMap((task) => (task.questions || []).map((q) => q.question));
     if (newOnes.length) console.log('  asked afterwards (new on the page):', newOnes.join(' | '));
     check(!repeated.length, `ChatGPT not asked the same questions again (${laterTasks.length} request(s) in all${repeated.length ? `; repeated: ${repeated.map((q) => q.question).join(' | ')}` : ''})`);
-    const kept = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^Stand-in answer/.test(v)).length);
+    const kept = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^(Stand-in answer|Fake ChatGPT)/.test(v)).length);
     check(kept === textAnswers, `the answers are still there 50 s later (${kept} of ${textAnswers})`);
   }
   await job.screenshot({ path: path.join(SHOTS, 'betar-ashby-filled.png'), fullPage: true });
@@ -212,6 +237,7 @@ try {
 } finally {
   await browser.close();
   fake.close();
+  fakeGpt?.close();
 }
 console.log(failed ? '\nASHBY FAILED' : '\nASHBY PASSED');
 process.exit(failed ? 1 : 0);

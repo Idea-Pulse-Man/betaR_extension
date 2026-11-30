@@ -8,10 +8,12 @@
  * when ChatGPT itself is the problem — signed out, a "verify you are human"
  * check — rather than this application).
  *
- * The same rules as the desktop agent and the romva.space local API: the
- * message ends with a unique marker line, the answer is the last code block
- * holding a JSON object (else the text after the marker), and it is done when
- * nothing is streaming and the text has not changed for three seconds.
+ * The message ends with a unique marker line. The answer is ChatGPT's own last
+ * reply: its code block holding JSON, else its text (a reply in plain text, as
+ * "JSON only, no markdown" often comes) — never a code block in our own message
+ * (a prompt kit's example). It is done when nothing is streaming and the text
+ * has not changed for three seconds. (1.9.1: before, any code block on the
+ * page counted, so the example in the prompt was read back and nothing filled.)
  */
 (() => {
   if (window.__romvaAsk) return;
@@ -88,8 +90,24 @@
     else editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
   }
 
-  function snapshot(marker) {
-    const pres = Array.from(document.querySelectorAll('pre'), (p) => p.innerText || '');
+  const ASSISTANT = '[data-message-author-role="assistant"]';
+  const USER = '[data-message-author-role="user"]';
+
+  /**
+   * Where the answer stands. ChatGPT's own reply (the last assistant message after ours) is read
+   * first: its code block, else its text, so a code block in OUR message (a prompt kit's example)
+   * is never taken for the answer. Without those message marks (a changed page): the code blocks
+   * outside our message, then the page's text after the marker.
+   */
+  function snapshot(marker, assistantsBefore) {
+    const assistants = document.querySelectorAll(ASSISTANT);
+    const reply = assistants.length > assistantsBefore ? assistants[assistants.length - 1] : null;
+    const pres = reply
+      ? Array.from(reply.querySelectorAll('pre'), (p) => p.innerText || '')
+      : Array.from(document.querySelectorAll('pre'))
+          .filter((p) => !p.closest(USER) && !(p.innerText || '').includes(marker))
+          .map((p) => p.innerText || '');
+    const replyText = reply ? reply.innerText || '' : '';
     const body = document.body.innerText || '';
     const at = body.lastIndexOf(marker);
     const tail = at >= 0 ? body.slice(at + marker.length) : '';
@@ -97,7 +115,7 @@
       const label = `${b.getAttribute('aria-label') || ''} ${b.getAttribute('data-testid') || ''}`;
       return /\bstop\b|stop[-_ ]?(generating|streaming|response|button)/i.test(label);
     });
-    return { pres, tail, streaming };
+    return { pres, replyText, tail, streaming, replied: Boolean(reply) };
   }
 
   async function ask(message) {
@@ -107,6 +125,7 @@
     if (!(await waitFor(freshChat, 20_000))) throw new Unavailable('ChatGPT did not open a new, empty chat.');
 
     const marker = `Request ${crypto.randomUUID()}`;
+    const assistantsBefore = document.querySelectorAll(ASSISTANT).length;
     fill(editor, `${message}\n\n${marker}`);
     await send(editor);
 
@@ -116,9 +135,10 @@
     let stableSince = 0;
     while (Date.now() < deadline) {
       await sleep(1000);
-      const answer = snapshot(marker);
-      started ||= answer.streaming || answer.pres.length > 0;
-      const key = JSON.stringify([answer.pres, answer.tail]);
+      const answer = snapshot(marker, assistantsBefore);
+      // Started: ChatGPT is writing, or its reply is there (a reply in plain text has no code block).
+      started ||= answer.streaming || answer.replied || answer.pres.length > 0 || /\{[\s\S]*\}/.test(answer.tail);
+      const key = JSON.stringify([answer.pres, answer.replyText, answer.tail]);
       if (!started || answer.streaming) {
         stableSince = 0;
         last = key;
@@ -131,7 +151,7 @@
       }
       if (Date.now() - stableSince >= 3000) {
         const block = [...answer.pres].reverse().find((text) => text.includes('{') && text.includes('}'));
-        const text = (block ?? answer.tail).trim();
+        const text = (block ?? (/[{[]/.test(answer.replyText) ? answer.replyText : answer.tail)).trim();
         if (text) return text;
       }
     }
