@@ -677,6 +677,34 @@ async function loadServer() {
   }
 }
 
+/**
+ * The Platform filter on romva.space's Applications page as it is now (the
+ * most recently used tab with that page open): Start makes only those
+ * platforms. Nothing is kept — each Start reads it again. null: no
+ * Applications page open (then every platform).
+ */
+async function applicationsPlatformFilter() {
+  const tabs = await chrome.tabs.query({
+    url: ['https://romva.space/*', 'https://www.romva.space/*', 'http://localhost/*', 'http://127.0.0.1/*'],
+  });
+  tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+  for (const tab of tabs) {
+    try {
+      const [{ result } = {}] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => {
+          const data = document.documentElement.dataset;
+          return data.romvaPlatforms === undefined ? null : { keys: data.romvaPlatforms, labels: data.romvaPlatformLabels ?? '' };
+        },
+      });
+      if (result) return { keys: result.keys.split(',').filter(Boolean), labels: result.labels };
+    } catch {
+      // A tab that cannot be read (still loading, discarded): the next one.
+    }
+  }
+  return null;
+}
+
 async function save(running) {
   $('resumeMsg').className = 'msg muted';
   $('resumeMsg').textContent = running ? 'Starting…' : 'Stopping…';
@@ -685,6 +713,9 @@ async function save(running) {
     const resume = parts.resume.bySite[parts.resume.site];
     const letter = parts.letter.bySite[parts.letter.site];
     const number = Number($('startFrom').value);
+    // Start: the platforms picked in the Applications filter now. Stop: what it ran with.
+    const filter = running ? await applicationsPlatformFilter() : null;
+    const platforms = running ? (filter?.keys ?? []) : (computer?.choices?.platforms ?? []);
     const body = {
       running,
       profileId: me?.token?.profile?.id ?? null,
@@ -703,12 +734,15 @@ async function save(running) {
           [parts.resume.site]: resume,
         },
         parts: { draft, resume, letter },
+        platforms,
       },
     };
     computer = await call(`/api/auto-make/computers/${encodeURIComponent(worker)}`, { method: 'PUT', body });
     touched = false;
     if (running) await send({ type: 'maker-run' });
-    $('resumeMsg').textContent = running ? 'Running: it starts on the next application now.' : 'Stopped.';
+    $('resumeMsg').textContent = running
+      ? `Running: it starts on the next application now. Platforms: ${platforms.length ? filter.labels || platforms.join(', ') : 'all'}${filter ? ' (Applications filter)' : ' (no Applications page open)'}.`
+      : 'Stopped.';
   } catch (error) {
     $('resumeMsg').className = 'msg err';
     $('resumeMsg').textContent = `Could not ${running ? 'start' : 'stop'}: ${error.message}`;
