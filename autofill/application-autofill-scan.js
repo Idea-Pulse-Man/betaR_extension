@@ -213,7 +213,9 @@
     if (/^(promptIcon|phone-sms-opt-in|phone-terms-and-condition-link)$/i.test(automation)) return true;
     const tag = el.tagName;
     const type = (el.getAttribute("type") || "").toLowerCase();
-    if (tag === "INPUT" && SKIP_TYPES.has(type)) return true;
+    // An Ant Design select's box (Dayforce) is input[type=search][role=combobox]: a list, not a site search.
+    const antList = type === "search" && el.getAttribute("role") === "combobox" && Boolean(el.closest(".ant-select"));
+    if (tag === "INPUT" && SKIP_TYPES.has(type) && !antList) return true;
     if (el.disabled) return true;
     // Site chrome: locale / "Select Language" pickers (SentinelOne header/footer), not the job form.
     const ariaLabel = el.getAttribute("aria-label") || "";
@@ -518,11 +520,32 @@
       .join(", ");
   }
 
+  /** The text box sharing a row with an Ant Design select (a phone number beside its code list), or null. */
+  function antPartner(el) {
+    const box = el.closest(".ant-select");
+    let node = box?.parentElement;
+    for (let depth = 0; node && depth < 3; depth += 1, node = node.parentElement) {
+      const boxes = [...node.querySelectorAll("input:not([type='hidden']):not([role='combobox']), textarea")].filter((input) => !box.contains(input));
+      if (boxes.length === 1) return boxes[0];
+      if (boxes.length > 1) return null;
+    }
+    return null;
+  }
+
+  /** The choices an Ant Design select shows as chosen (never its placeholder). */
+  const antChosen = (ant) =>
+    [...ant.querySelectorAll(".ant-select-selection-item")]
+      .map((item) => String(item.getAttribute("title") || item.querySelector(".ant-select-selection-item-content")?.textContent || item.textContent || "").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+
   const comboShell = (el) => el?.parentElement?.closest(".select-shell, .select__container, [data-testid='select-controller'], .select") || null;
   const MULTI_LABEL = ".select__multi-value__label, [class*='multi-value__label' i], [class*='multiValue' i] [class*='label' i]";
 
   /** A dropdown that takes several choices (react-select shows each as a chip). */
   function isMultiCombo(el) {
+    // Ant Design (Dayforce): several choices = .ant-select-multiple.
+    const ant = el?.closest?.(".ant-select");
+    if (ant) return ant.classList.contains("ant-select-multiple");
     const shell = comboShell(el);
     if (!shell) return false;
     if (shell.querySelector(".select__value-container--is-multi, [class*='value-container--is-multi' i]")) return true;
@@ -534,6 +557,8 @@
   function comboValues(el) {
     const pills = workdayPills(el);
     if (pills) return pills;
+    const ant = el?.closest?.(".ant-select");
+    if (ant) return antChosen(ant);
     const shell = comboShell(el);
     return shell ? [...shell.querySelectorAll(MULTI_LABEL)].map(textOf).filter(Boolean) : [];
   }
@@ -555,6 +580,9 @@
   function comboValue(el) {
     const pills = workdayPills(el);
     if (pills) return pills.join(", ");
+    // Ant Design (Dayforce): the chosen item's title; its search box is empty, or what was typed.
+    const ant = el?.closest?.(".ant-select");
+    if (ant) return antChosen(ant).join(", ");
     const shell = comboShell(el);
     if (isMultiCombo(el)) return comboValues(el).join(", ");
     const single = shell?.querySelector(".select__single-value, [class*='singleValue' i], [class*='single-value' i]");
@@ -890,7 +918,14 @@
           const partners = shell ? [...shell.querySelectorAll("input, select, button")].filter((node) => node !== el) : [];
           claim([el, ...partners]);
           const found = questionFor({ anchor: el, members: [el], profile, controls, root, group: false });
-          const text = found.text;
+          let text = found.text;
+          // An Ant Design list with no label of its own (Dayforce's "us +1" before Mobile Phone Number):
+          // named after the box beside it, "Mobile Phone Number country code".
+          if (!text && el.closest(".ant-select")) {
+            const partner = antPartner(el);
+            const beside = partner ? questionFor({ anchor: partner, members: [partner], profile, controls, root, group: false }).text : "";
+            if (beside) text = `${beside} country code`;
+          }
           const recorded = sampleChoices(el);
           const options = tagName === "SELECT" ? selectOptions(el) : recorded;
           const readonly = el.hasAttribute("readonly") || tagName !== "INPUT";

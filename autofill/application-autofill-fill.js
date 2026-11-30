@@ -41,13 +41,17 @@
     return 0;
   }
 
-  /** The best fitting choice, or -1. A plain Yes/No answer never matches a long sentence by accident. */
+  /**
+   * The best fitting choice, or -1. A plain Yes/No answer never matches a long sentence by accident.
+   * Two that fit as well: the shorter one ("United States of America" before "United States Minor
+   * Outlying Islands" for "United States").
+   */
   function bestMatch(labels, wanted) {
     let best = -1;
     let bestScore = 1;
     labels.forEach((label, index) => {
       const value = score(label, wanted);
-      if (value > bestScore) {
+      if (value > bestScore || (value === bestScore && best >= 0 && norm(label).length < norm(labels[best]).length)) {
         best = index;
         bestScore = value;
       }
@@ -404,8 +408,172 @@
   const workdayCategory = (row) =>
     row.querySelector('[data-uxi-multiselectlistitem-hassidecharm="true"]') !== null || row.getAttribute("data-uxi-multiselectlistitem-hassidecharm") === "true";
 
+  // ---------------------------------------------------------------- Ant Design (antd) Select: Dayforce
+  // The box opens on mousedown (a click alone does nothing). Its choices sit in a pop-up
+  // (.ant-select-dropdown) that draws only the ~10 rows in view (rc-virtual-list) and draws
+  // the rest as it scrolls. Its role=listbox (#<id>_list) is a hidden copy holding the values
+  // (0, 1, 2…), never the names, so it is never read.
+
+  const antSelect = (el) => el?.closest?.(".ant-select") || null;
+
+  /** The open pop-up of this antd select, or null. */
+  function antDropdown(el) {
+    const doc = el.ownerDocument;
+    const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+    const own = id ? doc.getElementById(id)?.closest(".ant-select-dropdown") : null;
+    const list = own || [...doc.querySelectorAll(".ant-select-dropdown")].find((node) => scanApi().isVisible?.(node) !== false) || null;
+    if (!list || list.classList.contains("ant-select-dropdown-hidden")) return null;
+    return scanApi().isVisible?.(list) === false ? null : list;
+  }
+
+  const antLabel = (option) => String(option.getAttribute("title") || rawText(option)).replace(/\s+/g, " ").trim();
+
+  /** The rows drawn now (choices that can be picked). */
+  function antRows(el) {
+    const list = antDropdown(el);
+    return list ? [...list.querySelectorAll(".ant-select-item-option:not(.ant-select-item-option-disabled)")] : [];
+  }
+
+  const antOpen = (el) => el.getAttribute("aria-expanded") === "true" && Boolean(antDropdown(el));
+
+  async function openAnt(el) {
+    if (antOpen(el)) return true;
+    el.focus?.();
+    const selector = antSelect(el)?.querySelector(".ant-select-selector") || el;
+    mouseDown(selector);
+    if (await until(() => antOpen(el), 800, 40)) return true;
+    key(el, "ArrowDown");
+    return Boolean(await until(() => antOpen(el), 600, 40));
+  }
+
+  function closeAnt(el) {
+    if (!antOpen(el)) return;
+    key(el, "Escape");
+    if (antOpen(el)) mouseDown(antSelect(el)?.querySelector(".ant-select-selector") || el);
+  }
+
+  /** Scrolls the pop-up's list to `top` and waits for its rows to be drawn there. */
+  async function antScroll(holder, top) {
+    const view = holder.ownerDocument.defaultView || window;
+    holder.scrollTop = top;
+    holder.dispatchEvent(new view.Event("scroll"));
+    await wait(60);
+  }
+
+  /** Every choice of an open antd select, in order: the list is scrolled through to the end. */
+  async function antAllLabels(el) {
+    const labels = [];
+    const seen = new Set();
+    const take = () => {
+      for (const row of antRows(el)) {
+        const label = antLabel(row);
+        if (label && !seen.has(label)) {
+          seen.add(label);
+          labels.push(label);
+        }
+      }
+    };
+    take();
+    const holder = antDropdown(el)?.querySelector(".rc-virtual-list-holder");
+    if (!holder || holder.scrollHeight <= holder.clientHeight + 1) return labels;
+    await antScroll(holder, 0);
+    for (let steps = 0; steps < 400; steps += 1) {
+      take();
+      if (holder.scrollTop + holder.clientHeight >= holder.scrollHeight - 1) break;
+      await antScroll(holder, holder.scrollTop + Math.max(40, Math.floor(holder.clientHeight * 0.7)));
+    }
+    take();
+    await antScroll(holder, 0);
+    return labels;
+  }
+
+  /** The drawn row with this label, scrolling the list until it shows (null when it never does). */
+  async function antRowFor(el, label, at, count) {
+    const find = () => antRows(el).find((row) => antLabel(row) === label) || null;
+    let row = find();
+    if (row) return row;
+    const holder = antDropdown(el)?.querySelector(".rc-virtual-list-holder");
+    if (!holder) return null;
+    if (count > 0) {
+      await antScroll(holder, Math.max(0, (at / count) * holder.scrollHeight - holder.clientHeight / 2));
+      row = find();
+      if (row) return row;
+    }
+    await antScroll(holder, 0);
+    for (let steps = 0; steps < 400; steps += 1) {
+      row = find();
+      if (row) return row;
+      if (holder.scrollTop + holder.clientHeight >= holder.scrollHeight - 1) return null;
+      await antScroll(holder, holder.scrollTop + Math.max(40, Math.floor(holder.clientHeight * 0.7)));
+    }
+    return null;
+  }
+
+  /** What an antd select shows as chosen ("" when nothing is). */
+  function antValue(el) {
+    const box = antSelect(el);
+    if (!box) return "";
+    const items = [...box.querySelectorAll(".ant-select-selection-item")].map(
+      (item) => String(item.getAttribute("title") || item.querySelector(".ant-select-selection-item-content")?.textContent || item.textContent || "").trim(),
+    );
+    return items.filter(Boolean).join(", ");
+  }
+
+  /** The choices of an antd select, read by opening it (the dialog lists them; ChatGPT picks from them). */
+  async function antChoices(el) {
+    if (!(await openAnt(el))) return [];
+    await until(() => antRows(el).length > 0, 1500, 60);
+    const labels = await antAllLabels(el);
+    closeAnt(el);
+    return labels;
+  }
+
+  async function fillAnt(question, el, value, options) {
+    const wantedList = (Array.isArray(value) ? value : [value]).map(String).map((item) => item.trim()).filter(Boolean);
+    const multiple = Boolean(antSelect(el)?.classList.contains("ant-select-multiple"));
+    const alternatives = wantedList.length === 1 ? options.alternatives || [] : [];
+    const current = antValue(el);
+    const fits = (shown, wanted) => Boolean(shown) && [wanted, ...alternatives].some((candidate) => score(shown, candidate) >= 3);
+    const shownList = () => antValue(el).split(/,\s*/).filter(Boolean);
+    const missing = wantedList.filter((wanted) => !shownList().some((shown) => fits(shown, wanted)));
+    if (!missing.length) return result("skipped", "already this answer");
+    if (current && !options.replace && (!multiple || shownList().length)) return result("skipped", "already filled");
+    for (const wanted of multiple ? missing : missing.slice(0, 1)) {
+      if (!(await openAnt(el))) {
+        closeAnt(el);
+        return result("needs", "the list didn't open");
+      }
+      await until(() => antRows(el).length > 0, 2500, 60);
+      const labels = await antAllLabels(el);
+      if (!labels.length) {
+        closeAnt(el);
+        return result("needs", "the list didn't open");
+      }
+      const index = matchIndex(labels, wanted, alternatives);
+      if (index < 0) {
+        closeAnt(el);
+        return result("needs", `no choice matches "${wanted}"`);
+      }
+      const label = labels[index];
+      const row = await antRowFor(el, label, index, labels.length);
+      if (!row) {
+        closeAnt(el);
+        return result("needs", `"${label}" couldn't be reached in the list`);
+      }
+      press(row);
+      if (!(await until(() => shownList().some((shown) => score(shown, label) >= 3), 1200, 40))) {
+        closeAnt(el);
+        return result("needs", "the site didn't keep the choice");
+      }
+    }
+    closeAnt(el);
+    leave(el);
+    return result("filled");
+  }
+
   /** The open menu of a styled dropdown and its choices (never the phone country list). */
   function menuOptions(el) {
+    if (antSelect(el)) return antRows(el);
     // A Workday picker: only its own prompt's rows (never the pills already chosen, here or elsewhere).
     if (workdayPicker(el)) {
       const prompt = workdayPrompt(el);
@@ -849,6 +1017,7 @@
   }
 
   async function fillCombo(question, el, value, options) {
+    if (antSelect(el)) return fillAnt(question, el, value, options);
     if (question.multiple || scanApi().isMultiCombo?.(el)) return fillMulti(question, el, value, options);
     const wanted = first(value);
     const shown = () => scanApi().comboValue?.(el) || "";
@@ -992,5 +1161,5 @@
     }
   }
 
-  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press };
+  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue };
 })();

@@ -76,6 +76,16 @@ On the dashboard's **Auto apply** tab, press **Start**.
 | **LinkedIn**, **Indeed**, Dice, ZipRecruiter, Glassdoor, Wellfound… | never by auto apply (they block accounts that apply by bot): left for you |
 | talent platforms (**Toptal**, **Turing**, Arc, Andela, Crossover, Upwork…) | not a form per job (one profile, tests and interviews): left for you |
 
+**Dayforce** (jobs.dayforcehcm.com) forms are built with Ant Design lists (they
+open on a press and show only the rows in view). betaR scrolls through each list
+to find the choice. Its Personal Information page, as you fill it:
+**Mobile Phone Number** code **us +1** and the number without +1; **Home Phone
+Number** and its code left empty (the Profile's phone is a mobile); **Preferred
+Contact Method** Email; **Country** United States of America; **State/Province**
+the Profile's (California); **How did you hear about this job?** Indeed (Jobright
+when the list has it). Any phone-code list beside a phone number is set to the
+United States, and the number then goes in without its code.
+
 Each of the twelve job sites on the Defaults tab (Workday, Greenhouse, Lever,
 Ashby, iCIMS, SmartRecruiters, Workable, BambooHR, Jobvite, Taleo,
 SuccessFactors, Other sites) has its own switch: **Auto-submit**, **Dry run**
@@ -224,4 +234,4 @@ log. See altv's README.
 | `dashboard.html`, `dashboard.js` | the dashboard (options page) |
 | `defaults-page.js` | the dashboard's Defaults tab |
 | `popup.html`, `popup.js` | the popup |
-| `test/` | `node test/unit.mjs`; `node test/defaults.mjs` (the job sites' forms, the Q&A, the shared answers and their sync, against a fake romva.space); `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to twelve fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button, Jobvite's own answers, a Taleo dry run), then saves on the Defaults tab (a change, another bidder's save merged, a clash chosen, a site's switch, a question for every site, a second computer) |
+| `test/` | `node test/unit.mjs`; `node test/defaults.mjs` (the job sites' forms, the Q&A, the shared answers and their sync, against a fake romva.space); `node test/dayforce.mjs` (a Dayforce-style form with real Ant Design lists, from unpkg: needs the internet); `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to twelve fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button, Jobvite's own answers, a Taleo dry run), then saves on the Defaults tab (a change, another bidder's save merged, a clash chosen, a site's switch, a question for every site, a second computer) |

@@ -344,6 +344,64 @@ ${next('Save and Continue')}`,
   return wdPage(tenant, company, WD_STEPS[n - 1], `${progress}<h2>${WD_STEPS[n - 1]}</h2><form action="/wd/${tenant}/apply/${n}" method="post"${multipart}>${bodies[n]}</form>`);
 }
 
+/**
+ * Dayforce's Personal Information step (jobs.dayforcehcm.com), built like the real one with Ant
+ * Design 5 selects (loaded from unpkg: this page needs the internet). Its lists open on mousedown,
+ * draw only the rows in view, and keep a hidden role=listbox of values. Used by test/dayforce.mjs.
+ */
+const DAYFORCE_COUNTRIES = (() => {
+  const names = ['Afghanistan', 'Albania', 'Algeria', 'Argentina', 'Australia', 'Austria', 'Bangladesh', 'Belgium', 'Brazil', 'Canada', 'Chile', 'China', 'Colombia', 'Denmark', 'Egypt', 'Finland', 'France', 'Germany', 'Greece', 'India', 'Indonesia', 'Ireland', 'Israel', 'Italy', 'Japan', 'Kenya', 'Mexico', 'Netherlands', 'New Zealand', 'Nigeria', 'Norway', 'Pakistan', 'Peru', 'Philippines', 'Poland', 'Portugal', 'Romania', 'Singapore', 'South Africa', 'Spain', 'Sweden', 'Switzerland', 'Thailand', 'Turkey', 'Ukraine', 'United Arab Emirates', 'United Kingdom', 'United States Minor Outlying Islands', 'United States of America', 'Uruguay', 'Venezuela', 'Vietnam', 'Zambia', 'Zimbabwe'];
+  for (let i = 0; i < 180; i += 1) names.push(`Territory ${String(i).padStart(3, '0')}`);
+  return names.sort();
+})();
+const DAYFORCE_STATES = ['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
+export const DAYFORCE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Machine Learning Engineer - Central Insurance</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/dayjs@1.11.13/dayjs.min.js"></script>
+<script src="https://unpkg.com/antd@5.21.6/dist/antd.min.js"></script>
+<style>body{font:14px system-ui;margin:24px} .row{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;max-width:1100px}</style>
+</head><body><h1>Machine Learning Engineer</h1><p>Central Insurance</p><div id="root"></div>
+<script>
+const h = React.createElement;
+const { Form, Input, Select, Button } = antd;
+const list = (names, start) => names.map((label, i) => ({ value: start + i, label }));
+const DIAL = [{ value: 'CA', label: 'ca +1' }, { value: 'US', label: 'us +1' }, { value: 'GB', label: 'gb +44' }, { value: 'IN', label: 'in +91' }, { value: 'MX', label: 'mx +52' }];
+const phone = (id, label, required, code) =>
+  h(Form.Item, { label, required },
+    h('div', { style: { display: 'flex', gap: 4 } },
+      h(Select, { id: id + 'Code', style: { width: 110 }, options: DIAL, defaultValue: code }),
+      h(Input, { id: id, name: id, type: 'tel' })));
+function App() {
+  const [sent, setSent] = React.useState(false);
+  if (sent) return h('h2', null, 'Thank you for applying');
+  return h(Form, { layout: 'vertical', id: 'application', onFinish: () => setSent(true) },
+    h('h2', null, 'Personal Information'),
+    h('div', { className: 'row' },
+      h(Form.Item, { label: 'Email Address', required: true }, h('div', null, 'jordan.tester@example.com')),
+      h(Form.Item, { label: 'Prefix', name: 'prefix' }, h(Select, { options: list(['Mr.', 'Ms.', 'Mrs.', 'Dr.'], 1) })),
+      h(Form.Item, { label: 'First Name', name: 'firstName', required: true }, h(Input)),
+      h(Form.Item, { label: 'Middle Name', name: 'middleName' }, h(Input)),
+      h(Form.Item, { label: 'Last Name', name: 'lastName', required: true }, h(Input)),
+      h(Form.Item, { label: 'Suffix', name: 'suffix' }, h(Select, { options: list(['Jr.', 'Sr.', 'II', 'III'], 10) })),
+      h(Form.Item, { label: 'LinkedIn Profile', name: 'linkedin' }, h(Input)),
+      h('div'),
+      phone('homePhone', 'Home Phone Number', false),
+      phone('mobilePhone', 'Mobile Phone Number', true, 'CA'),
+      h(Form.Item, { label: 'Preferred Contact Method', name: 'contactMethod', required: true }, h(Select, { options: list(['Email', 'Phone', 'Text Message'], 20) })),
+      h('div'),
+      h(Form.Item, { label: 'Country', name: 'country' }, h(Select, { options: list(${JSON.stringify(DAYFORCE_COUNTRIES)}, 1000) })),
+      h(Form.Item, { label: 'State/Province', name: 'state' }, h(Select, { showSearch: true, optionFilterProp: 'label', options: list(${JSON.stringify(DAYFORCE_STATES)}, 2000) })),
+      h(Form.Item, { label: 'Address Line 1', name: 'address1' }, h(Input)),
+      h(Form.Item, { label: 'Address Line 2', name: 'address2' }, h(Input)),
+      h(Form.Item, { label: 'City', name: 'city', required: true }, h(Input)),
+      h(Form.Item, { label: 'Zip / Postal Code', name: 'zip', required: true }, h(Input)),
+      h(Form.Item, { label: 'How did you hear about this job?', name: 'heard', required: true }, h(Select, { options: list(['Company Website', 'Glassdoor', 'Indeed', 'LinkedIn', 'Employee Referral', 'Other'], 3000) }))),
+    h(Button, { type: 'primary', htmlType: 'submit' }, 'Submit'));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+</script></body></html>`;
+
 const WD_DONE = (company) =>
   page(`Application Submitted — ${company}`, '<h1>Application Submitted</h1><p>You have successfully applied. We will review your application.</p>');
 
@@ -663,6 +721,7 @@ export function startFake() {
         return html(res, /security_code=K7Q2M9XP/.test(submissions[path]) ? THANKS : CODE_PAGE);
       }
       if (path === '/jobs/8') return html(res, COMPANY_FRAME_PAGE(base));
+      if (path === '/dayforce/13') return html(res, DAYFORCE_PAGE);
       if (/\/submit$/.test(path) && req.method === 'POST') {
         submissions[path] = body.toString('latin1');
         return html(res, THANKS);

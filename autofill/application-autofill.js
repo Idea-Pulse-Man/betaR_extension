@@ -934,6 +934,11 @@
 
   /** Opens a dropdown, reads its choices and closes it again; nothing is chosen. */
   async function readMenuOptions(input) {
+    // Ant Design (Dayforce): its own pop-up, scrolled through (its role=listbox holds only values).
+    if (window.JobStrikeFormFill?.isAnt?.(input)) {
+      const labels = await window.JobStrikeFormFill.antChoices(input);
+      return { labels, multiple: Boolean(input.closest(".ant-select")?.classList.contains("ant-select-multiple")) };
+    }
     const control = selectShell(input)?.querySelector(".select__control") || input;
     const doc = input.ownerDocument || document;
     if (input.getAttribute("aria-expanded") !== "true") {
@@ -1771,12 +1776,24 @@
     }
     if (question.kind === "eeo" && (!answer || answer.source === "chatgpt")) return { status: "skipped", reason: "set EEO answers on the profile" };
     // A field that already shows a value is never replaced, unless you chose to (a row's Fill, Ask ChatGPT on ticked rows).
+    // A phone's country code is: the number goes in without its code, so another country's code would be wrong.
     return window.JobStrikeFormFill.fill(question, answer ? answer.value : "", {
       docs: collectDocuments(),
-      replace: Boolean(extra.replace),
+      replace: Boolean(extra.replace) || (answer?.source === "profile" && answer?.key === "betar.phoneCountry"),
       alternatives: answer?.alternatives || [],
       questions: state.questions,
     });
+  }
+
+  /**
+   * A phone-code list that shows another country's code ("ca +1"): not "already filled". The number
+   * goes in without its code, so the code must be the United States one (the user, 11-29).
+   */
+  function otherPhoneCode(question) {
+    if (question.element !== "dropdown") return false;
+    const shown = String(question.currentValue || "");
+    if (!/\+\s?\d{1,4}\b/.test(shown)) return false;
+    return !/(^|[^a-z])(us|usa|united states( of america)?)([^a-z]|$)/i.test(shown);
   }
 
   /** Agree / confirm / accept / acknowledge rows get a prepared Yes (never ChatGPT). */
@@ -1950,8 +1967,8 @@
       state.profileAnswers[question.id] = found;
       const existing = answerFor(question);
       if (existing && existing.source === "you") continue;
-      if (existing) Object.assign(existing, { value: found.value, alternatives: found.alternatives, source: "profile" });
-      else state.answers.push({ id: question.id, value: found.value, alternatives: found.alternatives, confidence: "high", source: "profile" });
+      if (existing) Object.assign(existing, { value: found.value, alternatives: found.alternatives, source: "profile", key: found.key });
+      else state.answers.push({ id: question.id, value: found.value, alternatives: found.alternatives, confidence: "high", source: "profile", key: found.key });
       count += 1;
     }
     return count;
@@ -3194,7 +3211,7 @@
     if (state.selectedId) state.selectedId = move(state.selectedId) || "";
     state.questions = [...fresh, ...extras];
     for (const question of added) {
-      if (question.element !== "file" && String(question.currentValue || "").trim()) {
+      if (question.element !== "file" && String(question.currentValue || "").trim() && !otherPhoneCode(question)) {
         state.prefilled.add(question.id);
         state.results[question.id] = { status: "skipped", reason: "already filled" };
       }
@@ -3587,6 +3604,7 @@
     for (const question of state.questions) {
       if (question.element === "file" || !String(question.currentValue || "").trim()) continue;
       if (signUp && (question.element === "password" || question.answerStyle === "email")) continue;
+      if (otherPhoneCode(question)) continue;
       const before = ours.get(question.question);
       const stillOurs = before && [answerText(before), ...(before.alternatives || [])].some((text) => window.JobStrikeFormFill.score(question.currentValue, text) >= 3);
       if (stillOurs) {

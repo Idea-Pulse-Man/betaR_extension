@@ -105,6 +105,15 @@
     vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY',
   };
 
+  /** The United States in a phone country-code list's wordings (Dayforce "us +1", Greenhouse "United States +1"). */
+  const DIAL_US = [
+    'us +1', 'US +1', 'United States (+1)', 'United States of America (+1)', '+1 United States', '+1 (United States)',
+    'United States', 'United States of America', 'USA +1', 'USA (+1)', '+1',
+  ];
+  /** Most of a list's choices are dial codes ("us +1", "Canada (+1)", "+44 United Kingdom"). */
+  const dialCodes = (options) => options.length >= 2 && options.filter((option) => /\+\s?\d{1,4}\b/.test(option)).length >= options.length * 0.6;
+  const onWorkday = () => typeof location !== 'undefined' && /myworkdayjobs\.com$|myworkdaysite\.com$|\.workday\.com$/i.test(location.hostname || '');
+
   /** The start date (altv's): tomorrow; from Thursday to Sunday, the next Monday. */
   function startDate(now = new Date()) {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -140,7 +149,7 @@
     );
   }
 
-  function answerFor(question, profile) {
+  function answerFor(question, profile, context = {}) {
     if (!question || !profile || question.element === 'file' || question.kind === 'agreement' || question.kind === 'eeo') return null;
     const q = norm(question.question);
     const style = question.answerStyle || '';
@@ -181,6 +190,28 @@
     // This site's own "How did you hear about us?" (JobMach's Workday list keeps its own pick otherwise).
     if ((shared.siteSet || []).includes('questions.howDidYouHear') && HOW_HEARD.test(q) && text(qa.howDidYouHear)) {
       return answer(qa.howDidYouHear, 'site.howDidYouHear', ['Job board', 'Online job board', 'Other']);
+    }
+    // The Profile's phone is a mobile: when the form asks for a mobile (cell) number too, the home
+    // (work, other) phone and its code list stay empty (the user, 11-29, Dayforce).
+    const formQs = Array.isArray(context.questions) ? context.questions : [];
+    const asksMobile = formQs.some((item) => item !== question && /\b(mobile|cell(ular)?)\b/i.test(text(item?.question)) && /phone|number/i.test(text(item?.question)));
+    if (asksMobile && /\b(home|work|business|office|other|alternate|secondary|evening|day(time)?)\s*(phone|telephone|number)/.test(q)) return LEAVE;
+    // A phone number's own country-code list (Dayforce "us +1" beside Mobile Phone Number): the United
+    // States. Known by its wording or by its choices being dial codes. Not Workday's "Country Phone
+    // Code" search (JobMach's own pick).
+    if (element === 'dropdown' && !onWorkday() && ((/phone|mobile|\bcell\b|dial(ing)? code|calling code/.test(q) && !/type|device|extension|e-?mail/.test(q)) || dialCodes(options))) {
+      return answer('United States +1', 'phoneCountry', DIAL_US);
+    }
+    // State: the Profile's, by its name or its two letters, whichever the list has ("CA" ↔ "California").
+    if (/^state\b|state\/province|state of residence|^province|what state/.test(q) && !yesNo && text(profile.state)) {
+      const state = text(profile.state);
+      const full = Object.keys(STATES).find((name) => STATES[name] === state.toUpperCase());
+      const other = STATES[state.toLowerCase()] || (full ? full.replace(/\b\w/g, (c) => c.toUpperCase()) : '');
+      return answer(state, 'state', other ? [other] : []);
+    }
+    // "Preferred Contact Method" (Dayforce): Email (the user's screenshot, 11-29).
+    if (/(preferred|best) (method of contact|contact method|way to (contact|reach) you)|how (should|do you prefer) (we|to be) contact/.test(q) && choice) {
+      return answer('Email', 'contactMethod', ['E-mail', 'Email Address', 'Personal Email']);
     }
     if (/preferred (first )?name|nickname/.test(q) && textBox && text(profile.preferred_name)) {
       return answer(profile.preferred_name, 'preferredName');

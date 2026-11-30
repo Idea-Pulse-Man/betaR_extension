@@ -79,6 +79,12 @@
       if (/phone\s*(country|code)|country\s*(calling\s*)?code|dial(\s*ing)?\s*code|calling code|phone\s*code/i.test(label)) {
         return true;
       }
+      // betaR: a list beside the number (Dayforce's "us +1" under "Mobile Phone Number"), or one of dial codes.
+      if (item?.element === "dropdown") {
+        const options = Array.isArray(item.options) ? item.options.map(String) : [];
+        if (/phone|mobile|\bcell\b/i.test(label) && !/type|device|extension/i.test(label)) return true;
+        if (options.length >= 2 && options.filter((option) => /\+\s?\d{1,4}\b/.test(option)).length >= options.length * 0.6) return true;
+      }
     }
     try {
       const doc = typeof document !== "undefined" ? document : null;
