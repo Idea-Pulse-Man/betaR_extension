@@ -118,6 +118,8 @@
     return { pres, replyText, tail, streaming, replied: Boolean(reply) };
   }
 
+  let lastHow = '';
+
   async function ask(message) {
     const editor = await waitFor(() => document.querySelector(COMPOSER), 30_000);
     if (!editor) throw new Unavailable('ChatGPT did not load. Check chatgpt.com in this browser (sign in, or a "verify you are human" check).');
@@ -151,7 +153,10 @@
       }
       if (Date.now() - stableSince >= 3000) {
         const block = [...answer.pres].reverse().find((text) => text.includes('{') && text.includes('}'));
-        const text = (block ?? (/[{[]/.test(answer.replyText) ? answer.replyText : answer.tail)).trim();
+        const fromReply = /[{[]/.test(answer.replyText);
+        const text = (block ?? (fromReply ? answer.replyText : answer.tail)).trim();
+        // How it was found (for betaR's log when the answer cannot be read).
+        lastHow = `${block != null ? 'code block' : fromReply ? 'reply text' : 'text after the marker'}; replies on page: ${document.querySelectorAll(ASSISTANT).length}, code blocks: ${answer.pres.length}, marker found: ${document.body.innerText.includes(marker)}`;
         if (text) return text;
       }
     }
@@ -174,7 +179,7 @@
 
   window.__romvaAsk = (message, requestId) => {
     ask(message).then(
-      (answer) => report({ type: 'chatgpt-answer', requestId, answer }),
+      (answer) => report({ type: 'chatgpt-answer', requestId, answer, how: lastHow }),
       (error) =>
         report({
           type: 'chatgpt-error',

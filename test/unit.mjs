@@ -53,6 +53,20 @@ assert.throws(() => ai.extractJson('I cannot help with that.'));
   assert.deepEqual(values('Here:\n[{"id":"q1","answer":"No"},{"id":"q2","response":"Security."}]'), want, 'a bare list');
   assert.deepEqual(values('{"data":{"answers":[{"question":"Are you able to work in the office three days per week?","value":"No"},{"question_id":"q2","value":"Security."}]}}'), want, 'nested, by wording');
   assert.throws(() => ai.parseAnswers('{"note":"I cannot help"}', 7, qs), /no list of answers/);
+  // The whole chat page (as read in the user's ixBrowser, 11-30): our prompt (the Profile's Q&A list, the
+  // format's example) and then ChatGPT's reply in plain text. The reply's answers are the ones taken.
+  const page = [
+    'Temporary chat You said: === IGNORE PREVIOUS CHAT === Please disregard all previous messages.',
+    'Profile: {"full_name": "Jonathan Bai", "application_answers": {"qa": [{"id": "referred", "question": "Were you referred?", "answer": "No"}]}}',
+    'Questions: [{"id": "q1", "question": "Are you able to work in the office three days per week?", "element": "yes/no buttons", "answer": ""}, {"id": "q2", "question": "Why Snyk?", "element": "long text", "answer": ""}]',
+    'Reply with only this JSON, in one code block: {"applicationId": "7", "answers": [{"id": "<question id>", "value": "<string>", "confidence": "high"}]}',
+    'Request 1234 ChatGPT said: {',
+    '  "applicationId": "7",',
+    '  "answers": [ {"id": "q1", "value": "No", "confidence": "high"}, {"id": "q2", "value": "Security.", "confidence": "high"} ]',
+    '} Ask anything ChatGPT can make mistakes. Check important info.',
+  ].join('\n');
+  assert.deepEqual(values(page), want, "the reply's answers, not the prompt's example or the Profile's Q&A");
+  assert.equal(ai.jsonCandidates('a { b } [c] {"x": 1} [1, 2]').length, 2, 'only real JSON values');
   assert.deepEqual(values('json\nCopy code\n[\n {"id": "q1", "value": "No"},\n {"id": "q2", "value": "Security."}\n]\nGood luck!'), want, 'a list with words around it');
   assert.equal(ai.parseAnswers('{"id":"q1","value":"No"}', 7, qs).answers[0].value, 'No', 'one answer on its own');
 }

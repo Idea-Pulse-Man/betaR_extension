@@ -224,8 +224,7 @@ export function extractJson(text) {
 
 /** ChatGPT's answer in the shape the Autofill reads: { applicationId, answers: [{ id, value, alternatives, confidence }] }. */
 export function parseAnswers(text, applicationId, questions = []) {
-  const data = extractJson(text);
-  const list = answerList(data, questions);
+  const list = bestAnswerList(text, questions);
   if (!list) throw new Error("ChatGPT's answer had no list of answers.");
   const answers = list
     .filter((item) => item && typeof item === 'object' && String(item.id ?? '').trim())
@@ -236,6 +235,78 @@ export function parseAnswers(text, applicationId, questions = []) {
       confidence: item.confidence || 'high',
     }));
   return { applicationId, answers };
+}
+
+/**
+ * Every JSON object or list in the text, outermost first, in order. The text may be the whole chat
+ * page (our prompt, with its example and the Profile, and then ChatGPT's reply): a "{" or "[" that
+ * opens no JSON (in plain words) is skipped. Strings are tracked only inside a JSON value.
+ */
+export function jsonCandidates(text) {
+  const raw = String(text ?? '');
+  const found = [];
+  let i = 0;
+  while (i < raw.length && found.length < 200) {
+    const start = raw.slice(i).search(/[{[]/);
+    if (start < 0) break;
+    const from = i + start;
+    let depth = 0;
+    let inString = false;
+    let end = -1;
+    for (let j = from; j < raw.length; j++) {
+      const c = raw[j];
+      if (inString) {
+        if (c === '\\') j++;
+        else if (c === '"') inString = false;
+        continue;
+      }
+      if (c === '"') inString = true;
+      else if (c === '{' || c === '[') depth++;
+      else if ((c === '}' || c === ']') && --depth === 0) {
+        end = j;
+        break;
+      }
+    }
+    if (end < 0) {
+      i = from + 1;
+      continue;
+    }
+    try {
+      found.push(JSON.parse(raw.slice(from, end + 1)));
+      i = end + 1;
+    } catch {
+      i = from + 1;
+    }
+  }
+  return found;
+}
+
+/**
+ * The answers in ChatGPT's text: of every JSON value in it, the list with the most answers to the
+ * questions asked (a later one wins a tie: ChatGPT's reply comes after our prompt). Without the
+ * questions: the first JSON value, as before.
+ */
+function bestAnswerList(text, questions = []) {
+  const ids = new Set(questions.map((q) => String(q.id)));
+  let first = null;
+  try {
+    first = answerList(extractJson(text), questions);
+  } catch {
+    // none of the quick tries: the full search below
+  }
+  if (!ids.size) return first;
+  const score = (list) => (list ? list.filter((item) => ids.has(String(item.id))).length : 0);
+  let best = score(first) ? first : null;
+  let bestScore = score(first);
+  for (const candidate of jsonCandidates(text)) {
+    const list = answerList(candidate, questions);
+    const s = score(list);
+    if (s && s >= bestScore) {
+      best = list;
+      bestScore = s;
+    }
+  }
+  return best;
 }
 
 /** An answer item's value, whatever ChatGPT called it. */
@@ -328,8 +399,9 @@ export async function onChatMessage(message, sender) {
   } catch (error) {
     await finish(task, { status: 'failed', error: error.message });
     // What ChatGPT said (its start), to see why it could not be read.
-    const said = String(message.answer ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
-    await note(`${error.message} ChatGPT said: ${said || '(nothing)'}`, 'error');
+    const all = String(message.answer ?? '').replace(/\s+/g, ' ').trim();
+    const said = all.length > 900 ? `${all.slice(0, 300)} … ${all.slice(-600)}` : all;
+    await note(`${error.message} ChatGPT said (${all.length} characters; ${message.how || 'how not known'}): ${said || '(nothing)'}`, 'error');
   }
   return true;
 }

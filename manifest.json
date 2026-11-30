@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "betaR",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "description": "romva.space Resumes and auto apply: makes Resumes with the AI sites in this Chrome, and applies to your Ready applications by itself (JobMach's Autofill).",
   "permissions": [
     "alarms",
