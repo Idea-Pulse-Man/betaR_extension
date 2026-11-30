@@ -237,6 +237,24 @@ try {
     const after = await worker.evaluate(async () => Object.values((await chrome.storage.session.get('answerTasks')).answerTasks?.tasks || {}).length);
     check(after === before, `not asked again in the next 70 s (${before} → ${after} ChatGPT requests)`);
   }
+  // Every question at the end (those revealed by an answer too), and what each radio group shows picked.
+  const finalRows = (await inTab('report')) || [];
+  console.log('\nAt the end:');
+  for (const row of finalRows) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 60).padEnd(60)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(Array.isArray(row.v) ? row.v.join(', ') : row.v ?? '').slice(0, 40)}`);
+  const radios = await job.evaluate(() =>
+    [...document.querySelectorAll('fieldset')]
+      .map((set) => {
+        const title = (set.querySelector('legend, label')?.innerText || '').trim().slice(0, 50);
+        const picked = [...set.querySelectorAll('input[type=radio]')].find((r) => r.checked);
+        if (!set.querySelector('input[type=radio]')) return '';
+        return `${title} → ${picked ? (picked.closest('label')?.innerText || (picked.id && document.querySelector(`label[for="${CSS.escape(picked.id)}"]`)?.innerText) || picked.parentElement?.innerText || picked.value || 'checked').trim() : '(none picked)'}`;
+      })
+      .filter(Boolean),
+  );
+  console.log('\nRadio groups on the page:');
+  for (const line of radios) console.log(`  ${line}`);
+  const noneRadio = radios.filter((line) => /\(none picked\)/.test(line) && !/referred/i.test(line));
+  check(!noneRadio.length, `every radio group has a choice on the page (${noneRadio.length ? noneRadio.join(' | ') : 'all'})`);
   const sent = await job.evaluate(() => /application (was )?(submitted|received)|thank you for (your )?appl/i.test(document.body.innerText)).catch(() => false);
   check(!sent, 'not submitted');
   // Only betaR's own (the job site's code may log the same warning itself: Ashby's assets/index-*.js does).

@@ -3337,16 +3337,26 @@
    * get the same treatment once: the profile's answers at once, then ChatGPT for required ones.
    */
   async function pickUpRevealed() {
-    await sleep(400);
-    const added = rescanKeeping();
-    if (!added.length) return [];
-    await loadMenuChoices();
-    takeProfileAnswers();
-    takeAgreementAnswers();
-    takeBuiltResumeAnswers();
-    const fromKnown = added.filter((question) => knownNow(question));
-    if (fromKnown.length) await applyAnswers({ only: (question) => fromKnown.includes(question), quiet: true });
-    renderList();
+    // Round after round: an answer can reveal a question whose answer reveals another (OWKIN: "US" →
+    // the visa status question → "What US Time Zone will you be based?"). Up to 4 rounds.
+    const seen = new Set();
+    for (let round = 0; round < 4; round++) {
+      await sleep(round ? 700 : 400);
+      const added = rescanKeeping();
+      if (!added.length) break;
+      added.forEach((question) => seen.add(`${question.question}|${question.element}`));
+      await loadMenuChoices();
+      takeProfileAnswers();
+      takeAgreementAnswers();
+      takeBuiltResumeAnswers();
+      const fromKnown = added.filter((question) => knownNow(question));
+      if (fromKnown.length) await applyAnswers({ only: (question) => fromKnown.includes(question), quiet: true });
+      renderList();
+      // Nothing filled this round: nothing more will appear from it.
+      if (!fromKnown.length) break;
+    }
+    if (!seen.size) return [];
+    const added = state.questions.filter((question) => seen.has(`${question.question}|${question.element}`));
     const left = leftToAsk(added);
     if (left.length && state.match?.ok && !state.revealAsked) {
       state.revealAsked = true;
