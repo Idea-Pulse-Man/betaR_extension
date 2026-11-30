@@ -321,6 +321,9 @@ assert.equal(value({ question: "Do you have a valid driver's license?", ...yn })
   const q = { id: 'g', kind: 'eeo', eeo: 'sameAsBirth', element: 'radio group', question: 'Is the gender you identify with the same as the biological sex registered at birth?', options: ['Yes', 'No', 'Prefer not to say'] };
   assert.equal(P.answerFromProfile(q, me, {}, { questions: [q] })?.value, 'Yes');
 }
+// The listed salary fits: Yes (2026-11-30, Alt).
+assert.equal(value({ question: 'Does the listed salary meet your compensation requirements?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'Yes');
+assert.equal(value({ question: 'Are you comfortable with the compensation range for this role?', ...yn }), 'Yes');
 // LinkedIn, also misspelled ("Linkdin profile", 2026-11-30).
 {
   const P = globalThis.JobStrikeProfileAnswers;

@@ -399,6 +399,12 @@
       return answer('N/A', 'notApplicable');
     }
 
+    // ---- "Does the listed salary meet your compensation requirements?", "Are you comfortable with the pay
+    // range?": Yes (never ChatGPT, which may say No).
+    if (ctx.yesNoLike && /\b(salary|compensation|pay|wage|rate)\b/.test(q) && /\b(meet|meets|fit|fits|align|aligns|work for|acceptable|comfortable|okay|ok|agree|within)\b/.test(q) && !/\bexpect(ed|ation)s? (is|are)\b/.test(q)) {
+      return answer('Yes', 'salaryFits', ['Yes, it does', 'Yes, it meets my requirements', 'Yes, I am comfortable with it']);
+    }
+
     // ---- Religion or belief: No religion (the user, 2026-11-30), picked from the list.
     if (/\breligio(n|us)\b|religion or belief|\bfaith\b|\bspiritual/.test(q) && !/discriminat|accommodat|holiday|observ/.test(q)) {
       return answer('No religion', 'religion', ['No religion or belief', 'No religion/belief', 'None', 'Not religious', 'Non-religious', 'Atheist', 'Agnostic']);

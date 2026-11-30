@@ -1958,7 +1958,10 @@
   function optionalToAsk(question) {
     if (["email", "phone", "first name", "last name", "full name", "password", "date"].includes(question.answerStyle)) return false;
     // "X" alone: the X (Twitter) profile.
-    if (OWN_DETAILS.test(question.question || "") || /^\s*x\s*(\(.*\))?\s*:?\s*$/i.test(question.question || "")) return false;
+    // A details field is a short label ("LinkedIn URL", "Mobile phone"), not a long question that mentions
+    // a link or "the Alt mobile app" (2026-11-30): links in the question are left out of the check.
+    const asked = String(question.question || "").replace(/https?:\/\/\S+|\b[\w.-]+\.(app\.link|com|io|co|ai|app)\/\S*/gi, " ");
+    if ((asked.length <= 90 && OWN_DETAILS.test(asked)) || /^\s*x\s*(\(.*\))?\s*:?\s*$/i.test(asked)) return false;
     const profile = state.source?.profile;
     if (profile && window.BetarRules?.answer?.(question, profile, { questions: state.questions, job: state.source?.job })?.leave) return false;
     return true;
