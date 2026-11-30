@@ -149,9 +149,19 @@
   function ownText(el) {
     if (!el) return "";
     if (el.matches?.(NOT_A_LABEL) || el.closest?.(NOT_A_LABEL)) return "";
-    const clone = el.cloneNode(true);
-    clone.querySelectorAll(`${NOT_LABEL_TEXT}, ${NOT_A_LABEL}`).forEach((node) => node.remove());
-    return textOf(clone);
+    // Read the text in place, skipping the controls and extras: no copy of the element. (A copy of a
+    // number or date box whose value is "undefined" made Chrome log "The specified value 'undefined'
+    // cannot be parsed" on the extensions page — Ashby, Blackpoint Cyber, 2026-11-30.)
+    const skip = `${NOT_LABEL_TEXT}, ${NOT_A_LABEL}`;
+    const parts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        node.nodeType === Node.ELEMENT_NODE && node !== el && node.matches?.(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === Node.TEXT_NODE) parts.push(node.nodeValue);
+    }
+    return textOf({ textContent: parts.join("") });
   }
 
   /** "*First name", "Phone ✱", "Address (Optional)" → the words, and what the marks said. */

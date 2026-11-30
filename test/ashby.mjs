@@ -106,6 +106,14 @@ try {
     if (!job) await sleep(500);
   }
   await job.setViewport({ width: 1280, height: 1000 });
+  // Chrome's warnings on the page (the extensions page shows betaR's own as errors).
+  const warnings = [];
+  job.on('console', (message) => {
+    if (/cannot be parsed|out of range/i.test(message.text())) {
+      const where = message.stackTrace?.()?.[0] || message.location?.() || {};
+      warnings.push(`${message.text()} @ ${String(where.url || '').split('/').slice(-2).join('/')}:${where.lineNumber ?? ''}`);
+    }
+  });
 
   /** The Autofill's summary() or report() in the job tab (the content scripts' world). */
   const inTab = (what) =>
@@ -231,6 +239,9 @@ try {
   }
   const sent = await job.evaluate(() => /application (was )?(submitted|received)|thank you for (your )?appl/i.test(document.body.innerText)).catch(() => false);
   check(!sent, 'not submitted');
+  // Only betaR's own (the job site's code may log the same warning itself: Ashby's assets/index-*.js does).
+  const ours = warnings.filter((w) => /autofill\/|apply\/|lib\//.test(w));
+  check(!ours.length, `no "value cannot be parsed" warnings from betaR (${ours.length} of ${warnings.length} on the page)`); 
 } catch (error) {
   console.error(error);
   failed = true;
