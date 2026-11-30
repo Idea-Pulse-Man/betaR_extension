@@ -360,6 +360,25 @@
     );
 
   /**
+   * A box's own <label>: one pointing at it (for=id), else a label right above the box or above its
+   * wrapper (two levels up at most) — never a label shared by a whole group further up.
+   */
+  function ownLabelAbove(control) {
+    const doc = control.ownerDocument;
+    if (control.id) {
+      const pointing = doc.querySelector(`label[for="${CSS.escape(control.id)}"]`);
+      if (pointing) return pointing;
+    }
+    let node = control;
+    for (let depth = 0; depth < 2 && node; depth += 1) {
+      const before = node.previousElementSibling;
+      if (before?.tagName === "LABEL" && !before.querySelector("input, select, textarea")) return before;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  /**
    * A question's wording, best source first: { text, required }. Each try is either text or
    * [element], whose own words count and whose "required" mark is read too.
    */
@@ -380,6 +399,12 @@
       // Several boxes under one label ("Address": street, city, state, postal): each says what it is.
       const box = profile?.container ? control.closest(profile.container) : null;
       const placeholder = control.getAttribute("placeholder") || "";
+      // A box with a label of its own in such a group (Ashby's Education entry: "School" above
+      // "Search schools…", "Degree" above "e.g. Bachelor of Science", 2026-11-30): that label first.
+      if (box && box.querySelectorAll("input[type='text'], input:not([type])").length > 1) {
+        const own = ownLabelAbove(control);
+        if (own) tries.push([own]);
+      }
       if (box && usable(placeholder) && box.querySelectorAll("input[type='text'], input:not([type])").length > 1) tries.push(placeholder);
       if (type === "file") {
         const upload = control.closest(".file-upload, [class*='file-upload']");
