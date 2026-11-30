@@ -638,6 +638,7 @@ async function loadServer() {
   const current = await settings();
   if (document.activeElement !== $('token')) $('token').value = current.token ?? '';
   if (document.activeElement !== $('apiUrl')) $('apiUrl').value = current.apiUrl;
+  if (document.activeElement !== $('qaAi')) $('qaAi').value = current.qaAi || 'chatgpt';
   const answer = await send({ type: 'maker-worker' });
   worker = answer?.worker ?? '';
   $('worker').textContent = worker || 'this computer';
@@ -818,6 +819,10 @@ $('token').addEventListener('change', async (event) => {
   await saveSettings({ token: event.target.value.trim() });
   await loadServer();
   void tokenChanged();
+});
+// The AI that answers the application forms' questions (apply/ai-answers.js reads settings.qaAi).
+$('qaAi').addEventListener('change', async (event) => {
+  await saveSettings({ qaAi: event.target.value });
 });
 $('apiUrl').addEventListener('change', async (event) => {
   await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });

@@ -352,7 +352,16 @@
       <div class="settings">
         <label>Romva token<br /><input type="password" id="token" placeholder="rmv_…" autocomplete="off" spellcheck="false" /></label>
         <label>romva.space address<br /><input type="text" id="apiUrl" /></label>
+        <label>AI for form questions<br />
+          <select id="qaAi">
+            <option value="chatgpt">ChatGPT (Instant)</option>
+            <option value="claude">Claude</option>
+            <option value="gemini">Gemini</option>
+            <option value="deepseek">DeepSeek</option>
+          </select>
+        </label>
       </div>
+      <div class="muted small" style="margin-top:10px">The application forms' questions go to this AI, in a small window of its own (sign in to it in this Chrome first). The same prompt and the same filling for each.</div>
       <div class="muted small" style="margin-top:10px">The token acts as one Profile on romva.space: its applications, Resumes and shared answers (Defaults). The Super Admin makes it on romva.space → Tokens.</div>
     </section>
   </div>

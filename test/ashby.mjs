@@ -45,7 +45,7 @@ const browser = await puppeteer.launch({
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1320,1000',
-    fakeGpt ? `--host-resolver-rules=MAP chatgpt.com 127.0.0.1:${fakeGpt.port}, MAP *.chatgpt.com 127.0.0.1:${fakeGpt.port}` : '--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9, MAP *.chatgpt.com 127.0.0.1:9',
+    fakeGpt ? `--host-resolver-rules=MAP chatgpt.com 127.0.0.1:${fakeGpt.port}, MAP *.chatgpt.com 127.0.0.1:${fakeGpt.port}, MAP gemini.google.com 127.0.0.1:${fakeGpt.port}` : '--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9, MAP *.chatgpt.com 127.0.0.1:9',
     ...(fakeGpt ? ['--ignore-certificate-errors'] : []),
   ],
 });
@@ -81,7 +81,8 @@ try {
   const id = await browser.installExtension(extension);
   const sw = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${id}/`), { timeout: 20_000 });
   const worker = await sw.worker();
-  await worker.evaluate((apiUrl) => chrome.storage.local.set({ settings: { token: 'rmv_test', apiUrl } }), fake.url);
+  // QA_AI=gemini: Settings → "AI for form questions": Gemini (the stand-in Gemini page answers).
+  await worker.evaluate((apiUrl, qaAi) => chrome.storage.local.set({ settings: { token: 'rmv_test', apiUrl, qaAi } }), fake.url, process.env.QA_AI || 'chatgpt');
   // A stand-in ChatGPT (FAIL_GPT=1: the real path, chatgpt.com unreachable → the ask fails): betaR's
   // ChatGPT window gets nothing injected, and the test answers in its place (below).
   if (!FAIL_GPT && !FAKE_CHATGPT) {
@@ -179,8 +180,9 @@ try {
     console.log('ChatGPT answers (first 4):', got.join(' · '));
     console.log('Panel status:', (await inTab('summary'))?.status);
     if (FAKE_CHATGPT) {
-      const gptPage = (await browser.pages()).find((p) => /chatgpt\.com/.test(p.url()));
+      const gptPage = (await browser.pages()).find((p) => /chatgpt\.com|gemini\.google\.com/.test(p.url()));
       console.log('ChatGPT window:', gptPage ? `${gptPage.url()} — ${(await gptPage.evaluate(() => document.body.innerText.slice(0, 160)).catch((e) => e.message)).replace(/\s+/g, ' ')}` : 'closed');
+      if (gptPage) console.log('  AI page:', JSON.stringify(await gptPage.evaluate(() => ({ editor: (document.getElementById('editor')?.innerText || '').length, userMessages: document.querySelectorAll('[data-message-author-role=user]').length, replies: document.querySelectorAll('model-response, [data-message-author-role=assistant]').length, asked: window.__asked || 0 })).catch((e) => e.message)));
     }
     console.log('\nAfter ChatGPT answered:');
     for (const row of rows.filter((r) => r.from === 'chatgpt' || (r.from === 'prepared' && !/^(I confirm|Yes)$|confirm/.test(String(r.v))) || r.from === 'prepared' || !r.status || r.status === 'empty' || r.status === 'needs')) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 70).padEnd(70)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(row.v ?? '').slice(0, 40)}`);

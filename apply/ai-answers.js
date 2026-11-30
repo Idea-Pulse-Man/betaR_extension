@@ -131,7 +131,43 @@ function waitForTabLoaded(tabId, timeoutMs = 60_000) {
  * runtime message (chatgpt-answer / chatgpt-error). A visible, unfocused window rather
  * than a background tab: a hidden page may be slowed.
  */
+/** The other AI sites for the form's questions (Settings → "AI for form questions"), opened as the Resume maker opens them. */
+const OTHER_SITES = {
+  claude: { name: 'Claude', url: 'https://claude.ai/new?incognito' },
+  gemini: { name: 'Gemini', url: 'https://gemini.google.com/app' },
+  deepseek: { name: 'DeepSeek', url: 'https://chat.deepseek.com/' },
+};
+
+/** The name of the AI a request went to ("ChatGPT", "Claude"…). */
+const aiName = (task) => OTHER_SITES[task?.site]?.name ?? 'ChatGPT';
+
+/** The AI chosen for the form's questions: chatgpt (the default), claude, gemini or deepseek. */
+export async function qaSite() {
+  const { settings } = await chrome.storage.local.get('settings').catch(() => ({}));
+  return OTHER_SITES[settings?.qaAi] ? settings.qaAi : 'chatgpt';
+}
+
 async function startChat(message, requestId) {
+  const site = await qaSite();
+  if (site !== 'chatgpt') {
+    // ai-ask.js (the Resume maker's hands on each site) types it, waits for the whole reply and reads
+    // only the reply; its maker-answer / maker-error comes back through background.js to onChatMessage.
+    const win = await chrome.windows.create({ url: OTHER_SITES[site].url, type: 'popup', focused: false, width: 520, height: 720, left: 40, top: 40 });
+    const tabId = win.tabs[0].id;
+    try {
+      await waitForTabLoaded(tabId);
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['ai-ask.js'] });
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (task) => void window.__romvaMakerAsk(task),
+        args: [{ id: requestId, site, message, options: { temporary: true } }],
+      });
+    } catch (error) {
+      await chrome.windows.remove(win.id).catch(() => undefined);
+      throw error;
+    }
+    return win.id;
+  }
   const win = await chrome.windows.create({ url: CHAT_URL, type: 'popup', focused: false, width: 520, height: 720, left: 40, top: 40 });
   const tabId = win.tabs[0].id;
   try {
@@ -159,6 +195,7 @@ export async function pump() {
     const next = tasks.filter((t) => t.status === 'queued').sort((a, b) => a.id - b.id)[0];
     if (!next) return;
     next.status = 'generating';
+    next.site = await qaSite();
     next.claimedAt = new Date().toISOString();
     next.startedAt = Date.now();
     next.requestId = `betar-answer-${next.id}-${crypto.randomUUID()}`;
@@ -172,8 +209,8 @@ export async function pump() {
         await chrome.windows.remove(windowId).catch(() => undefined); // cancelled meanwhile
       }
     } catch (error) {
-      await finish(next, { status: 'failed', error: `ChatGPT could not be asked: ${error.message}` });
-      await note(`ChatGPT could not be asked: ${error.message}`, 'error');
+      await finish(next, { status: 'failed', error: `${aiName(next)} could not be asked: ${error.message}` });
+      await note(`${aiName(next)} could not be asked: ${error.message}`, 'error');
     }
   } finally {
     pumping = false;
@@ -387,16 +424,17 @@ export async function onChatMessage(message, sender) {
   if (!task.windowId && sender.tab?.windowId) task.windowId = sender.tab.windowId;
   if (message.type === 'chatgpt-error') {
     // ChatGPT itself (signed out, a "verify you are human" check): the popup shows it by its Sign in button.
-    if (message.unavailable) await chrome.storage.local.set({ chatgptProblem: message.error });
-    await note(`ChatGPT could not answer: ${message.error}`, 'error');
-    await finish(task, { status: 'failed', error: String(message.error || 'ChatGPT could not answer.') });
+    // The popup's "Sign in to ChatGPT" button is for ChatGPT only.
+    if (message.unavailable && aiName(task) === 'ChatGPT') await chrome.storage.local.set({ chatgptProblem: message.error });
+    await note(`${aiName(task)} could not answer: ${message.error}`, 'error');
+    await finish(task, { status: 'failed', error: String(message.error || `${aiName(task)} could not answer.`) });
     return true;
   }
   await chrome.storage.local.remove('chatgptProblem');
   try {
     const answers = parseAnswers(message.answer, task.applicationId, task.questions || []);
     await finish(task, { status: 'completed', answers });
-    await note(`ChatGPT answered ${answers.answers.length} of ${task.questions.length} question(s)`);
+    await note(`${aiName(task)} answered ${answers.answers.length} of ${task.questions.length} question(s)`);
   } catch (error) {
     await finish(task, { status: 'failed', error: error.message });
     // What ChatGPT said (its start), to see why it could not be read.
@@ -411,7 +449,7 @@ export async function onChatMessage(message, sender) {
 export async function onWindowRemoved(windowId) {
   const all = await load();
   const task = Object.values(all.tasks).find((t) => t.status === 'generating' && t.windowId === windowId);
-  if (task) await finish(task, { status: 'failed', error: 'The ChatGPT window was closed.' });
+  if (task) await finish(task, { status: 'failed', error: `The ${aiName(task)} window was closed.` });
 }
 
 /** A chat that never answered is given up; the next one starts. */
@@ -419,8 +457,8 @@ export async function checkTimeouts() {
   const all = await load();
   for (const task of Object.values(all.tasks)) {
     if (task.status === 'generating' && Date.now() - (task.startedAt ?? 0) > ANSWER_LIMIT_MS) {
-      await finish(task, { status: 'failed', error: 'ChatGPT took too long to answer.' });
-      await note('ChatGPT took too long to answer.', 'error');
+      await finish(task, { status: 'failed', error: `${aiName(task)} took too long to answer.` });
+      await note(`${aiName(task)} took too long to answer.`, 'error');
     }
   }
   void pump();

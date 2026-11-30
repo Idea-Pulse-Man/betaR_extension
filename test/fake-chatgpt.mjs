@@ -33,7 +33,7 @@ function questionsIn(prompt) {
     if (!m) continue;
     const q = { id: m[1], question: m[3], element: /text box/.test(m[2]) ? 'long text' : 'text', options: [], answerStyle: '' };
     const next = lines[i + 1] || '';
-    if (/^  options: /.test(next)) q.options = next.replace(/^  options: /, '').split(' | ').map((o) => { try { return JSON.parse(o); } catch { return o; } });
+    if (/^\\s*options: /.test(next)) q.options = next.replace(/^\\s*options: /, '').split(' | ').map((o) => { try { return JSON.parse(o); } catch { return o; } });
     if (q.options.length === 2 && q.options.some((o) => /^yes$/i.test(o)) && q.options.some((o) => /^no$/i.test(o))) q.answerStyle = 'Yes or No';
     listed.push(q);
   }
@@ -98,6 +98,19 @@ document.getElementById('send').addEventListener('click', () => {
 });
 </script></body></html>`;
 
+/**
+ * Gemini, as ai-ask.js reads it (Settings → "AI for form questions": Gemini): a contenteditable
+ * ql-editor, a Send button, a signed-in Google account link; the reply in <model-response> (a code
+ * block), finished when its Copy button is under it.
+ */
+const GEMINI_PAGE = PAGE('fenced')
+  .replace('<textarea id="prompt-textarea" name="prompt"></textarea>', '<a aria-label="Google Account: Jordan Tester" href="#">J</a><div class="ql-editor" contenteditable="true" role="textbox" id="editor"></div>')
+  .replace('<button data-testid="send-button" id="send">Send</button>', '<button aria-label="Send message" id="send">Send</button>')
+  .replace("const box = document.getElementById('prompt-textarea');\n  const prompt = box.value;\n  box.value = '';", "const box = document.getElementById('editor');\n  const prompt = box.innerText;\n  box.innerText = '';")
+  .replace("mine.setAttribute('data-message-author-role', 'user');", "mine.setAttribute('data-message-author-role', 'user'); mine.className = 'user-query';")
+  .replace("const reply = document.createElement('div');\n    reply.setAttribute('data-message-author-role', 'assistant');", "const reply = document.createElement('model-response');")
+  .replace("    thread.appendChild(reply);", "    const copy = document.createElement('button'); copy.setAttribute('aria-label', 'Copy'); copy.textContent = 'Copy'; reply.appendChild(copy);\n    thread.appendChild(reply);");
+
 export async function startFakeChatGpt(mode = 'plain') {
   const dir = mkdtempSync(path.join(tmpdir(), 'betar-fake-chatgpt-'));
   const key = path.join(dir, 'key.pem');
@@ -105,7 +118,8 @@ export async function startFakeChatGpt(mode = 'plain') {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=chatgpt.com'], { stdio: 'ignore' });
   const server = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(PAGE(mode));
+    // gemini.google.com (Settings: Gemini) or chatgpt.com, both mapped here.
+    res.end(/gemini\.google\.com/.test(req.headers.host || '') ? GEMINI_PAGE : PAGE(mode));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { port: server.address().port, close: () => server.close() };

@@ -37,8 +37,9 @@ async function profileIdNow() {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
-  // The Resume maker's messages are maker.js's to answer.
-  if (String(message.type ?? '').startsWith('maker-')) return false;
+  // The Resume maker's messages are maker.js's to answer — except a form's questions asked on Claude,
+  // Gemini or DeepSeek (ai-ask.js answers them as maker-answer / maker-error, under a form's request id).
+  if (String(message.type ?? '').startsWith('maker-') && !String(message.taskId ?? '').startsWith('betar-answer-')) return false;
 
   // The Autofill in the job pages.
   if (message.action === 'backendFetch') {
@@ -59,6 +60,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'chatgpt-answer':
     case 'chatgpt-error':
       void ai.onChatMessage(message, sender);
+      break;
+    // Claude, Gemini or DeepSeek answering a form's questions (ai-ask.js, as for the Resume maker):
+    // its maker-answer / maker-error, for a form's request id, goes to the same queue.
+    case 'maker-answer':
+    case 'maker-error':
+      if (String(message.taskId ?? '').startsWith('betar-answer-')) {
+        void ai.onChatMessage(
+          message.type === 'maker-answer'
+            ? { type: 'chatgpt-answer', requestId: message.taskId, answer: message.answer, how: 'reply (ai-ask)' }
+            : { type: 'chatgpt-error', requestId: message.taskId, error: message.reason, unavailable: message.unavailable },
+          sender,
+        );
+      }
       break;
     case 'apply-one': // romva.space's Apply button (site-bridge.js)
       return answer(runner.applyOne(message.bidId, sender.tab));
