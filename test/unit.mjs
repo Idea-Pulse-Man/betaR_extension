@@ -303,6 +303,17 @@ assert.equal(value({ question: "Do you have a valid driver's license?", ...yn })
   assert.ok(got.alternatives.includes('UC Berkeley') && got.alternatives.includes('University of California - Berkeley'), JSON.stringify(got.alternatives));
   assert.ok(!got.alternatives.includes('Berkeley'), 'never a bare Berkeley');
 }
+// Age group from the birth date, else 30-39; religion: No religion (the user, 2026-11-30).
+{
+  const ages = ['18-24', '25-34', '35-44', '45-54', '55 -64', '65 or older', 'Prefer not to say'];
+  const born = profileFor({ fullName: 'Jordan Tester', dateOfBirth: '1992-03-15' }, normalizeAnswers({}), 'p1');
+  const now = new Date();
+  const age = now.getFullYear() - 1992 - (now.getMonth() < 2 || (now.getMonth() === 2 && now.getDate() < 15) ? 1 : 0);
+  const want = ages.find((o) => { const n = o.match(/\d+/g).map(Number); return age >= n[0] && age <= n[1]; });
+  assert.equal(R.answer({ kind: 'question', question: 'Which age group do you belong to?', element: 'dropdown', options: ages }, born, { questions: [] })?.value, want, `born 1992-03-15 → ${want}`);
+  assert.equal(value({ question: 'Which age group do you belong to?', element: 'dropdown', options: ages }), '35-44', 'no birth date: 30-39 → its middle, 35');
+  assert.equal(value({ question: 'What is your religion or belief?', element: 'dropdown', options: ['No religion', "I'd rather not say", 'Christian', 'Any other religion'] }), 'No religion');
+}
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

@@ -399,6 +399,11 @@
       return answer('N/A', 'notApplicable');
     }
 
+    // ---- Religion or belief: No religion (the user, 2026-11-30), picked from the list.
+    if (/\breligio(n|us)\b|religion or belief|\bfaith\b|\bspiritual/.test(q) && !/discriminat|accommodat|holiday|observ/.test(q)) {
+      return answer('No religion', 'religion', ['No religion or belief', 'No religion/belief', 'None', 'Not religious', 'Non-religious', 'Atheist', 'Agnostic']);
+    }
+
     // ---- Names and pronouns (the user, 2026-11-30)
     // "Legal First Name (if different)": the legal name is not different → empty.
     if (textBox && /\bname\b/.test(q) && /\bif (different|it differs|not the same)\b/.test(q)) return LEAVE;
@@ -487,7 +492,14 @@
     if (/\bunder (the age of )?(18|eighteen)\b|younger than (18|eighteen)/.test(q) && (yesNo || choice)) {
       return fixed('under18', 'No');
     }
-    if (/age range|current age|^(your )?age\??$|how old are you|age group|what is your age/.test(q) && !/\b(18|21|eighteen|twenty-one)\b/.test(q)) {
+    if (/age range|current age|^(your )?age\??$|how old are you|age group|age bracket|what is your age|which age/.test(q) && !/\b(18|21|eighteen|twenty-one)\b/.test(q)) {
+      // From the Profile's birth date (or birth year) — the user, 2026-11-30 — else the set range (30-39).
+      const age = ageNow(profile);
+      if (choice && options.length) {
+        const bracket = ageBracket(options, age ?? rangeMiddle(more.ageRange || '30-39'));
+        if (bracket) return answer(bracket, 'ageRange');
+      }
+      if (age != null && /current age|^(your )?age\??$|how old are you|what is your age/.test(q) && !choice) return answer(String(age), 'age');
       return answer(more.ageRange || '30-39', 'ageRange', ['30 - 39', '30 to 39', '30-39 years']);
     }
     if (/which (of the following )?communit(y|ies)|communities (do you|you) (belong|identify)|do you (belong|identify) (to|with) any of the following communities/.test(q)) {
@@ -549,6 +561,36 @@
     }
     const numbered = list.map((o) => ({ o, n: Number((o.trim().match(/^(\d+(?:\.\d+)?)/) || [])[1]) })).filter((x) => Number.isFinite(x.n));
     if (numbered.length >= Math.min(3, list.length)) return numbered.sort((a, b) => b.n - a.n)[0].o;
+    return null;
+  }
+
+  /** The age today from the Profile's birth date ("1990-05-17"), else its birth year; null when neither. */
+  function ageNow(profile, now = new Date()) {
+    const date = text(profile?.birth_date);
+    const m = date.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+      let age = now.getFullYear() - Number(m[1]);
+      if (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]))) age -= 1;
+      return age > 0 && age < 120 ? age : null;
+    }
+    const year = Number(text(profile?.birth_year));
+    return year > 1900 && year <= now.getFullYear() ? now.getFullYear() - year : null;
+  }
+  /** "30-39" → 35 (the middle, rounded up). */
+  function rangeMiddle(range) {
+    const n = String(range).match(/\d+/g)?.map(Number) || [];
+    return n.length >= 2 ? Math.ceil((n[0] + n[1]) / 2) : n[0] ?? 35;
+  }
+  /** The age group option holding `age`: "25-34", "55 -64", "65 or older", "Under 18"; not "Prefer not to say". */
+  function ageBracket(options, age) {
+    if (age == null) return null;
+    for (const option of options.map(String)) {
+      if (/prefer|decline|rather not|not to say/i.test(option)) continue;
+      const nums = option.match(/\d+/g)?.map(Number) || [];
+      if (nums.length >= 2 && age >= nums[0] && age <= nums[1]) return option;
+      if (nums.length === 1 && /or (older|over|above|more)|\+|and (over|above|older)/i.test(option) && age >= nums[0]) return option;
+      if (nums.length === 1 && /under|below|younger|less than/i.test(option) && age < nums[0]) return option;
+    }
     return null;
   }
 

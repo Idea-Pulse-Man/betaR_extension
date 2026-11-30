@@ -173,12 +173,16 @@ const topJobs = new Map();
 async function profileTopJob(profileId) {
   const kept = topJobs.get(profileId);
   if (kept && Date.now() - kept.at < 10 * 60_000) return kept.job;
-  let job = { company: '', title: '' };
+  let job = { company: '', title: '', birthDate: '', birthYear: '' };
   try {
     const data = await api(`/api/profiles/${encodeURIComponent(profileId)}`);
-    const history = (data?.profile ?? data)?.workExperience;
+    const profile = data?.profile ?? data;
+    const history = profile?.workExperience;
     const top = Array.isArray(history) ? history.find((entry) => String(entry?.company ?? '').trim()) : null;
-    if (top) job = { company: String(top.company).trim(), title: String(top.title ?? '').trim() };
+    if (top) job = { ...job, company: String(top.company).trim(), title: String(top.title ?? '').trim() };
+    // The birth date (or year), for "Which age group do you belong to?" (the user, 2026-11-30).
+    job.birthDate = String(profile?.dateOfBirth ?? '').trim();
+    job.birthYear = String(profile?.birthYear ?? '').trim();
   } catch {
     // not readable: what the application data says
   }
@@ -191,9 +195,11 @@ async function profileNow(applicant, pageUrl = '') {
   const profileId = owner?.id || 'romva';
   let known = applicant ?? (await chrome.storage.local.get('lastApplicant')).lastApplicant ?? null;
   // Before romva.space sends profileCompany itself (backend 2bdc3b7): the Profile's top job, read here.
-  if (known && !known.profileCompany && owner?.id) {
+  if (known && owner?.id && (!known.profileCompany || !(known.dateOfBirth || known.birthYear))) {
     const top = await profileTopJob(owner.id);
-    if (top.company) known = { ...known, profileCompany: top.company, profileTitle: known.profileTitle || top.title };
+    if (top.company && !known.profileCompany) known = { ...known, profileCompany: top.company, profileTitle: known.profileTitle || top.title };
+    if (!known.dateOfBirth && top.birthDate) known = { ...known, dateOfBirth: top.birthDate };
+    if (!known.birthYear && top.birthYear) known = { ...known, birthYear: top.birthYear };
   }
   const answers = owner?.id ? await defaults.answersForSite(owner.id, siteForUrl(pageUrl)).catch(() => null) : null;
   return profileFor(known, answers ?? (await answersFor(profileId)), profileId, await promptKitFor(profileId));

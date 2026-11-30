@@ -271,6 +271,9 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
     current_company: currentCompany,
     currentCompany,
     current_title: String(a.profileTitle || a.currentTitle || ''),
+    // For the age group (betar-rules): the Profile's birth date, else its birth year.
+    birth_date: String(a.dateOfBirth ?? '').trim(),
+    birth_year: String(a.birthYear ?? '').trim(),
     application_answers: {
       questions,
       eeo: { ...set.eeo },
