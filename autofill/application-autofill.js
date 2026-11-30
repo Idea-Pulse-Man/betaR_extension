@@ -2501,7 +2501,12 @@
       .replaceAll("{profile_json}", JSON.stringify(promptProfile(application.profile), null, 2))
       .replaceAll("{questions_json}", JSON.stringify(questions, null, 2))
       .replaceAll("APPLICATION_ID", String(application.id));
-    return withSkipPreviousChat(body);
+    // Whatever the Profile's own prompt kit says, the answer must come back in the one shape betaR reads.
+    const format =
+      "\n\n=== ANSWER FORMAT (required) ===\n" +
+      "Reply with JSON only, in exactly this shape, one item for every question id above (no other keys, no markdown):\n" +
+      `{"applicationId": ${JSON.stringify(String(application.id))}, "answers": [{"id": "<question id>", "value": "<string, or array of option labels>", "confidence": "high"}]}`;
+    return withSkipPreviousChat(body + format);
   }
 
   function stagePill(stage) {

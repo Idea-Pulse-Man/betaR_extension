@@ -41,6 +41,19 @@ assert.deepEqual(ai.extractJson('{"answers":[{"id":"q1","value":"Yes"}]}').answe
 assert.equal(ai.extractJson('Here you go:\n```json\n{"answers":[{"id":"q2","value":"No"}]}\n```\nGood luck').answers[0].id, 'q2');
 assert.equal(ai.extractJson('Sure! {"applicationId": 3, "answers": [{"id": "a", "value": "x {not json}"}]} — done').answers[0].value, 'x {not json}');
 assert.throws(() => ai.extractJson('I cannot help with that.'));
+// Any shape ChatGPT (or a Profile's own prompt kit) gives.
+{
+  const qs = [{ id: 'q1', question: 'Are you able to work in the office three days per week?' }, { id: 'q2', question: 'Why Snyk?' }];
+  const values = (text) => Object.fromEntries(ai.parseAnswers(text, 7, qs).answers.map((a) => [a.id, a.value]));
+  const want = { q1: 'No', q2: 'Security.' };
+  assert.deepEqual(values('{"answers":[{"id":"q1","value":"No"},{"id":"q2","value":"Security."}]}'), want);
+  assert.deepEqual(values('{"questions":[{"id":"q1","question":"…","answer":"No"},{"id":"q2","answer":"Security."}]}'), want, 'the questions sent back, filled in');
+  assert.deepEqual(values('{"applicationId":7,"answers":{"q1":"No","q2":"Security."}}'), want, 'answers keyed by id');
+  assert.deepEqual(values('{"q1":"No","q2":{"value":"Security."}}'), want, 'a bare map');
+  assert.deepEqual(values('Here:\n[{"id":"q1","answer":"No"},{"id":"q2","response":"Security."}]'), want, 'a bare list');
+  assert.deepEqual(values('{"data":{"answers":[{"question":"Are you able to work in the office three days per week?","value":"No"},{"question_id":"q2","value":"Security."}]}}'), want, 'nested, by wording');
+  assert.throws(() => ai.parseAnswers('{"note":"I cannot help"}', 7, qs), /no list of answers/);
+}
 const parsed = ai.parseAnswers('{"applicationId":5,"answers":[{"id":"q1","value":["A","B"],"confidence":"low"},{"id":"","value":"dropped"},{"id":"q3","answer":"from answer"}]}', 5);
 assert.equal(parsed.applicationId, 5);
 assert.deepEqual(parsed.answers.map((a) => a.id), ['q1', 'q3']);
@@ -173,6 +186,14 @@ assert.equal(R.answer({ kind: 'question', options: [], ...anything }, ruleProfil
 // Ashby wordings: payroll location, sponsorship, a referrer's name.
 assert.equal(value({ question: 'Where do you plan on working from (for payroll tax purposes)?', element: 'text' }), 'Millbrae, California');
 assert.equal(value({ question: 'Do you currently or will you in the future require visa sponsorship to continue working in the country in which this role is located in?', ...yn }), 'No');
+// "Other website": the portfolio, or GitHub when the form has a portfolio box; nothing to give: empty.
+{
+  const linked = profileFor({ fullName: 'Jordan Tester', website: 'https://jordan.dev', github: 'https://github.com/jordan' }, normalizeAnswers({}), 'p1');
+  const other = { kind: 'question', options: [], question: 'Other website', element: 'text' };
+  assert.equal(R.answer(other, linked, { questions: [other] }).value, 'https://jordan.dev');
+  assert.equal(R.answer(other, linked, { questions: [other, { question: 'Portfolio URL' }] }).value, 'https://github.com/jordan');
+  assert.equal(R.answer(other, ruleProfile, { questions: [other] })?.leave, true);
+}
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

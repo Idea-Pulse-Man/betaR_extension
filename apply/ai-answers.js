@@ -189,6 +189,9 @@ export function extractJson(text) {
   const first = raw.indexOf('{');
   const last = raw.lastIndexOf('}');
   if (first >= 0 && last > first) tries.push(raw.slice(first, last + 1));
+  const firstList = raw.indexOf('[');
+  const lastList = raw.lastIndexOf(']');
+  if (firstList >= 0 && lastList > firstList && (first < 0 || firstList < first)) tries.push(raw.slice(firstList, lastList + 1));
   for (const candidate of tries) {
     try {
       return JSON.parse(candidate.trim());
@@ -220,19 +223,78 @@ export function extractJson(text) {
 }
 
 /** ChatGPT's answer in the shape the Autofill reads: { applicationId, answers: [{ id, value, alternatives, confidence }] }. */
-export function parseAnswers(text, applicationId) {
+export function parseAnswers(text, applicationId, questions = []) {
   const data = extractJson(text);
-  const list = Array.isArray(data) ? data : Array.isArray(data?.answers) ? data.answers : null;
+  const list = answerList(data, questions);
   if (!list) throw new Error("ChatGPT's answer had no list of answers.");
   const answers = list
     .filter((item) => item && typeof item === 'object' && String(item.id ?? '').trim())
     .map((item) => ({
       id: String(item.id),
-      value: item.value ?? item.answer ?? '',
+      value: valueOf(item),
       alternatives: Array.isArray(item.alternatives) ? item.alternatives : [],
       confidence: item.confidence || 'high',
     }));
   return { applicationId, answers };
+}
+
+/** An answer item's value, whatever ChatGPT called it. */
+function valueOf(item) {
+  const value = item.value ?? item.answer ?? item.response ?? item.selected ?? item.choice ?? item.text ?? '';
+  return value && typeof value === 'object' && !Array.isArray(value) ? valueOf(value) : value;
+}
+
+/**
+ * The answers as [{ id, value, … }], from any shape ChatGPT gives (a Profile's own prompt kit may ask for
+ * another): a list; { answers: [...] }; { questions: [...] } (the questions sent back, filled in);
+ * { answers: { "<id>": value } }; { "<id>": value }; nested under data / result / response; an item
+ * keyed by its question's wording instead of its id. null: none of these.
+ */
+function answerList(data, questions = []) {
+  const ids = new Set(questions.map((q) => String(q.id)));
+  const byWording = new Map(questions.map((q) => [String(q.question || '').trim().toLowerCase(), String(q.id)]));
+  const idOf = (item) => {
+    const id = String(item?.id ?? item?.questionId ?? item?.question_id ?? '').trim();
+    if (id) return id;
+    const wording = String(item?.question ?? item?.label ?? '').trim().toLowerCase();
+    return byWording.get(wording) || '';
+  };
+  const fromArray = (array) => {
+    const items = array.filter((item) => item && typeof item === 'object').map((item) => ({ ...item, id: idOf(item) }));
+    return items.some((item) => item.id) ? items : null;
+  };
+  const fromMap = (map) => {
+    const keys = Object.keys(map);
+    const known = keys.filter((key) => ids.has(key) || byWording.has(key.trim().toLowerCase()));
+    if (!known.length) return null;
+    return known.map((key) => {
+      const raw = map[key];
+      const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : { value: raw };
+      return { ...item, id: ids.has(key) ? key : byWording.get(key.trim().toLowerCase()) };
+    });
+  };
+  const visit = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 3) return null;
+    if (Array.isArray(node)) return fromArray(node);
+    for (const key of ['answers', 'questions', 'fields', 'items', 'results']) {
+      const inner = node[key];
+      if (Array.isArray(inner)) {
+        const list = fromArray(inner);
+        if (list) return list;
+      } else if (inner && typeof inner === 'object') {
+        const list = fromMap(inner) || visit(inner, depth + 1);
+        if (list) return list;
+      }
+    }
+    const direct = fromMap(node);
+    if (direct) return direct;
+    for (const key of ['data', 'result', 'response', 'output', 'application']) {
+      const list = visit(node[key], depth + 1);
+      if (list) return list;
+    }
+    return null;
+  };
+  return visit(data);
 }
 
 /** chatgpt.js answered (or could not). False: not one of these chats. */
@@ -258,12 +320,14 @@ export async function onChatMessage(message, sender) {
   }
   await chrome.storage.local.remove('chatgptProblem');
   try {
-    const answers = parseAnswers(message.answer, task.applicationId);
+    const answers = parseAnswers(message.answer, task.applicationId, task.questions || []);
     await finish(task, { status: 'completed', answers });
     await note(`ChatGPT answered ${answers.answers.length} of ${task.questions.length} question(s)`);
   } catch (error) {
     await finish(task, { status: 'failed', error: error.message });
-    await note(error.message, 'error');
+    // What ChatGPT said (its start), to see why it could not be read.
+    const said = String(message.answer ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    await note(`${error.message} ChatGPT said: ${said || '(nothing)'}`, 'error');
   }
   return true;
 }

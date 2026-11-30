@@ -294,6 +294,16 @@
       return answer(element === 'number' ? digits : remote.hourlyRate, 'hourlyRate');
     }
 
+    // ---- "Other website" / "Additional link": the portfolio, or GitHub when the form has its own portfolio box.
+    if (/^(other|additional|another|any other)\s+(website|web site|url|link|site|profile)s?\b/.test(q) && textBox) {
+      const others = (context.questions || []).filter((item) => item && item !== question).map((item) => norm(item.question));
+      const hasWebsiteBox = others.some((other) => /portfolio|personal (website|site)|^website\b|your website/.test(other));
+      const hasGithubBox = others.some((other) => /github|gitlab/.test(other));
+      if (!hasWebsiteBox && text(profile.website)) return answer(profile.website, 'otherWebsite');
+      if (!hasGithubBox && text(profile.github_url)) return answer(profile.github_url, 'otherWebsite');
+      return LEAVE;
+    }
+
     // ---- Where you will work from (payroll tax): the Profile's place.
     if (/where (do|will) you (plan (on|to) )?(be )?(work|working|live|living|based|located) from|(work|working) from (for|for the purposes? of) payroll|payroll tax/.test(q) && text(profile.state)) {
       const full = text(profile.state);
