@@ -225,6 +225,11 @@ assert.equal(value({ question: 'I am totally comfortable speaking and writing En
 assert.equal(ask({ question: 'What is your country of citizenship?', element: 'text' })?.key, 'betar.citizenship', 'citizenship is its own rule');
 assert.equal(value({ question: 'What is your current visa / residence status in the US?', element: 'text' }), 'U.S. Citizen');
 assert.equal(value({ question: 'Visa status', element: 'dropdown', options: ['H-1B', 'Green card', 'U.S. Citizen'] }), 'U.S. Citizen');
+// PST (the user, 2026-11-30).
+assert.equal(value({ question: 'Are you based in a EU or equivalent timezone?', ...yn }), 'No');
+assert.equal(value({ question: 'Are you located in the PST time zone?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Are you able to work in a US time zone?', ...yn }), 'Yes');
+assert.equal(value({ question: 'What time zone are you in?', element: 'text' }), 'Pacific Time');
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');
@@ -238,7 +243,10 @@ console.log('ok   answer rules: remote, dates, referrals, citizenship, clearance
 const { salaryMidpoint } = await import('../apply/bridge.js');
 assert.equal(salaryMidpoint('Pay: $120,000 - $180,000 a year'), 150000);
 assert.equal(salaryMidpoint('Salary range $120K–$180K/yr'), 150000);
-assert.equal(salaryMidpoint('$60 - $80 per hour'), null);
+assert.equal(salaryMidpoint('$60 - $80 per hour'), 146000, 'an hourly range, as a year (2080 hours)');
+assert.equal(salaryMidpoint('Compensation\n$200K – $300K • Offers Equity'), 250000);
+assert.equal(salaryMidpoint('USD 150,000 — 190,000'), 170000);
+assert.equal(salaryMidpoint('We raised $50M and have 120 - 150 employees'), null);
 assert.equal(salaryMidpoint('no range'), null);
 console.log('ok   desired salary: the middle of the posted range');
 

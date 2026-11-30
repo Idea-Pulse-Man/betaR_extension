@@ -237,6 +237,11 @@
     if (/(able|willing|comfortable|can you|could you)[^?]{0,60}\b(work|overlap)\b[^?]{0,60}\b(est|edt|eastern|cst|central|mst|mountain|pst|pdt|pacific|us|u\.s\.|american)\b[^?]{0,20}(hours|time|time ?zone|business hours)/.test(q) && yesNo) {
       return fixed('usHours', 'Yes');
     }
+    // "Are you based in a EU or equivalent timezone?" / "Are you in PST?": the user works on PST (2026-11-30).
+    if (/\btime ?zones?\b|\b(pst|pdt|est|edt|cst|cet|gmt|utc)\b/.test(q) && /^(are|do|will|can|is|would)\b/.test(q) && yesNo) {
+      if (/pacific|\bpst\b|\bpdt\b|\bpt\b|west coast|california|\bus\b|u\.s\.|united states|north america|american/.test(q) && !/\b(eu|europe|european|cet|uk|emea|apac|asia)\b/.test(q)) return answer('Yes', 'timeZone');
+      return answer('No', 'timeZone', ['No, I am on Pacific Time', 'No, I work on PST']);
+    }
     if (/\btime ?zone\b/.test(q) && !yesNo) {
       return answer(remote.timeZone || 'Pacific Time', 'timeZone', [
         'Pacific Time (US & Canada)',

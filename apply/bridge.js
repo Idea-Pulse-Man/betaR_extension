@@ -28,6 +28,7 @@
  */
 
 import { api, note } from './romva.js';
+import '../lib/salary.js';
 import { answersFor, profileFor, saveAnswers } from './answers.js';
 import * as ai from './ai-answers.js';
 import * as defaults from './defaults.js';
@@ -229,22 +230,11 @@ export function resumeJsonFor(data) {
 }
 
 /**
- * The middle of the salary range a job post gives ("$120,000 - $180,000", "$120K–$180K/yr"):
- * altv's answer for "desired salary". null when it gives none (an hourly range is not a salary).
+ * The middle of the salary range a job post gives (lib/salary.js): the answer for "desired salary"
+ * (the user's rule: the company's own figure first, else the Profile's, 150000 by default). null: none.
  */
 export function salaryMidpoint(post) {
-  const money = String.raw`\$\s?(\d{2,3}(?:,\d{3})+(?:\.\d+)?|\d{2,3}(?:\.\d+)?\s?[kK]\b|\d{5,6}(?:\.\d+)?)`;
-  const re = new RegExp(`${money}\\s*(?:-|–|—|to)\\s*${money.replace('\\$\\s?', '\\$?\\s?')}`, 'g');
-  const value = (raw) => {
-    const s = raw.replace(/,/g, '').trim();
-    return /k$/i.test(s) ? Number(s.slice(0, -1)) * 1000 : Number(s);
-  };
-  for (const match of String(post || '').matchAll(re)) {
-    const low = value(match[1]);
-    const high = value(match[2]);
-    if (low >= 20_000 && high >= low && high <= 2_000_000) return Math.round((low + high) / 2);
-  }
-  return null;
+  return globalThis.BetarSalary.salaryMidpoint(post);
 }
 
 /** The application as the Autofill reads it (JobMach's applicationPublic), for a page at `pageUrl`. */
@@ -254,6 +244,8 @@ async function applicationPublic(n, data, status, number, pageUrl = '') {
   profile.cover_letter_text = String(data.coverLetterText || '');
   const middle = salaryMidpoint(data.jobDescription);
   if (middle) profile.application_answers.questions.desiredSalary = String(middle);
+  // Not in the job description: the form page looks for the company's figure on itself (application-autofill.js).
+  profile.salary_from_post = Boolean(middle);
   return {
     id: n,
     number: number ?? null, // romva.space's No. (shown in the Autofill window)

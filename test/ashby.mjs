@@ -174,8 +174,8 @@ try {
       console.log('ChatGPT window:', gptPage ? `${gptPage.url()} — ${(await gptPage.evaluate(() => document.body.innerText.slice(0, 160)).catch((e) => e.message)).replace(/\s+/g, ' ')}` : 'closed');
     }
     console.log('\nAfter ChatGPT answered:');
-    for (const row of rows.filter((r) => r.from === 'chatgpt' || !r.status || r.status === 'empty' || r.status === 'needs')) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 70).padEnd(70)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(row.v ?? '').slice(0, 40)}`);
-    const filledByGpt = rows.filter((row) => row.from === 'chatgpt' && row.status === 'filled').length;
+    for (const row of rows.filter((r) => r.from === 'chatgpt' || (r.from === 'prepared' && !/^(I confirm|Yes)$|confirm/.test(String(r.v))) || r.from === 'prepared' || !r.status || r.status === 'empty' || r.status === 'needs')) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 70).padEnd(70)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(row.v ?? '').slice(0, 40)}`);
+    const filledByGpt = rows.filter((row) => (row.from === 'chatgpt' || row.from === 'prepared') && row.status === 'filled' && (pending.questions || []).some((q) => String(q.question).startsWith(String(row.q).replace(/…$/, '').slice(0, 30)))).length;
     check(filledByGpt === answers.length, `every ChatGPT answer was filled in (${filledByGpt} of ${answers.length})`);
     // On the page itself (React keeps it): each text answer is in its box.
     const onPage = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^(Stand-in answer|Fake ChatGPT)/.test(v)).length);

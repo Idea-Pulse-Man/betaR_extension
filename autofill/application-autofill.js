@@ -1964,6 +1964,7 @@
     const app = state.match?.application;
     if (app?.profile) {
       state.source = { profile: app.profile, job: { salary: app.salary || "" }, name: app.profileName || app.profile.full_name || "" };
+      salaryFromPage(app.profile);
       return state.source;
     }
     try {
@@ -1976,6 +1977,18 @@
       state.source = null;
     }
     return state.source;
+  }
+
+  /**
+   * betaR: "What are your salary expectations?" — the middle of the company's own range. The job
+   * description's was taken in the background (salary_from_post); else this page's ("Compensation
+   * $200K – $300K" beside an Ashby form). Neither: the Profile's desired salary (150000 by default).
+   */
+  function salaryFromPage(profile) {
+    const qa = profile?.application_answers?.questions;
+    if (!qa || profile.salary_from_post || !window.BetarSalary) return;
+    const middle = window.BetarSalary.salaryMidpoint(document.body?.innerText || "");
+    if (middle) qa.desiredSalary = String(middle);
   }
 
   /** Works out which questions the profile answers, and keeps those as answers (yours stay yours). */
@@ -2507,8 +2520,10 @@
       "\n\n=== ABOUT THE CANDIDATE (always) ===\n" +
       "- A U.S. citizen living in the United States (the Profile's location): authorized to work in the U.S., never needs sponsorship. Any country question: United States.\n" +
       "- Works remote only: answer No to on-site, hybrid, in-office, relocation and travel questions; Yes to remote work.\n" +
+      "- Works on Pacific Time (PST, US West Coast); any time zone question: Pacific Time.\n" +
       "- Native English speaker. Needs no accommodation.\n" +
-      "- Answer every question (required or optional) from the Resume and the Profile; for experience and skill questions, answer in the candidate's favor, consistent with the Resume.";
+      "- Answer every question (required or optional) from the Resume and the Profile; for experience and skill questions, answer in the candidate's favor, consistent with the Resume.\n" +
+      "- Never leave a required question empty: a Yes/No question about experience or skills is Yes unless the Resume clearly says otherwise; a rating scale always gets a value.";
     const format =
       candidate +
       "\n\n=== ANSWER FORMAT (required) ===\n" +
@@ -3221,8 +3236,51 @@
       state.answers.push({ ...answer, id: question.id, source: "chatgpt" });
       answered.push(question);
     }
+    // betaR: a required Yes/No or rating ChatGPT left empty is not left empty (the user's rule).
+    for (const [id] of asked) {
+      const question = state.questions.find((item) => item.id === id);
+      if (!question || answered.includes(question) || onPage(question) || answerFor(question)?.source === "you") continue;
+      const value = blankFallback(question);
+      if (!value) continue;
+      state.answers = state.answers.filter((item) => item.id !== question.id);
+      state.answers.push({ id: question.id, value, alternatives: [], confidence: "low", source: "prepared" });
+      answered.push(question);
+    }
     renderList();
     return answered;
+  }
+
+  /**
+   * What a required question ChatGPT left empty gets: a Yes/No (experience, skills) → Yes; a rating
+   * scale of numbers (0–5, 1–10) → the middle, rounded up. Anything else stays for you.
+   */
+  function blankFallback(question) {
+    if (!question.required || question.kind !== "question") return "";
+    const options = (question.options || []).map((option) => String(option).trim());
+    const yesNo =
+      question.answerStyle === "Yes or No" ||
+      question.element === "yes/no buttons" ||
+      (options.length === 2 && options.some((o) => /^yes\b/i.test(o)) && options.some((o) => /^no\b/i.test(o)));
+    if (yesNo) return options.find((o) => /^yes\b/i.test(o)) || "Yes";
+    if (options.length >= 3 && options.every((o) => /^\d+$/.test(o))) {
+      // ChatGPT's own ratings on the same scale on this page (the most common one): an area it said
+      // nothing about is not rated above the ones it knows. None: the middle, rounded up.
+      const same = options.join("|");
+      const given = state.answers
+        .filter((a) => a.source === "chatgpt")
+        .map((a) => ({ a, q: state.questions.find((item) => item.id === a.id) }))
+        .filter(({ q }) => q && (q.options || []).map((o) => String(o).trim()).join("|") === same)
+        .map(({ a }) => String(answerText(a)).trim())
+        .filter((v) => options.includes(v));
+      if (given.length) {
+        const counts = new Map();
+        for (const v of given) counts.set(v, (counts.get(v) || 0) + 1);
+        return [...counts.entries()].sort((x, y) => y[1] - x[1] || Number(x[0]) - Number(y[0]))[0][0];
+      }
+      const sorted = [...options].sort((a, b) => Number(a) - Number(b));
+      return sorted[Math.ceil((sorted.length - 1) / 2)];
+    }
+    return "";
   }
 
   /**
