@@ -136,7 +136,8 @@ async function startChat(message, requestId) {
   const tabId = win.tabs[0].id;
   try {
     await waitForTabLoaded(tabId);
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['chatgpt.js'] });
+    // ai-ask.js first: its model picker (window.__romvaPickModel) sets Instant before the message is sent.
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['ai-ask.js', 'chatgpt.js'] });
     await chrome.scripting.executeScript({ target: { tabId }, func: (text, id) => window.__romvaAsk(text, id), args: [message, requestId] });
   } catch (error) {
     await chrome.windows.remove(win.id).catch(() => undefined);

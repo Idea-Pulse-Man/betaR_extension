@@ -145,6 +145,19 @@
    */
   const NOT_A_LABEL = ".ng-hide, .error-container, [ng-show*='$error'], .del-pos";
 
+  /**
+   * A field's help text, the grey line under its label (Ashby: "State of mailing address. Please use
+   * abbreviation. Example: FL"): its aria-describedby, else Ashby's description element. "" when none.
+   */
+  function helpText(el) {
+    const ids = String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    const described = ids.map((id) => document.getElementById(id)).filter(Boolean).map((node) => textOf(node)).join(" ");
+    if (described.trim()) return described.slice(0, 300);
+    const entry = el.closest(".ashby-application-form-field-entry, [data-field-path]");
+    const ashby = entry?.querySelector(".ashby-application-form-question-description, [class*='description' i]");
+    return ashby ? textOf(ashby).slice(0, 300) : "";
+  }
+
   /** A label's own words, without the controls and extras it may wrap. */
   function ownText(el) {
     if (!el) return "";
@@ -1059,6 +1072,7 @@
               answerStyle,
               maxLength: el.maxLength > 0 && el.maxLength < 100000 ? el.maxLength : null,
               placeholder: el.getAttribute("placeholder") || "",
+              help: helpText(el),
               currentValue: type === "file" ? "" : String(el.value || ""),
               section: sectionOf(el),
             },

@@ -164,10 +164,37 @@ async function promptKitFor(profileId) {
  * with the answers for the site of `pageUrl` (the shared answer defaults; this Chrome's
  * own answers without a token).
  */
+/**
+ * The Profile's own current job: the top of its work history on romva.space (GET /api/profiles/:id),
+ * kept 10 minutes. "Current / Most Recent Company" is always the real one (the user, 2026-11-30:
+ * Airbnb), never the company a job's tailored Resume lists first. '' when it cannot be read.
+ */
+const topJobs = new Map();
+async function profileTopJob(profileId) {
+  const kept = topJobs.get(profileId);
+  if (kept && Date.now() - kept.at < 10 * 60_000) return kept.job;
+  let job = { company: '', title: '' };
+  try {
+    const data = await api(`/api/profiles/${encodeURIComponent(profileId)}`);
+    const history = (data?.profile ?? data)?.workExperience;
+    const top = Array.isArray(history) ? history.find((entry) => String(entry?.company ?? '').trim()) : null;
+    if (top) job = { company: String(top.company).trim(), title: String(top.title ?? '').trim() };
+  } catch {
+    // not readable: what the application data says
+  }
+  topJobs.set(profileId, { job, at: Date.now() });
+  return job;
+}
+
 async function profileNow(applicant, pageUrl = '') {
   const owner = await tokenProfile().catch(() => null);
   const profileId = owner?.id || 'romva';
-  const known = applicant ?? (await chrome.storage.local.get('lastApplicant')).lastApplicant ?? null;
+  let known = applicant ?? (await chrome.storage.local.get('lastApplicant')).lastApplicant ?? null;
+  // Before romva.space sends profileCompany itself (backend 2bdc3b7): the Profile's top job, read here.
+  if (known && !known.profileCompany && owner?.id) {
+    const top = await profileTopJob(owner.id);
+    if (top.company) known = { ...known, profileCompany: top.company, profileTitle: known.profileTitle || top.title };
+  }
   const answers = owner?.id ? await defaults.answersForSite(owner.id, siteForUrl(pageUrl)).catch(() => null) : null;
   return profileFor(known, answers ?? (await answersFor(profileId)), profileId, await promptKitFor(profileId));
 }

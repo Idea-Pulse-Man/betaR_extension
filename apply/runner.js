@@ -647,7 +647,16 @@ async function tickJob(job) {
   }
   // The job is closed (no form; the page says so): Expired on romva.space, then the next job.
   if (probe.closed && !probe.form && Date.now() - job.pageAt > 4000) {
-    await finishClosed(job, probe.closed);
+    // "… please try again later" can be the site's passing error, not a closed job: the page is loaded
+    // once more, and only a page that still says so is Expired.
+    if (!job.closedReloaded) {
+      job.closedReloaded = true;
+      job.pageAt = Date.now();
+      setStep(job, 'The page says the job is closed: loading it again to make sure');
+      await chrome.tabs.reload(job.tabId).catch(() => undefined);
+      return;
+    }
+    if (Date.now() - job.pageAt > 8000) await finishClosed(job, probe.closed);
     return;
   }
   // LinkedIn, Indeed…: their own "Easy Apply" is never done by auto apply (they block accounts that apply by bot).

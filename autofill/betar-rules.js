@@ -211,6 +211,12 @@
       const state = text(profile.state);
       const full = Object.keys(STATES).find((name) => STATES[name] === state.toUpperCase());
       const other = STATES[state.toLowerCase()] || (full ? full.replace(/\b\w/g, (c) => c.toUpperCase()) : '');
+      // The form asks for the two letters ("Please use abbreviation. Example: FL", a 2-character box): "CA".
+      const help = `${norm(question.help)} ${norm(question.placeholder)}`.trim();
+      const abbr = STATES[state.toLowerCase()] || (state.length === 2 ? state.toUpperCase() : '');
+      if (textBox && abbr && (/abbreviat|two[- ]letter|2[- ]letter|e\.?g\.?,? ?[a-z]{2}\b|example:? ?[a-z]{2}\b|^[a-z]{2}$/.test(help) || Number(question.maxLength) === 2)) {
+        return answer(abbr, 'state', []);
+      }
       return answer(state, 'state', other ? [other] : []);
     }
     // "Preferred Contact Method" (Dayforce): Email (the user's screenshot, 11-29).
@@ -274,6 +280,27 @@
     }
     if (/(do you|have you) (currently )?(live|reside|lived|resided) in the (united states|u\.?s\.?a?)\b|(currently )?(located|based) in the (united states|u\.?s\.?a?)\b|(u\.?s\.?|united states) (resident|based)\b/.test(q) && yesNo) {
       return text(profile.state) || /united states|^us$|^usa$/i.test(text(profile.country)) ? fixed('livesInUs', 'Yes') : null;
+    }
+    // "Are you located in the Americas (Canada, US, LATAM)?": Yes when the region holds the US; EMEA,
+    // Europe, APAC, the UK, India… : No (the applicant lives in the US).
+    if (/\b(located|based|living|live|reside|residing|currently) (in|within)\b/.test(q) && ctx.yesNoLike && !/relocat|willing to move/.test(q)) {
+      const region = q.replace(/^.*?\b(?:in|within)\b/, '');
+      if (/\b(americas?|north america|united states|u\.?s\.?a?|us|usa|canada and (the )?us|us or canada|pst|pacific|california)\b/.test(region)) return answer('Yes', 'region', ['Yes, I am', 'Yes, in the United States']);
+      if (/\b(emea|europe|european union|eu|uk|united kingdom|apac|asia|india|africa|australia|latam only|germany|france|spain)\b/.test(region)) return answer('No', 'region', ['No, I am in the United States']);
+    }
+    // Years of (industry / relevant) experience as brackets: the highest ("5–10+ years (core focus…)").
+    if (choice && options.length >= 2 && /how many years|years of (professional |industry |relevant |hands[- ]on |work )?experience|years (have you|of)/.test(q) && !/\bage\b|how old|years old|educat|school|degree|lived|living|resid|citizen/.test(q)) {
+      const years = options
+        .map((o) => ({ o, n: Math.max(...(String(o).match(/\d+(?:\.\d+)?/g) || ['-1']).map(Number)) + (/\+|or more|more than|over/i.test(o) ? 0.5 : 0) }))
+        .filter((x) => x.n >= 0);
+      if (years.length >= 2) return answer(years.sort((a, b) => b.n - a.n)[0].o, 'topYears');
+    }
+    // Proficiency, skill or experience level: the highest (the user, 2026-11-30: "I can do everything,
+    // select expert or professional level"). "Technical proficiency: 1 - I'm not technical … 7 - full
+    // architectures at 1M+ users" → 7.
+    if (choice && options.length >= 3 && /proficien|skill level|level of (expertise|experience|proficiency|skill)|experience level|expertise|seniority|how (would you rate|comfortable are you|experienced are you|proficient)|rate your|self[- ]?(assess|rat)|which (one )?(best )?(reflects|describes) your (technical|skill|experience|level)/.test(q)) {
+      const top = highestLevel(options);
+      if (top) return answer(top, 'topLevel');
     }
     if (/home office|dedicated (work ?space|office|work area)|(reliable|high[- ]speed|stable|fast) (internet|connection)|internet (speed|connection)/.test(q) && (yesNo || choice)) {
       return remote.homeOffice ? answer(remote.homeOffice, 'homeOffice') : null;
@@ -370,6 +397,25 @@
     }
     if (/\bif (no|not|none)\b[^.?]{0,60}\b(n\/?a|not applicable)\b|\b(type|enter|write|list|put)( in)? ["“]?n\/?a\b|if yes to the previous question/.test(q) && textBox) {
       return answer('N/A', 'notApplicable');
+    }
+
+    // ---- Names and pronouns (the user, 2026-11-30)
+    // "Legal First Name (if different)": the legal name is not different → empty.
+    if (textBox && /\bname\b/.test(q) && /\bif (different|it differs|not the same)\b/.test(q)) return LEAVE;
+    // "Preferred First and Last Name", "First & last name", "Full name": the whole name (not the last name alone).
+    if (textBox && /\bfirst (and|&) last names?\b|\bfirst (and|&) family names?\b|\bfull (legal )?names?\b|\bname \(first (and|&) last\)/.test(q)) {
+      const full = text(profile.full_name);
+      const last = full.split(/\s+/).slice(1).join(' ');
+      const preferred = /preferred/.test(q) && text(profile.preferred_name) && last ? `${text(profile.preferred_name)} ${last}` : full;
+      if (preferred) return answer(preferred, 'fullName');
+    }
+    // Pronouns: from the Profile's gender.
+    if (/\bpronouns?\b/.test(q)) {
+      const gender = norm(shared.eeo?.gender);
+      const he = ['He/Him/His', 'He/Him', 'He / Him', 'he/him', 'He/him/his'];
+      const she = ['She/Her/Hers', 'She/Her', 'She / Her', 'she/her', 'She/her/hers'];
+      if (/^(male|man)\b/.test(gender)) return answer(choice ? he[0] : 'He/Him', 'pronouns', he);
+      if (/^(female|woman)\b/.test(gender)) return answer(choice ? she[0] : 'She/Her', 'pronouns', she);
     }
 
     // ---- Work authorization, citizenship, clearance
@@ -469,6 +515,22 @@
     return null;
   }
 
+  /**
+   * The highest level among a scale's options: "Expert" / "Advanced" / "Professional" / "Native"…, else the
+   * option with the biggest leading number ("7 - I can design…", "5"), else null.
+   */
+  function highestLevel(options) {
+    const list = options.map(String).filter((o) => o.trim() && !/prefer not|decline|n\/a|not applicable/i.test(o));
+    const words = [/\bexpert\b|\bmaster\b|\bguru\b/i, /\badvanced\b|\bsenior\b|\bnative\b|\bfluent\b|\bextremely\b|\bvery (experienced|comfortable|proficient|strong)\b/i, /\bprofessional\b|\bproficient\b|\bstrong\b|\bhighly\b/i];
+    for (const re of words) {
+      const found = list.find((o) => re.test(o) && !/\bnot\b|\bno\b|\bbeginner\b|\bbasic\b|\bnone\b/i.test(o));
+      if (found) return found;
+    }
+    const numbered = list.map((o) => ({ o, n: Number((o.trim().match(/^(\d+(?:\.\d+)?)/) || [])[1]) })).filter((x) => Number.isFinite(x.n));
+    if (numbered.length >= Math.min(3, list.length)) return numbered.sort((a, b) => b.n - a.n)[0].o;
+    return null;
+  }
+
   /** "Anything else you'd like us to know?", "Additional information", a message to the hiring team. */
   function isAnythingElse(q) {
     return (
@@ -537,5 +599,5 @@
     return out && squash(out) !== squash(original) ? out : original;
   }
 
-  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, isPuzzle, withoutAiWording, isAnythingElse, LEAVE };
+  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, isPuzzle, withoutAiWording, isAnythingElse, highestLevel, LEAVE };
 })();

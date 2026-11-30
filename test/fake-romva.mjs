@@ -39,7 +39,8 @@ const APPLICANT = {
   state: 'California',
   zipCode: '94030',
   country: 'United States',
-  currentCompany: 'Airbnb',
+  // The tailored Resume's first company (what an older romva.space sends): not the real current job.
+  currentCompany: 'Apple',
   currentTitle: 'Senior Software Engineer',
   authorizedCountries: ['United States'],
   openToRelocation: 'No',
@@ -210,6 +211,18 @@ JOB_PAGES['/closed/15'] = page(
 <div role="alert"><p>Error</p><p>Application submission is unavailable at this time, please try again later.</p></div>
 <aside><p>Location</p><p>Remote</p><p>Compensation</p><p>$230K – $280K</p></aside>`,
 );
+// Current / most recent company (2026-11-30): the Profile's own current job (Airbnb), not the tailored Resume's first (Apple).
+JOB_PAGES['/company/17'] = page(
+  'Platform Engineer at Initech',
+  `<h1>Platform Engineer</h1><form id="application" action="/company/17/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <label for="current_company">Current Company</label><input id="current_company" name="current_company">
+  <label for="recent_company">Most Recent Company</label><input id="recent_company" name="recent_company">
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>`,
+);
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
 JOB_PAGES['/sent/16'] = page(
   'Customer Success Manager, Mid-Market',
@@ -228,6 +241,8 @@ const PROFILE_DETAIL = {
     email: APPLICANT.email,
     phone: APPLICANT.phone,
     addressLine: APPLICANT.address,
+    // The Profile's own work history: Airbnb is the current job ("Current / Most Recent Company").
+    workExperience: [{ company: 'Airbnb', title: 'Senior Software Engineer' }, { company: 'PayPal', title: 'Software Engineer' }],
     city: APPLICANT.city,
     state: APPLICANT.state,
     zipCode: APPLICANT.zipCode,

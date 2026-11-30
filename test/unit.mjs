@@ -250,6 +250,26 @@ assert.equal(profileFor({ currentCompany: 'Apple' }, normalizeAnswers({}), 'p1')
     assert.equal(P.answerFromProfile({ id: 'c', kind: 'question', element: 'text', question, options: [] }, real, {}, { questions: [] })?.value, 'Airbnb', question);
   }
 }
+// The Americas; the highest proficiency (the user, 2026-11-30).
+assert.equal(value({ question: 'Are you located in the Americas (Canada, US, LATAM)?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'Yes');
+assert.equal(value({ question: 'Are you based in EMEA?', ...yn }), 'No');
+assert.equal(value({ question: 'Are you currently located in North America?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Are you currently located in or willing to relocate to New York?', ...yn }), 'No', 'relocation stays No');
+const tech = ["1 - I'm not technical. I use tools but don't automate or write code.", '2 - I can learn new tools quickly', '3 - I can build basic automations', '4 - I can write small scripts', '5 - I can code and deploy small, reliable services', '6 - I can design, build, and maintain scalable systems', '7 - I can design and implement full architectures that scale to 1M+ users or equivalent system load.'];
+assert.equal(value({ question: 'Technical proficiency — Which one reflects your technical proficiency better?', element: 'radio group', options: tech }), tech[6]);
+assert.equal(value({ question: 'How would you rate your Python skills?', element: 'dropdown', options: ['Beginner', 'Intermediate', 'Advanced', 'Expert'] }), 'Expert');
+assert.equal(value({ question: 'What is your level of proficiency with SQL?', element: 'radio group', options: ['None', 'Basic', 'Proficient', 'Advanced'] }), 'Advanced');
+assert.equal(R.highestLevel(['0', '1', '2', '3', '4', '5']), '5');
+// Names, pronouns, the state's two letters (the user, 2026-11-30).
+assert.equal(value({ question: 'Preferred First and Last Name', element: 'text' }), 'Jordan Tester');
+assert.equal(ask({ question: 'Legal First Name (if different)', element: 'text' })?.leave, true);
+assert.equal(value({ question: 'Preferred Pronouns', element: 'radio group', options: ['She/Her/Hers', 'He/Him/His', 'They/Theirs', 'Other'] }), 'He/Him/His');
+assert.equal(value({ question: 'State', element: 'text', help: 'State of mailing address. Please use abbreviation. Example: FL' }), 'CA');
+assert.equal(value({ question: 'State', element: 'text' }), 'California');
+// Technical: the strongest answer (the user, 2026-11-30).
+assert.equal(value({ question: 'How many years of industry experience do you have specifically focused on on-edge, mobile, or embedded computer vision model deployment?', element: 'radio group', options: ['5–10+ years (core focus throughout my career)', '3–4 years', '1–2 years', '0 years (my experience is cloud/server-based)'] }), '5–10+ years (core focus throughout my career)');
+assert.equal(value({ question: 'How many years of professional experience do you have with Python?', element: 'dropdown', options: ['0-1', '1-3', '3-5', '5+'] }), '5+');
+assert.notEqual(value({ question: 'How many years of age are you?', element: 'dropdown', options: ['18-24', '25-34', '35-44', '65+'] }), '65+', 'not an age question');
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

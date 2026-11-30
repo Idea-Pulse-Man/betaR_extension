@@ -349,6 +349,129 @@
     return list.some((item) => item === ext || item === mime || (item.endsWith("/*") && mime.startsWith(item.slice(0, -1))));
   }
 
+  // As altv does (altv/apply-fill.js): a site's upload set-up can come late (Ashby: "… failed to upload",
+  // then "Missing entry for required field: Resume"). The file is attached once the page has settled,
+  // and given again while the site shows an upload error under it: every 4 s, 8 tries at most.
+  const SETTLE_MS = 3000;
+  const UPLOAD_TRIES = 8;
+  const RETRY_UPLOAD_MS = 4000;
+  const UPLOAD_ERROR =
+    /cannot read propert|is not a function|is undefined|upload(ing)? failed|failed to (upload|attach)|(could not|couldn't|unable to) (be )?(upload|attach)|error (uploading|attaching)/i;
+  const watched = new WeakSet();
+
+  const pageSettled = (view) => view.performance.now() > SETTLE_MS && (view.document.readyState === "complete" || view.performance.now() > 8000);
+
+  function putFile(input, file, name) {
+    const view = input.ownerDocument.defaultView || window;
+    const raw = view.atob(file.base64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    const transfer = new view.DataTransfer();
+    transfer.items.add(new view.File([bytes], name, { type: file.contentType || "application/pdf" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new view.Event("input", { bubbles: true }));
+    changed(input);
+  }
+
+  /** The field around a file box: the largest ancestor (up to 6 up) holding only this one file box. */
+  function fileField(input) {
+    let field = input.parentElement;
+    for (let depth = 0; depth < 6 && field?.parentElement && field.parentElement !== input.ownerDocument.body; depth += 1) {
+      if (field.parentElement.querySelectorAll("input[type=file]").length > 1) break;
+      // Just this question's block: not the whole form around it (other questions' fields).
+      if (field.parentElement.querySelectorAll("input:not([type=file]), textarea, select").length > 0) break;
+      field = field.parentElement;
+    }
+    return field || input;
+  }
+
+  /**
+   * A second try of the same file: React (Ashby) ignores a "change" whose value looks the same as before
+   * ("C:\fakepath\<the same name>"), so the box is emptied first (a change it sees), then given the file.
+   */
+  async function putFileAgain(input, file, name) {
+    const view = input.ownerDocument.defaultView || window;
+    input.files = new view.DataTransfer().files;
+    changed(input);
+    await wait(400);
+    putFile(input, file, name);
+  }
+
+  /** How many "<file> failed to upload" messages the page shows now (Ashby's corner toasts), counted once each. */
+  function failedToasts(doc, name) {
+    const stem = String(name || "").toLowerCase().slice(0, 24);
+    if (!stem) return 0;
+    const SELECTOR = '[role="alert"], [class*="toast" i], [class*="notification" i]';
+    const says = (el) => {
+      const words = String(el.innerText || "").toLowerCase();
+      return words.includes(stem) && UPLOAD_ERROR.test(words);
+    };
+    // A message inside another matching one (a toast's wrapper and the toast) counts once: the inner one.
+    return Array.from(doc.querySelectorAll(SELECTOR)).filter((el) => says(el) && !Array.from(el.querySelectorAll(SELECTOR)).some(says)).length;
+  }
+
+  /** The upload error in this file box's own field (not a neighbouring file box's). */
+  function fieldError(input) {
+    let node = input.parentElement;
+    for (let depth = 0; depth < 5 && node && node !== input.ownerDocument.body; depth += 1) {
+      if (node.querySelectorAll("input[type=file]").length > 1) break;
+      if (UPLOAD_ERROR.test(node.innerText || "")) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  /**
+   * Watches the field: when the site says this upload failed — a new "<file> failed to upload" message, an
+   * error in the field, or a new empty file box in its place — the file is given again (8 tries at most,
+   * 4 s apart). A message from an earlier try that stays on screen does not count again.
+   */
+  function retryWhileFailing(input, file, name, seenBefore) {
+    let field = fileField(input);
+    if (watched.has(field)) return;
+    watched.add(field);
+    const doc = input.ownerDocument;
+    // The field's label (its first line, "Resume"): Ashby rebuilds the field after a failed upload.
+    const label = String(field.innerText || "").split("\n").map((line) => line.trim()).find(Boolean)?.slice(0, 40) || "";
+    const refind = () =>
+      Array.from(doc.querySelectorAll("input[type=file]")).find((box) => {
+        const around = fileField(box);
+        return label && String(around.innerText || "").trim().startsWith(label) && !/autofill from/i.test(around.innerText || "");
+      }) || null;
+    let seen = seenBefore;
+    let tries = 1;
+    let busy = false;
+    let missing = 0;
+    const timer = setInterval(() => tick().catch(() => undefined), RETRY_UPLOAD_MS);
+    const tick = async () => {
+      if (busy) return;
+      let box = (field.isConnected ? field.querySelector("input[type=file]") : null) || (input.isConnected ? input : null);
+      if (!box) {
+        box = refind();
+        if (box) field = fileField(box);
+      }
+      // The site may take a moment to put its new upload box in: a few checks are waited out.
+      if (!box && (missing += 1) <= 4) return;
+      if (!box || tries >= UPLOAD_TRIES) {
+        clearInterval(timer);
+        watched.delete(field);
+        return;
+      }
+      const now = failedToasts(doc, name);
+      const failed = now > seen || fieldError(box) || (box !== input && !(box.files && box.files.length));
+      seen = Math.max(seen, now);
+      if (!failed) return;
+      busy = true;
+      try {
+        await putFileAgain(box, file, name);
+      } finally {
+        busy = false;
+      }
+      input = box;
+      tries += 1;
+    };
+  }
+
   /** Attaches a file as if chosen in the file picker; then checks the field kept it. */
   async function fillFile(input, file, options) {
     const name = file.fileName || "resume.pdf";
@@ -356,14 +479,10 @@
     const current = input.files?.[0]?.name;
     if (current && !options.replace) return result("skipped", current === name ? "already this answer" : "already attached");
     const view = input.ownerDocument.defaultView || window;
-    const raw = view.atob(file.base64);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
-    const transfer = new view.DataTransfer();
-    transfer.items.add(new view.File([bytes], name, { type: file.contentType || "application/octet-stream" }));
-    input.files = transfer.files;
-    input.dispatchEvent(new view.Event("input", { bubbles: true }));
-    changed(input);
+    for (let i = 0; i < 40 && !pageSettled(view); i += 1) await wait(250);
+    const before = failedToasts(input.ownerDocument, name);
+    putFile(input, file, name);
+    retryWhileFailing(input, file, name, before);
     await wait(60);
     return input.files?.[0]?.name === name ? result("filled") : result("needs", "the site didn't keep the file");
   }

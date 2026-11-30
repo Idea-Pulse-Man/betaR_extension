@@ -603,6 +603,13 @@
     throw new Error(`${site.name} had not finished answering after ${ANSWER_TIMEOUT_MS / 60_000} minutes.`);
   }
 
+  /**
+   * ChatGPT's model and thinking effort only (no message): the form questions' chat (chatgpt.js) sets
+   * "Instant" with it. A new chat keeps the last effort used, and the Resume maker leaves "Medium"
+   * thinking behind, which took minutes for the form's answers (2026-11-30). { problems }.
+   */
+  window.__romvaPickModel = (options) => pickModel(SITES.chatgpt, options || {});
+
   window.__romvaMakerAsk = async (task) => {
     try {
       const answer = await ask(task);

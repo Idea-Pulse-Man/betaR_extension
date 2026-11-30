@@ -69,6 +69,20 @@ try {
   }
   const log = await worker.evaluate(async () => JSON.stringify((await chrome.storage.local.get(null)) || {}).match(/Closed — [^"]{0,160}/)?.[0] || '');
   console.log('log:', log);
+  // Current / Most Recent Company: Airbnb (the Profile's own top job), not Apple (the tailored Resume's first).
+  const COMPANY = '17171717-1717-4171-8171-171717171717';
+  fake.bids.set(COMPANY, { id: COMPANY, number: 117, company: 'Initech', role: 'Platform Engineer', path: '/company/17', status: 'Draft', createdAt: new Date().toISOString() });
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), COMPANY);
+  let form = null;
+  let got = {};
+  for (let i = 0; i < 40; i++) {
+    await sleep(1000);
+    form ??= (await browser.pages()).find((p) => p.url().includes('/company/17'));
+    got = form ? await form.evaluate(() => ({ current: document.getElementById('current_company')?.value, recent: document.getElementById('recent_company')?.value })).catch(() => ({})) : {};
+    if (got.current && got.recent) break;
+  }
+  check(got.current === 'Airbnb', `Current Company: Airbnb (${got.current})`);
+  check(got.recent === 'Airbnb', `Most Recent Company: Airbnb (${got.recent})`);
 } catch (error) {
   console.error(error);
   failed = true;

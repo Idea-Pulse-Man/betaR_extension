@@ -3257,7 +3257,7 @@
 
   /**
    * What a required question ChatGPT left empty gets: a Yes/No (experience, skills) → Yes; a rating
-   * scale of numbers (0–5, 1–10) → the middle, rounded up. Anything else stays for you.
+   * scale or level list → the highest. Anything else stays for you.
    */
   function blankFallback(question) {
     if (!question.required || question.kind !== "question") return "";
@@ -3267,24 +3267,9 @@
       question.element === "yes/no buttons" ||
       (options.length === 2 && options.some((o) => /^yes\b/i.test(o)) && options.some((o) => /^no\b/i.test(o)));
     if (yesNo) return options.find((o) => /^yes\b/i.test(o)) || "Yes";
-    if (options.length >= 3 && options.every((o) => /^\d+$/.test(o))) {
-      // ChatGPT's own ratings on the same scale on this page (the most common one): an area it said
-      // nothing about is not rated above the ones it knows. None: the middle, rounded up.
-      const same = options.join("|");
-      const given = state.answers
-        .filter((a) => a.source === "chatgpt")
-        .map((a) => ({ a, q: state.questions.find((item) => item.id === a.id) }))
-        .filter(({ q }) => q && (q.options || []).map((o) => String(o).trim()).join("|") === same)
-        .map(({ a }) => String(answerText(a)).trim())
-        .filter((v) => options.includes(v));
-      if (given.length) {
-        const counts = new Map();
-        for (const v of given) counts.set(v, (counts.get(v) || 0) + 1);
-        return [...counts.entries()].sort((x, y) => y[1] - x[1] || Number(x[0]) - Number(y[0]))[0][0];
-      }
-      const sorted = [...options].sort((a, b) => Number(a) - Number(b));
-      return sorted[Math.ceil((sorted.length - 1) / 2)];
-    }
+    // A rating scale (0–5, 1–10) or a level list: the highest (the user, 2026-11-30: "I can do everything").
+    const top = window.BetarRules?.highestLevel?.(options);
+    if (options.length >= 3 && top) return top;
     return "";
   }
 

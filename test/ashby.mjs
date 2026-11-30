@@ -106,6 +106,7 @@ try {
     if (!job) await sleep(500);
   }
   await job.setViewport({ width: 1280, height: 1000 });
+  job.on('framenavigated', (frame) => { if (frame === job.mainFrame()) console.log('    [page] loaded again:', frame.url().slice(0, 90)); });
   // Chrome's warnings on the page (the extensions page shows betaR's own as errors).
   const warnings = [];
   job.on('console', (message) => {
@@ -237,6 +238,22 @@ try {
     const after = await worker.evaluate(async () => Object.values((await chrome.storage.session.get('answerTasks')).answerTasks?.tasks || {}).length);
     check(after === before, `not asked again in the next 70 s (${before} → ${after} ChatGPT requests)`);
   }
+  // The upload failed (blocked here): betaR gives the file again while Ashby shows the error, as altv does.
+  const uploadTries = blocked.filter((op) => /FileUpload/i.test(op)).length;
+  console.log(`
+Upload attempts (all blocked here): ${uploadTries}`);
+  if (process.env.EXPECT_UPLOAD_RETRY) {
+    const seen = await job.evaluate(() => ({
+      boxes: [...document.querySelectorAll('input[type=file]')].map((el) => {
+        let n = el;
+        for (let i = 0; i < 4 && n.parentElement; i++) n = n.parentElement;
+        return { files: el.files?.length || 0, name: el.files?.[0]?.name || '', field: (n.innerText || '').replace(/\s+/g, ' ').slice(0, 160) };
+      }),
+      alerts: [...document.querySelectorAll('[role="alert"], [class*="toast" i], [class*="error" i]')].map((el) => (el.innerText || '').replace(/\s+/g, ' ').slice(0, 120)).filter(Boolean),
+    }));
+    console.log('Upload state:', JSON.stringify(seen, null, 1));
+  }
+  if (process.env.EXPECT_UPLOAD_RETRY) check(uploadTries >= 2, `the Resume is given again after "failed to upload" (${uploadTries} attempts)`);
   // Every question at the end (those revealed by an answer too), and what each radio group shows picked.
   const finalRows = (await inTab('report')) || [];
   console.log('\nAt the end:');

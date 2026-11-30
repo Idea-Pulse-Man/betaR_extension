@@ -126,6 +126,16 @@
     if (signedOut()) throw new Unavailable('ChatGPT is not signed in in this Chrome. Click the betaR icon, then "Sign in to ChatGPT"');
     if (!(await waitFor(freshChat, 20_000))) throw new Unavailable('ChatGPT did not open a new, empty chat.');
 
+    // Instant, not the thinking effort the Resume maker left behind ("Medium" took minutes, 2026-11-30).
+    // Whatever cannot be chosen stays as it is.
+    if (window.__romvaPickModel) {
+      try {
+        await Promise.race([window.__romvaPickModel({ effort: 'instant' }), sleep(15_000)]);
+      } catch {
+        // asked as it is
+      }
+    }
+
     const marker = `Request ${crypto.randomUUID()}`;
     const assistantsBefore = document.querySelectorAll(ASSISTANT).length;
     fill(editor, `${message}\n\n${marker}`);
