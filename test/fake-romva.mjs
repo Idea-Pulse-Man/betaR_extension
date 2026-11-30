@@ -223,6 +223,46 @@ JOB_PAGES['/company/17'] = page(
   <button type="submit">Submit Application</button>
 </form>`,
 );
+// A school search, as Ashby's Education entry (2026-11-30): type, then pick from the list; the
+// Profile's "University of California - Berkeley" (with a dash) finds nothing, as on the real form.
+JOB_PAGES['/school/18'] = page(
+  'Data Engineer at Hooli',
+  `<h1>Data Engineer</h1><form id="application" action="/school/18/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <fieldset><legend>Education</legend>
+  <label for="school">School *</label>
+  <input id="school" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="school-list" placeholder="Search schools..." autocomplete="off" required>
+  <ul id="school-list" role="listbox" hidden></ul>
+  <input type="hidden" id="school_value" name="school_value">
+  </fieldset>
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+const SCHOOLS = ['University of California, Berkeley', 'UC Berkeley Extension', 'Berkeley City College', 'Berkeley College', 'University of California, Davis', 'University of California, Los Angeles'];
+const box = document.getElementById('school');
+const list = document.getElementById('school-list');
+const show = () => {
+  const q = box.value.trim().toLowerCase();
+  list.innerHTML = '';
+  // The search matches whole words in order, as a school search does: "university of california - berkeley" finds nothing.
+  const hits = q.length < 2 ? [] : SCHOOLS.filter((s) => s.toLowerCase().replace(/,/g, '').includes(q.replace(/,/g, '')));
+  for (const name of hits) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.textContent = name;
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); box.value = name; document.getElementById('school_value').value = name; list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+    li.addEventListener('click', () => { box.value = name; document.getElementById('school_value').value = name; list.hidden = true; });
+    list.appendChild(li);
+  }
+  list.hidden = !hits.length;
+  box.setAttribute('aria-expanded', String(Boolean(hits.length)));
+};
+box.addEventListener('input', show);
+box.addEventListener('focus', show);
+</script>`,
+);
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
 JOB_PAGES['/sent/16'] = page(
   'Customer Success Manager, Mid-Market',

@@ -125,6 +125,31 @@
     const parts = text(full).split(/\s+/).filter(Boolean);
     return { first: parts[0] || "", last: parts.length > 1 ? parts[parts.length - 1] : "" };
   };
+  /**
+   * The school in the words school lists use, best first (as altv's SCHOOL_ANSWERS / SCHOOL_SEARCHES):
+   * "University of California - Berkeley" → "University of California, Berkeley", "…-Berkeley",
+   * "UC Berkeley", "… at Berkeley", "University of California". A school search (Ashby's "Search
+   * schools…") is typed with these in turn until its list shows the school. Never a bare "Berkeley"
+   * (Berkeley College, Berkeley City College).
+   */
+  function schoolWords(name) {
+    const n = text(name);
+    if (!n) return [];
+    const words = [];
+    const uc = n.match(/^university of california\s*(?:[-–,]|\bat\b)?\s*(.+)$/i);
+    if (uc) {
+      const campus = uc[1].trim();
+      words.push(`University of California, ${campus}`, `University of California-${campus}`, `UC ${campus}`, `University of California at ${campus}`, n, "University of California");
+    } else {
+      words.push(n.replace(/\s+[-–]\s+/g, ", "), n, n.replace(/\s+[-–]\s+/g, " "));
+    }
+    return [...new Set(words.filter(Boolean))];
+  }
+  const schoolAnswer = (name) => {
+    const [value, ...alternatives] = schoolWords(name);
+    return value ? { value, alternatives, key: "school" } : null;
+  };
+
   /** "Nanyang Technological University (NTU) (2012-2016)" → "Nanyang Technological University (NTU)". */
   const school = (value) => text(value).replace(/\s*\(\s*\d{4}\s*[-–]\s*(\d{4}|present)\s*\)\s*$/i, "");
 
@@ -433,7 +458,7 @@
     // Education dates / school / degree / major from structured profile.education (legacy university line fallback).
     const edu = profileEducation(profile);
     if (/education/i.test(String(question.section || "")) && question.kind === "question") {
-      if (/\b(school|university|college|institution)\b/.test(q)) return answer(edu.school, "school");
+      if (/\b(school|university|college|institution)\b/.test(q)) return schoolAnswer(edu.school);
       if (/^degree$|degree name|degree type/.test(q)) return answer(edu.degree, "degree");
       if (/field of study|major|discipline|concentration/.test(q)) return answer(edu.major, "major");
       if (/\bgpa\b|overall result|grade point/.test(q)) return answer(edu.gpa, "gpa");
@@ -538,7 +563,7 @@
       const alts = [city, state && city ? `${city}, ${state}, United States` : "", state && city ? `${city}, ${state}, USA` : ""].filter(Boolean);
       return answer(place, "location", alts);
     }
-    if (/\b(school|university|college)\b/.test(q) && !/high school/.test(q)) return answer(edu.school, "school");
+    if (/\b(school|university|college)\b/.test(q) && !/high school/.test(q)) return schoolAnswer(edu.school);
     if ((/^degree$|degree name|degree type/.test(q) || style === "degree") && edu.degree) return answer(edu.degree, "degree");
     if (/field of study|major|discipline|concentration/.test(q) && edu.major) return answer(edu.major, "major");
     return null;

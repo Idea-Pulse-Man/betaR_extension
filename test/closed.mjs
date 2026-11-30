@@ -83,6 +83,19 @@ try {
   }
   check(got.current === 'Airbnb', `Current Company: Airbnb (${got.current})`);
   check(got.recent === 'Airbnb', `Most Recent Company: Airbnb (${got.recent})`);
+  // School: typed in the words school lists use, then picked (UC Berkeley, never an Extension / City College).
+  const SCHOOL = '18181818-1818-4181-8181-181818181818';
+  fake.bids.set(SCHOOL, { id: SCHOOL, number: 118, company: 'Hooli', role: 'Data Engineer', path: '/school/18', status: 'Draft', createdAt: new Date().toISOString() });
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), SCHOOL);
+  let schoolPage = null;
+  let picked = '';
+  for (let i = 0; i < 45; i++) {
+    await sleep(1000);
+    schoolPage ??= (await browser.pages()).find((p) => p.url().includes('/school/18'));
+    picked = schoolPage ? await schoolPage.evaluate(() => document.getElementById('school_value')?.value || '').catch(() => '') : '';
+    if (picked) break;
+  }
+  check(picked === 'University of California, Berkeley', `School picked from the list: University of California, Berkeley (${picked || 'nothing picked'})`);
 } catch (error) {
   console.error(error);
   failed = true;

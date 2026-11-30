@@ -1044,10 +1044,15 @@
         last = { choices: null, text };
         continue;
       }
-      const index = matchIndex(choices.map(rawText), wanted, alternatives);
+      // Never a school's Extension, summer session or a City College for the school itself (altv's
+      // schoolOption: UC Berkeley, never "UC Berkeley Extension" or "Berkeley City College").
+      const offTarget = (label) => /\b(extension|summer (session|sessions|program)|city college)\b/i.test(label) && !/\b(extension|summer|city college)\b/i.test(`${wanted} ${text}`);
+      const labels = choices.map((option) => (offTarget(rawText(option)) ? "" : rawText(option)));
+      const index = matchIndex(labels, wanted, alternatives);
       if (index >= 0) return { choices, index, text };
       // Prefer the first suggestion when the typed city is a prefix of it (Ashby "Austin, TX, USA").
       const prefix = choices.findIndex((option) => {
+        if (offTarget(rawText(option))) return false;
         const label = norm(rawText(option));
         return [wanted, text, ...(alternatives || [])].some((candidate) => {
           const c = norm(candidate);
