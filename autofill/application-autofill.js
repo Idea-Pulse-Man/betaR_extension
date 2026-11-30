@@ -2512,7 +2512,8 @@
     const format =
       candidate +
       "\n\n=== ANSWER FORMAT (required) ===\n" +
-      "Reply with JSON only, in exactly this shape, one item for every question id above (no other keys, no markdown):\n" +
+      // In one code block, as altv asks (altv/helpers.js): ChatGPT's reply is then easy to tell from the prompt.
+      "Reply with only this JSON, in one code block, in exactly this shape, one item for every question id above (no other keys):\n" +
       `{"applicationId": ${JSON.stringify(String(application.id))}, "answers": [{"id": "<question id>", "value": "<string, or array of option labels>", "confidence": "high"}]}`;
     return withSkipPreviousChat(body + format);
   }

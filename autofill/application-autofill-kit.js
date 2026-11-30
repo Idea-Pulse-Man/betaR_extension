@@ -16,7 +16,7 @@ Profile:
 Questions (answers are empty — fill each one to match its element and answerStyle):
 {questions_json}
 
-Return JSON only, no markdown, in this shape:
+Reply with only this JSON, in one code block, in this shape:
 {"applicationId": APPLICATION_ID, "answers": [{"id": "<question id>", "value": "<string, or array of option labels>", "confidence": "high"}]}
 
 Rules:
