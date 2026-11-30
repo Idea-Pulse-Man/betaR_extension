@@ -454,7 +454,7 @@ export function startFake() {
   const calls = [];
   let base = '';
   /** A job's link: on its own host (mapped here by the test) or on this server. */
-  const urlOf = (b) => (b.host ? `http://${b.host}:${new URL(base).port}${b.path}` : base + b.path);
+  const urlOf = (b) => b.url || (b.host ? `http://${b.host}:${new URL(base).port}${b.path}` : base + b.path);
 
   const json = (res, status, data) => {
     res.writeHead(status, { 'content-type': 'application/json' });

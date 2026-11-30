@@ -1012,7 +1012,12 @@
           const answerStyle =
             element === "file"
               ? "leave empty"
-              : type === "password" || auto === "new-password" || auto === "current-password" || /\bpassword\b/i.test(words) || /(^|[-_[])password/i.test(fieldName)
+              : type === "password" ||
+                  auto === "new-password" ||
+                  auto === "current-password" ||
+                  // Not "a link to your portfolio and the password to access it" (a text box).
+                  (/\bpassword\b/i.test(words) && !/portfolio|portofolio|protfolio|protfilio|porfolio|\blink\b|\burl\b|website|access it/i.test(words)) ||
+                  /(^|[-_[])password/i.test(fieldName)
                 ? "password"
                 : type === "email" || auto === "email" || auto === "username" || /^e-?mail\b/i.test(words) || /(^|[-_[])email/i.test(fieldName)
                   ? "email"

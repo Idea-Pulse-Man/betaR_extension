@@ -150,6 +150,29 @@ assert.equal(ask({ question: 'Why do you want to work here?', element: 'long tex
 assert.equal(ask({ question: 'I agree to the terms', kind: 'agreement' }), null, "agreements are JobMach's");
 assert.equal(R.isMarketingOptIn({ question: 'Send me news about future job opportunities' }), true);
 assert.equal(R.isMarketingOptIn({ question: 'I agree to the privacy policy' }), false);
+
+// 1.8.0 (Ashby): puzzles are never answered, ChatGPT is sent the question without "without using AI".
+assert.equal(R.isPuzzle({ question: 'Please provide a string whose sha256 hash starts with “walrus”, case-insensitively in base 64.' }), true);
+assert.equal(R.isPuzzle({ question: 'Question' }), true, 'a box named only "Question": what it asks is in the page');
+assert.equal(R.isPuzzle({ question: 'In the above question, we ask you to figure out a secret to prove two things: (1) that you are not a bot' }), true);
+assert.equal(R.isPuzzle({ question: 'What is your experience with hash maps and caching?' }), false);
+assert.equal(R.isPuzzle({ question: "Anything else you'd like us to know?" }), false);
+assert.equal(
+  R.withoutAiWording('In your own words, without using AI, please tell us: What is a web infrastructure technology you particularly like? Aim for 2-4 paragraphs.'),
+  'In your own words, please tell us: What is a web infrastructure technology you particularly like? Aim for 2-4 paragraphs.',
+);
+assert.equal(R.withoutAiWording('Why do you want to join us? Please do not use ChatGPT or other AI tools to answer this.'), 'Why do you want to join us?');
+assert.equal(R.withoutAiWording('Describe a hard bug you fixed (no AI please).'), 'Describe a hard bug you fixed.');
+assert.equal(R.withoutAiWording('AI-generated answers will be disqualified. What motivates you?'), 'What motivates you?');
+assert.equal(R.withoutAiWording('How do you use AI tools like Copilot in your daily work?'), 'How do you use AI tools like Copilot in your daily work?', 'a question about AI stays');
+// The cover letter goes in "Anything else?" only when the form has no cover letter field.
+const anything = { question: "Anything else you'd like us to know?", element: 'long text' };
+assert.equal(value(anything), 'Dear team, I would love to join.');
+assert.equal(R.answer({ kind: 'question', options: [], ...anything }, ruleProfile, { questions: [anything, { question: 'Cover Letter', element: 'file' }] }), null);
+// Ashby wordings: payroll location, sponsorship, a referrer's name.
+assert.equal(value({ question: 'Where do you plan on working from (for payroll tax purposes)?', element: 'text' }), 'Millbrae, California');
+assert.equal(value({ question: 'Do you currently or will you in the future require visa sponsorship to continue working in the country in which this role is located in?', ...yn }), 'No');
+assert.equal(ask({ question: 'Has someone at Linear referred you for this role? If so, please include their name here', element: 'text' })?.leave, true);
 assert.equal(R.isMarketingOptIn({ question: 'I agree to receive text messages about my application' }), false);
 console.log('ok   answer rules: remote, dates, referrals, citizenship, clearance, education, consents, age, communities, cover letter');
 

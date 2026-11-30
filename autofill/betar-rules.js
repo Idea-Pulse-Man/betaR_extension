@@ -281,11 +281,19 @@
       return answer(element === 'number' ? digits : remote.hourlyRate, 'hourlyRate');
     }
 
+    // ---- Where you will work from (payroll tax): the Profile's place.
+    if (/where (do|will) you (plan (on|to) )?(be )?(work|working|live|living|based|located) from|(work|working) from (for|for the purposes? of) payroll|payroll tax/.test(q) && text(profile.state)) {
+      const full = text(profile.state);
+      const st = STATES[norm(full)] || '';
+      const city = text(profile.city);
+      return answer(city ? `${city}, ${full}` : full, 'workFrom', [full, st, city && st ? `${city}, ${st}` : '', 'United States', 'US', 'USA'].filter(Boolean));
+    }
+
     // ---- This company, referrals
     if (/were you referred|referred by (an? )?(current )?(employee|someone|a friend)|employee referral\b|did (someone|an employee) refer you/.test(q) && (yesNo || choice)) {
       return fixed('referred', 'No', ['No, I was not referred', 'Not referred']);
     }
-    if (/(referr(er|al|ing)('s)? (full )?(name|e-?mail)|who referred you|name of (the )?(person|employee|individual|colleague) who referred)/.test(q)) {
+    if (/(referr(er|al|ing)('s)? (full )?(name|e-?mail)|who referred you|name of (the )?(person|employee|individual|colleague) who referred|referred you\b.{0,80}\b(their|his|her|the) (full )?name)/.test(q) && !(yesNo || choice)) {
       return question.required && textBox ? answer('N/A', 'referrer') : LEAVE;
     }
     // People at this company (not "Do you know how to work with Python?").
@@ -300,7 +308,7 @@
     }
 
     // ---- Work authorization, citizenship, clearance
-    if (/\b(do|will) you (now,? or in the future,? )?(require|need)\b[^?]{0,80}\b(authori[sz]ation|work permit|visa|sponsorship)\b/.test(q) && (yesNo || choice)) {
+    if (/\b(do|will) you (now|currently|presently)?,?( or)?( will you)? ?(now,? or in the future,? |in the future,? )?(require|need)\b[^?]{0,80}\b(authori[sz]ation|work permit|visa|sponsorship)\b/.test(q) && (yesNo || choice)) {
       return answer(qa.needsSponsorship === 'Yes' ? 'Yes' : 'No', 'requiresAuthorization');
     }
     if (/source of (your )?right to work|basis (of|for) (your )?(right|eligibility|authori[sz]ation) to work/.test(q) && usCitizen) {
@@ -385,8 +393,78 @@
     if (/cover letter/.test(q) && element === 'long text' && text(profile.cover_letter_text)) {
       return answer(profile.cover_letter_text, 'coverLetter');
     }
+    // No cover letter box or upload on the form: the cover letter goes in its "Anything else?" box.
+    if (element === 'long text' && text(profile.cover_letter_text) && isAnythingElse(q) && !hasCoverLetterField(context.questions)) {
+      return answer(profile.cover_letter_text, 'coverLetter');
+    }
     return null;
   }
 
-  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, LEAVE };
+  /** "Anything else you'd like us to know?", "Additional information", a message to the hiring team. */
+  function isAnythingElse(q) {
+    return (
+      /\banything else\b|\badditional (information|info|comments?|details|notes?)\b|\bis there anything\b|\bmessage to (the )?(hiring|recruit)|\bnote to (the )?(hiring|recruit)|^(comments?|notes?|message)\??$/.test(q) &&
+      q.length <= 160
+    );
+  }
+
+  /** The form has a cover letter field of its own (an upload or a text box). */
+  function hasCoverLetterField(questions) {
+    return (questions || []).some((item) => /cover\s*letter/i.test(text(item?.question)));
+  }
+
+  /**
+   * A test, not a question: "a string whose sha256 hash starts with 'walrus' in base 64", a checksum,
+   * a proof of work. Left empty and never sent to ChatGPT (a required one is left for you).
+   */
+  function isPuzzle(question) {
+    const q = norm(question?.question);
+    return (
+      (/\b(sha-?(1|224|256|384|512)|md5|hash(es|ed)?|checksum|proof[- ]of[- ]work|nonce|base ?64|hexadecimal|hex digest)\b/.test(q) &&
+        /\b(string|value|input|text|starts? with|begins? with|ends? with|prefix|suffix|compute|calculate|find|provide|decode|encode|whose)\b/.test(q)) ||
+      // "figure out a secret to prove you are not a bot", a riddle, a captcha, and questions about it.
+      /\bnot a bot\b|\bprove (that )?you('re| are) (a )?(human|not a bot|real)\b|\b(figure out|work out|find|decode|crack|solve|uncover)( the| a| this| our)? (secret|hidden|puzzle|riddle|cipher|code word)\b|\bpuzzle\b|\briddle\b|\bcaptcha\b/.test(q) ||
+      // A box named only "Question" / "Answer": what it asks is around it on the page (code, a picture).
+      /^(question|answer|response|your answer)\s*\d*[:?]?$/.test(q)
+    );
+  }
+
+  const AI_WORDS = String.raw`(?:ai|a\.i\.|artificial intelligence|gen(?:erative)? ?ai|chat ?gpt|gpt(?:-?\d)?|llms?|large language models?|copilot|claude|gemini)`;
+  const AI_RE = new RegExp(String.raw`\b${AI_WORDS}\b`, 'i');
+  /** ", without using AI,", "without the help of ChatGPT or other AI tools" (inside a sentence). */
+  const WITHOUT_AI = new RegExp(
+    String.raw`,?\s*\b(?:and |but )?(?:without|with no|no)\s+(?:the\s+)?(?:use of|using|use|help(?: of| from)?|assistance(?: of| from)?|relying on|any)?\s*(?:any\s+)?(?:help from\s+)?${AI_WORDS}(?:[- ](?:generated|written|tools?|assistance|assistants?|models?|help))?(?:\s*(?:,|or|and|\/)\s*(?:any\s+)?(?:other\s+)?${AI_WORDS}?\s*(?:tools?|assistants?|models?|chatbots?|similar(?: tools)?)?)*\s*,?`,
+    'gi',
+  );
+  /**
+   * The question as ChatGPT is sent it: the words telling the person not to use AI taken out
+   * ("In your own words, without using AI, please tell us: …" → "In your own words, please tell us: …";
+   * "Please do not use ChatGPT to answer this." dropped). The form's own question is not changed.
+   */
+  function withoutAiWording(value) {
+    const original = text(value);
+    if (!AI_RE.test(original)) return original;
+    // A whole sentence about not using AI (never the sentence asking the question).
+    const sentences = original.split(/(?<=[.!?])\s+/);
+    const kept = sentences.filter(
+      (sentence) =>
+        !(
+          AI_RE.test(sentence) &&
+          !/\?\s*$/.test(sentence) &&
+          /\b(do not|don't|dont|please don't|no|not|avoid|refrain|prohibited|disqualif\w*|detect\w*|flag\w*|reject\w*|generated|written by|without)\b/i.test(sentence) &&
+          sentence.replace(WITHOUT_AI, ' ').replace(/\b(please|do not|don't|dont|not|no|use|using|used|to|answers?|answering|responses?|respond|this|these|that|questions?|any|tools?|or|and|other|will|be|is|are|generated|written|by|with|disqualif\w*|reject\w*|detect\w*|flag\w*|prohibited|allowed|permitted|avoid|refrain|from|we|you|your|may|can|lead)\b/gi, '').replace(AI_RE, '').replace(/[\s.,!:;()-]/g, '').length < 25
+        ),
+    );
+    const out = (kept.length ? kept.join(' ') : original)
+      .replace(/\s*\((?=[^)]*\b(?:ai|a\.i\.|chat ?gpt|gpt|llms?)\b)[^)]*\)/gi, '')
+      .replace(WITHOUT_AI, ', ')
+      .replace(/\s*,\s*([,:;.?!])/g, '$1')
+      .replace(/^\s*[,;:]\s*/, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\s+([,:;.?!])/g, '$1')
+      .trim();
+    return out || original;
+  }
+
+  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, isPuzzle, withoutAiWording, isAnythingElse, LEAVE };
 })();

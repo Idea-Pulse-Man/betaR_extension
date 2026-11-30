@@ -51,8 +51,15 @@ On the dashboard's **Auto apply** tab, press **Start**.
      answers and the questions and answers for every site), the agreement tick
      boxes, and attaches the **Resume** and **cover letter** PDFs from
      romva.space.
-  2. Required questions still empty go to **ChatGPT** (a small window opens
-     and closes by itself) with the job post, the Resume and the Profile.
+  2. Questions still empty go to **ChatGPT** (a small window opens and
+     closes by itself) with the job post, the Resume and the Profile: the
+     required ones and, like altv, the optional ones too (never links, names,
+     contact details, an X handle or a referrer's name: those stay empty).
+     Wording such as "without using AI" is left out of what ChatGPT is sent.
+     **Puzzles** ("a string whose sha256 hash starts with…", "figure out the
+     secret", a box named only "Question") are left empty; a required one is
+     left for you. A form with no cover letter field gets the cover letter
+     in its "Anything else you'd like us to know?" box.
   3. betaR presses **Next**, and **Submit** when the job site is on
      **Auto-submit** (Defaults tab). A site in **Dry run** is filled page by
      page and left for you at its final Submit, with a report of what went in

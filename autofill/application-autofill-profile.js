@@ -484,7 +484,8 @@
       return answer(firstOf(profile.work_emails), "email");
     }
     // Create-account / sign-in password (and Confirm password) from the profile default.
-    if (style === "password" || question.element === "password" || /\bpassword\b/.test(q)) {
+    // Not "a link to your portfolio and the password to access it": the account password goes only in a password box.
+    if (style === "password" || question.element === "password" || (/\bpassword\b/.test(q) && !/portfolio|portofolio|protfolio|protfilio|porfolio|\blink\b|\burl\b|website|figma|behance|dribbble|access it/.test(q))) {
       const password = text(qa.defaultPassword);
       return password ? answer(password, "defaultPassword") : null;
     }
@@ -494,8 +495,10 @@
     // LinkedIn: always the profile's (betaR: confirmed answer — also an optional LinkedIn box).
     if (/linkedin/.test(q)) return text(profile.linkedin) ? answer(profile.linkedin, "linkedin") : null;
     // betaR: a portfolio / personal website box gets the website; GitHub / GitLab / code repository the GitHub link.
-    if (/portfolio|personal (website|site)|^website\b|your website/.test(q) && text(profile.website)) return answer(profile.website, "website");
-    if (/github|gitlab|portfolio|personal (website|site)|code repository/.test(q)) return answer(profile.github_url, "github");
+    // (Forms misspell it: "protfilio", "portofolio".)
+    const portfolio = /portfolio|portofolio|protfolio|protfilio|portfilio|porfolio/.test(q);
+    if ((portfolio || /personal (website|site)|^website\b|your website/.test(q)) && text(profile.website)) return answer(profile.website, "website");
+    if (portfolio || /github|gitlab|personal (website|site)|code repository/.test(q)) return answer(profile.github_url, "github");
     // Street address, never a second line (apartment, suite, unit).
     if (/^(street )?address( line 1)?$|street address|^address\b/.test(q) && !choice && !/line\s*2|address2|apartment|\bapt\b|suite|\bunit\b/.test(q)) return answer(profile.address, "address");
     if (/zip|postal/.test(q)) return answer(profile.postal_code, "postalCode");

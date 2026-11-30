@@ -1927,6 +1927,34 @@
     return state.questions.filter((question) => askableKind(question) && question.required && !onPage(question) && answerFor(question)?.source !== "you");
   }
 
+  /** A test, not a question ("a string whose sha256 hash starts with…"): left empty, never sent to ChatGPT. */
+  const isPuzzle = (question) => Boolean(window.BetarRules?.isPuzzle?.(question));
+  /**
+   * An optional box ChatGPT should not make up: links, names, pronouns, contact details, a referrer,
+   * and the boxes betaR's rules keep empty (home phone, other citizenships, other languages).
+   */
+  const OWN_DETAILS =
+    /\b(url|link|linkedin|github|gitlab|portfolio|website|web site|blog|twitter|x\.com|x handle|instagram|facebook|social|pronouns?|middle name|preferred (first )?name|nickname|maiden|suffix|address|street|zip|postal|e-?mail|phone|mobile|referr(er|al|ed)|employee id|ssn|social security|date of birth|birth ?date)\b/i;
+  function optionalToAsk(question) {
+    if (["email", "phone", "first name", "last name", "full name", "password", "date"].includes(question.answerStyle)) return false;
+    // "X" alone: the X (Twitter) profile.
+    if (OWN_DETAILS.test(question.question || "") || /^\s*x\s*(\(.*\))?\s*:?\s*$/i.test(question.question || "")) return false;
+    const profile = state.source?.profile;
+    if (profile && window.BetarRules?.answer?.(question, profile, { questions: state.questions, job: state.source?.job })?.leave) return false;
+    return true;
+  }
+  /** Questions ChatGPT answers by itself (like altv): every required one and the optional ones it may answer, never puzzles. */
+  function leftToAsk(list = state.questions) {
+    return list.filter(
+      (question) =>
+        askableKind(question) &&
+        !isPuzzle(question) &&
+        (question.required || optionalToAsk(question)) &&
+        !onPage(question) &&
+        answerFor(question)?.source !== "you",
+    );
+  }
+
   // ---------- Answers from the profile
 
   /** The profile answers come from: the matched job's profile, or else the one picked in the Bid tab. */
@@ -2858,7 +2886,9 @@
   const promptQuestions = (list) =>
     list.map((item) => {
       const { id, question, required, element, answerStyle, options, maxLength, placeholder } = item;
-      const out = { id, question, required, element, answerStyle, options, maxLength, placeholder, answer: "" };
+      // betaR: "without using AI" and the like are left out of what ChatGPT reads.
+      const asked = window.BetarRules?.withoutAiWording?.(question) || question;
+      const out = { id, question: asked, required, element, answerStyle, options, maxLength, placeholder, answer: "" };
       const parent = parentOf(item);
       if (parent) {
         // Asked together: point at it. Otherwise: the answer it has.
@@ -3234,7 +3264,7 @@
     const fromKnown = added.filter((question) => knownNow(question));
     if (fromKnown.length) await applyAnswers({ only: (question) => fromKnown.includes(question), quiet: true });
     renderList();
-    const left = added.filter((question) => askableKind(question) && question.required && !onPage(question) && answerFor(question)?.source !== "you");
+    const left = leftToAsk(added);
     if (left.length && state.match?.ok && !state.revealAsked) {
       state.revealAsked = true;
       await askChatGpt(withFollowUps(left), { lead: `${left.length} new question${left.length === 1 ? "" : "s"} appeared.` });
@@ -3636,16 +3666,19 @@
       startProgress("Filling what is already known");
       await applyAnswers({ only: knownNow, quiet: true });
     }
-    let left = requiredLeft();
+    let left = leftToAsk();
     if (!left.length) {
       await pickUpRevealed();
-      left = state.revealAsked ? [] : requiredLeft();
+      left = state.revealAsked ? [] : leftToAsk();
     }
     const required = state.questions.filter((question) => question.required).length;
-    const optionalOpen = state.questions.filter((question) => askableKind(question) && !question.required && !onPage(question)).length;
-    const optionalNote = optionalOpen ? ` ${optionalOpen} optional question${optionalOpen === 1 ? " is" : "s are"} left: tick ${optionalOpen === 1 ? "it" : "them"} to ask ChatGPT.` : "";
+    const optionalOpen = state.questions.filter((question) => askableKind(question) && !question.required && !onPage(question) && !isPuzzle(question)).length;
+    const puzzles = state.questions.filter((question) => isPuzzle(question) && !onPage(question)).length;
+    const optionalNote =
+      (optionalOpen ? ` ${optionalOpen} optional question${optionalOpen === 1 ? " is" : "s are"} left (links, names, contact details): tick ${optionalOpen === 1 ? "it" : "them"} to ask ChatGPT.` : "") +
+      (puzzles ? ` ${puzzles} puzzle${puzzles === 1 ? "" : "s"} (a hash or code test) left empty.` : "");
     const noProfile = state.source ? "" : " No profile to fill from: paste the Romva token in the betaR dashboard.";
-    if (!left.length) {
+    if (!left.length || (!matched?.ok && !left.some((question) => question.required))) {
       stopProgress();
       renderList();
       void saveAnswersForJob();
@@ -3656,8 +3689,8 @@
       stopProgress();
       renderList();
       setStatus(matched?.reason === "no_resume_json"
-        ? `${fillSummary()}.${importNote()} This job's tailored resume isn't built yet, so ChatGPT can't answer the ${left.length} required question${left.length === 1 ? "" : "s"} left.${noProfile}`
-        : `${fillSummary()}.${importNote()} Pick the job above to have ChatGPT answer the ${left.length} required question${left.length === 1 ? "" : "s"} left.${noProfile}`);
+        ? `${fillSummary()}.${importNote()} This job's tailored resume isn't built yet, so ChatGPT can't answer the ${left.length} question${left.length === 1 ? "" : "s"} left.${noProfile}`
+        : `${fillSummary()}.${importNote()} Pick the job above to have ChatGPT answer the ${left.length} question${left.length === 1 ? "" : "s"} left.${noProfile}`);
       return;
     }
     await askChatGpt(withFollowUps(left), { lead: `${fillSummary()}.` });
