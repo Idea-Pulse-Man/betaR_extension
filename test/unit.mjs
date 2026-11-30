@@ -237,6 +237,19 @@ assert.equal(value({ question: 'Do you have any relatives or family members curr
 assert.equal(value({ question: 'Do any of your family members live in or work at our offices?', ...yn }), 'No');
 assert.equal(value({ question: 'Are you related to anyone who works at Yelp?', ...yn }), 'No');
 assert.equal(value({ question: 'Do you know anyone who currently works at Yelp?', ...yn }), 'No');
+// Current company: the real one (the user, 2026-11-30), not the tailored Resume's first company.
+assert.equal(profileFor({ currentCompany: 'Apple', profileCompany: 'Airbnb' }, normalizeAnswers({}), 'p1').current_company, 'Airbnb', "the Profile's own job, not the Resume's");
+assert.equal(profileFor({ currentCompany: 'Apple' }, { ...normalizeAnswers({}), personal: { currentCompany: 'Airbnb' } }, 'p1').current_company, 'Airbnb', 'set on the Defaults tab');
+assert.equal(profileFor({ currentCompany: 'Apple' }, normalizeAnswers({}), 'p1').current_company, 'Apple', 'an older romva.space: what it sends');
+{
+  globalThis.window ??= globalThis;
+  await import('../autofill/application-autofill-profile.js');
+  const P = globalThis.JobStrikeProfileAnswers;
+  const real = profileFor({ fullName: 'Jordan Tester', currentCompany: 'Apple', profileCompany: 'Airbnb' }, normalizeAnswers({}), 'p1');
+  for (const question of ['Current Company', 'Current employer', 'Most recent employer', 'Where do you currently work?', 'Company name']) {
+    assert.equal(P.answerFromProfile({ id: 'c', kind: 'question', element: 'text', question, options: [] }, real, {}, { questions: [] })?.value, 'Airbnb', question);
+  }
+}
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

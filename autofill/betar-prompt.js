@@ -70,7 +70,7 @@
     const details = [
       text(p.full_name),
       text(more.suffix) && `name suffix: ${text(more.suffix)}`,
-      `current company / current employer: ${text(p.current_company) || 'see the Resume'}${text(p.current_title) ? ` (current title: ${text(p.current_title)})` : ''}`,
+      `current company / current employer: ${text(p.current_company) || 'see the Resume'}${text(p.current_company) ? ', whatever the Resume lists first' : ''}${text(p.current_title) ? ` (current title: ${text(p.current_title)})` : ''}`,
       `lives in ${place} (current location)`,
       text(p.phone_numbers?.[0]) && `phone: ${text(p.phone_numbers[0])}`,
       text(p.linkedin) && `LinkedIn: ${text(p.linkedin)}`,

@@ -248,6 +248,7 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
   const email = mine('email') || String(a.email ?? '').trim();
   const phone = mine('phone') || String(a.phone ?? '').trim();
   const website = mine('website') || set.links.website || String(a.website ?? '');
+  const currentCompany = mine('currentCompany') || String(a.profileCompany || a.currentCompany || '').trim();
   return {
     id: profileId || 'romva',
     full_name: fullName,
@@ -265,9 +266,11 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
     linkedin: mine('linkedin') || set.links.linkedin || String(a.linkedin ?? ''),
     github_url: mine('github') || set.links.github || String(a.github ?? '') || String(a.website ?? ''),
     website,
-    current_company: String(a.currentCompany ?? ''),
-    currentCompany: String(a.currentCompany ?? ''),
-    current_title: String(a.currentTitle ?? ''),
+    // The real current job (the user, 2026-11-30): set here, else the Profile's own top job on romva.space,
+    // else (an older romva.space) the one its tailored Resume lists first.
+    current_company: currentCompany,
+    currentCompany,
+    current_title: String(a.profileTitle || a.currentTitle || ''),
     application_answers: {
       questions,
       eeo: { ...set.eeo },

@@ -70,6 +70,7 @@ export const PERSONAL_FIELDS = [
   { key: 'linkedin', label: 'LinkedIn' },
   { key: 'github', label: 'GitHub', optional: true },
   { key: 'website', label: 'Portfolio / website', optional: true },
+  { key: 'currentCompany', label: 'Current company', optional: true, hint: "Empty: the Profile's current job on romva.space (never another company from a tailored Resume)" },
 ];
 
 /** The Profile's personal info, from romva.space's Profile (GET /api/profiles/:id → profile) or an application's applicant. */
