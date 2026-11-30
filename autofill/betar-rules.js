@@ -164,7 +164,11 @@
     const usCitizen = yes(qa.usCitizen);
     const section = norm(question.section);
     const shared = profile.application_answers || {};
-    const asks = /^(are|do|did|does|have|has|had|were|was|will|would|is|can|could|should)\b/i.test(text(question.question)) && text(question.question).length <= 250;
+    const asks =
+      /^(are|do|did|does|have|has|had|were|was|will|would|is|can|could|should)\b/i.test(text(question.question)) &&
+      text(question.question).length <= 250 &&
+      // Not an instruction that starts like a question: "Do your best to convince us…".
+      !/^do (your|the|a|an|it|this|that|so|tell|share|explain|describe)\b|\b(convince|explain|describe|elaborate|tell us|share with us|in a few sentences|paragraphs?)\b/i.test(text(question.question));
     // Curly quotes as straight ones, for the Q&A's words ("driver’s license").
     const ctx = { q: q.replace(/[‘’]/g, "'"), yesNoLike: yesNo || (choice && options.some((o) => /^(yes|no)\b/i.test(o.trim()))) || (textBox && asks) };
     const asked = !question.kind || question.kind === 'question';
@@ -463,7 +467,9 @@
       .replace(/\s{2,}/g, ' ')
       .replace(/\s+([,:;.?!])/g, '$1')
       .trim();
-    return out || original;
+    // Nothing taken out (only spaces moved): the form's own wording, exactly.
+    const squash = (value) => value.replace(/\s+/g, '');
+    return out && squash(out) !== squash(original) ? out : original;
   }
 
   window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, isPuzzle, withoutAiWording, isAnythingElse, LEAVE };

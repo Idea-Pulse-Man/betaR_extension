@@ -722,7 +722,12 @@ async function tickJob(job) {
   // This page is filled.
   await studyPage(job, siteId, autofill.fingerprint);
   if (job.mode !== 'auto') {
-    setStep(job, 'Filled: check the form and submit it');
+    setStep(job, autofill.gptFailed ? `Filled, but ChatGPT could not answer (${autofill.gptFailed}): type those answers, then submit` : 'Filled: check the form and submit it');
+    return;
+  }
+  if (autofill.gptFailed && autofill.requiredLeft > 0) {
+    await keepReport(job, probe.url);
+    await needsYou(job, `ChatGPT could not answer (${autofill.gptFailed}); ${autofill.requiredLeft} required question(s) left: ${autofill.requiredLeftNames.join('; ')}`);
     return;
   }
   if (autofill.requiredLeft > 0) {

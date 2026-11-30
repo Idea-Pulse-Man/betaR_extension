@@ -253,6 +253,8 @@
     // A text box only when the question really asks yes or no ("Have you…?"), not "Provide two references…".
     if (rule.allowText && /^(text|long text)$/.test(element)) {
       const asked = String(question.question || "").trim();
+      // Not an instruction that starts like a question: "Do your best to convince us…", "Do tell us…".
+      if (/^do (your|the|a|an|it|this|that|so|tell|share|explain|describe)\b|\b(convince|explain|describe|elaborate|tell us|share with us|in a few sentences|paragraphs?)\b/i.test(asked)) return false;
       return asked.length <= 250 && /^(are|do|did|does|have|has|had|were|was|will|would|is|can|could|should)\b/i.test(asked);
     }
     const options = question.options || [];

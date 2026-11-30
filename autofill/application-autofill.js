@@ -449,6 +449,8 @@
     putBack: 0,
     /** ChatGPT was already asked about questions the page revealed, this run (asked once). */
     revealAsked: false,
+    /** Why ChatGPT failed on this page ("" = it did not); read by betaR's runner. */
+    gptFailed: "",
     /** The last answer from the website about this page's job: { ok, reason, application }. */
     match: null,
     /** The task id being waited for, or null. */
@@ -3193,9 +3195,13 @@
     const answered = [];
     for (const answer of answers) {
       const wording = asked.get(answer.id);
+      // ChatGPT was sent the question as promptQuestions() wrote it ("without using AI" left out):
+      // the field is the one with that id whose wording, written the same way, is the one asked.
+      const sameWording = (item) => !wording || item.question === wording || (window.BetarRules?.withoutAiWording?.(item.question) ?? item.question) === wording;
       const question =
-        state.questions.find((item) => item.id === answer.id && (!wording || item.question === wording)) ||
-        (wording ? state.questions.find((item) => item.question === wording) : null);
+        state.questions.find((item) => item.id === answer.id && sameWording(item)) ||
+        (wording ? state.questions.find((item) => sameWording(item)) : null) ||
+        state.questions.find((item) => item.id === answer.id);
       if (!question || !answerText(answer).trim()) continue;
       state.answers = state.answers.filter((item) => item.id !== question.id);
       state.answers.push({ ...answer, id: question.id, source: "chatgpt" });
@@ -3776,7 +3782,20 @@
         state.packageChecked = true;
       }
       throwIfCancelled(runGen);
-      await fillThisPage(matched);
+      state.gptFailed = "";
+      try {
+        await fillThisPage(matched);
+      } catch (error) {
+        // ChatGPT failed (or filling did): this page counts as done all the same, so neither the page
+        // watcher nor betaR's runner asks ChatGPT again and again. You see why; Ask ChatGPT retries.
+        if (!(state.cancelled || error?.name === "AbortError" || /cancelled/i.test(String(error?.message || "")))) {
+          state.gptFailed = String(error?.message || error);
+          state.filledPages.add(pageFingerprint());
+          state.lastFingerprint = pageFingerprint();
+          state.newPage = false;
+        }
+        throw error;
+      }
       state.filledPages.add(pageFingerprint());
       state.lastFingerprint = pageFingerprint();
       state.newPage = false;
@@ -3787,7 +3806,8 @@
           setStatus("Stopped. You can pick the job above or press Autofill again.");
         }
       } else {
-        setStatus(error?.message || String(error));
+        const message = error?.message || String(error);
+        setStatus(state.gptFailed ? `${fillSummary()}. ChatGPT: ${message} Not asked again on this page: type the answers, or tick the rows and Ask ChatGPT.` : message);
       }
     } finally {
       // The job stays pinned to this tab (sessionStorage: gone when the tab closes); multi-page sites also keep the answers.
@@ -4305,6 +4325,7 @@
         applied: matchedJobIsApplied(),
         questions: state.questions.length,
         requiredLeft: left.length,
+        gptFailed: state.gptFailed || "",
         requiredLeftNames: left.slice(0, 5).map((question) => clip(question.question, 80)),
         needs: Object.values(state.results || {}).filter((result) => result?.status === "needs").length,
         fingerprint,
