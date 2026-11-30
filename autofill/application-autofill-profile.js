@@ -371,7 +371,13 @@
       return answer(yes(qa.workAuthorized) && !yes(qa.needsSponsorship) ? "Yes" : "No", "workAuthorizedWithoutSponsorship");
     }
     if (/sponsor|work visa|visa status|immigration (case|petition)/.test(q) && !/specify|which|what type|type of visa/.test(q)) return answer(qa.needsSponsorship, "needsSponsorship");
-    if (/(legally )?authori[sz]ed to work|eligible to work|right to work|work authori[sz]ation/.test(q) && (style === "Yes or No" || choice)) return answer(qa.workAuthorized, "workAuthorized");
+    // Also "authorized to lawfully work", "legally eligible to work", "permitted to work" (2026-11-30).
+    if (
+      /(legally |lawfully )?(authori[sz]ed|eligible|permitted|allowed|entitled) to (legally |lawfully )?(work|be employed)|right to work|work authori[sz]ation|(legally|lawfully) (able|permitted) to work/.test(q) &&
+      (style === "Yes or No" || choice)
+    ) {
+      return answer(qa.workAuthorized, "workAuthorized");
+    }
     // "If offered employment, would you be able to provide employment eligibility…?" / E-Verify. Not the citizenship-status list.
     if (/e-?verify|provide employment eligibility|employment eligibility to work/.test(q) && (style === "Yes or No" || choice)) {
       return answer(qa.workAuthorized, "workAuthorized");

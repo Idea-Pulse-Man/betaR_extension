@@ -286,6 +286,14 @@ assert.equal(value({ question: 'Have you personally owned the compilation, optim
 assert.equal(value({ question: 'Are you familiar with Kubernetes?', ...yn }), 'Yes');
 assert.equal(value({ question: 'Have you ever been convicted of a felony?', ...yn }), 'No', 'not a skill question');
 assert.equal(value({ question: "Do you have a valid driver's license?", ...yn }), undefined, 'not a skill question (ChatGPT decides)');
+// Work authorization in other words (2026-11-30: "authorized to lawfully work" was left empty).
+{
+  const P = globalThis.JobStrikeProfileAnswers;
+  const me = profileFor({ fullName: 'Jordan Tester', city: 'Millbrae', state: 'California', country: 'United States' }, normalizeAnswers({}), 'p1');
+  for (const question of ['Are you authorized to lawfully work in the US?', 'Are you legally eligible to work in the US?', 'Are you permitted to lawfully work in the United States?', 'Are you legally authorized to work in the United States?']) {
+    assert.equal(P.answerFromProfile({ id: 'w', kind: 'question', element: 'yes/no buttons', answerStyle: 'Yes or No', question, options: ['Yes', 'No'] }, me, {}, { questions: [] })?.value, 'Yes', question);
+  }
+}
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');
