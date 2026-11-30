@@ -247,7 +247,8 @@ const show = () => {
   const q = box.value.trim().toLowerCase();
   list.innerHTML = '';
   // The search matches whole words in order, as a school search does: "university of california - berkeley" finds nothing.
-  const hits = q.length < 2 ? [] : SCHOOLS.filter((s) => s.toLowerCase().replace(/,/g, '').includes(q.replace(/,/g, '')));
+  // As Ashby's school search: only a short word finds anything ("Berkeley"); a full name finds nothing.
+  const hits = q.length < 2 || q.split(/\s+/).length > 2 ? [] : SCHOOLS.filter((s) => s.toLowerCase().replace(/,/g, '').includes(q.replace(/,/g, '')));
   for (const name of hits) {
     const li = document.createElement('li');
     li.setAttribute('role', 'option');
@@ -261,6 +262,81 @@ const show = () => {
 };
 box.addEventListener('input', show);
 box.addEventListener('focus', show);
+</script>`,
+);
+// An age group search box, as Ashby's ("Start typing…", 2026-11-30): "30-39" typed finds nothing;
+// the list opened as it is shows the groups.
+JOB_PAGES['/age/19'] = page(
+  'Analyst at Hooli',
+  `<h1>Analyst</h1><form id="application" action="/age/19/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <label for="age">Which age group do you belong to?</label>
+  <input id="age" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="age-list" placeholder="Start typing..." autocomplete="off">
+  <ul id="age-list" role="listbox" hidden></ul>
+  <input type="hidden" id="age_value" name="age_value">
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+const GROUPS = ['18-24', '25-34', '35-44', '45-54', '55 -64', '65 or older', 'Prefer not to say'];
+const box = document.getElementById('age');
+const list = document.getElementById('age-list');
+const show = () => {
+  const q = box.value.trim().toLowerCase();
+  list.innerHTML = '';
+  const hits = GROUPS.filter((g) => !q || g.toLowerCase().includes(q));
+  if (!hits.length) { const li = document.createElement('li'); li.textContent = 'No results'; list.appendChild(li); }
+  for (const name of hits) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.textContent = name;
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); box.value = name; document.getElementById('age_value').value = name; list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+    li.addEventListener('click', () => { box.value = name; document.getElementById('age_value').value = name; list.hidden = true; });
+    list.appendChild(li);
+  }
+  list.hidden = false;
+  box.setAttribute('aria-expanded', 'true');
+};
+box.addEventListener('input', show);
+box.addEventListener('focus', show);
+box.addEventListener('click', show);
+</script>`,
+);
+// Location, pre-filled by the site with a guess from the connection ("California, United States",
+// 2026-11-30): searched and picked again with the Profile's city.
+JOB_PAGES['/place/20'] = page(
+  'Planner at Hooli',
+  `<h1>Planner</h1><form id="application" action="/place/20/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <label for="place">Location *</label>
+  <input id="place" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="place-list" placeholder="Start typing..." autocomplete="off" value="California, United States" required>
+  <ul id="place-list" role="listbox" hidden></ul>
+  <input type="hidden" id="place_value" name="place_value" value="California, United States">
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+const PLACES = ['California, United States', 'Millbrae, California, United States', 'Millbrook, Alabama, United States'];
+const box = document.getElementById('place');
+const list = document.getElementById('place-list');
+const show = () => {
+  const q = box.value.trim().toLowerCase();
+  list.innerHTML = '';
+  const hits = q.length < 2 ? [] : PLACES.filter((p) => p.toLowerCase().includes(q.split(',')[0]));
+  for (const name of hits) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.textContent = name;
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); box.value = name; document.getElementById('place_value').value = name; list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+    li.addEventListener('click', () => { box.value = name; document.getElementById('place_value').value = name; list.hidden = true; });
+    list.appendChild(li);
+  }
+  list.hidden = !hits.length;
+  box.setAttribute('aria-expanded', String(Boolean(hits.length)));
+};
+box.addEventListener('input', show);
 </script>`,
 );
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
@@ -283,6 +359,8 @@ const PROFILE_DETAIL = {
     addressLine: APPLICANT.address,
     // The Profile's own work history: Airbnb is the current job ("Current / Most Recent Company").
     workExperience: [{ company: 'Airbnb', title: 'Senior Software Engineer' }, { company: 'PayPal', title: 'Software Engineer' }],
+    // For "Which age group do you belong to?": 34 on 2026-11-30 → "25-34".
+    dateOfBirth: '1992-03-15',
     city: APPLICANT.city,
     state: APPLICANT.state,
     zipCode: APPLICANT.zipCode,

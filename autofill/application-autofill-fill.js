@@ -994,8 +994,9 @@
    * it's open), types the text, then waits while the site looks it up. The first wording that
    * finds a match wins; the next is tried when nothing fits ("Austin, Texas", then "Austin").
    */
-  async function searchCombo(el, wanted, alternatives) {
-    const tries = [wanted, ...alternatives]
+  async function searchCombo(el, wanted, alternatives, searches = null) {
+    // What is typed: the answer's own search words when it has them (a school: "Berkeley"), else its wordings.
+    const tries = (searches && searches.length ? searches : [wanted, ...alternatives])
       .map((text) => String(text || "").trim())
       .filter((text, index, all) => text && all.indexOf(text) === index);
     let last = null;
@@ -1054,7 +1055,8 @@
       const prefix = choices.findIndex((option) => {
         if (offTarget(rawText(option))) return false;
         const label = norm(rawText(option));
-        return [wanted, text, ...(alternatives || [])].some((candidate) => {
+        // Typed search words (a school's "Berkeley") are not answers: only the answer's own wordings count here.
+        return [wanted, ...(searches && searches.length ? [] : [text]), ...(alternatives || [])].some((candidate) => {
           const c = norm(candidate);
           return c && (label.startsWith(c) || label.includes(`, ${c}`) || label.includes(`${c},`));
         });
@@ -1164,8 +1166,28 @@
     if (current && !options.replace) return result("skipped", "already filled");
     const typeable = el.tagName === "INPUT" && !el.readOnly;
     const search = question.answerStyle.startsWith("search");
+    // An age group: the list as it is (nothing typed), and the group holding the age ("25-34" for 34).
+    if (typeof options.age === "number") {
+      if (search && typeable) await openSearchCombo(el);
+      else await openCombo(el);
+      const all = await until(() => {
+        if (searching(el)) return null;
+        const list = menuOptions(el);
+        return list.length ? list : null;
+      }, 4000, 120);
+      const label = all && window.BetarRules?.ageBracket?.(all.map(rawText), options.age);
+      const index = label ? all.findIndex((option) => rawText(option) === label) : -1;
+      if (index >= 0) {
+        const ok = await pickOption(el, all[index], label, shown);
+        if (menuOptions(el).length) key(el, "Escape");
+        leave(el);
+        if (ok) return result("filled");
+      } else {
+        key(el, "Escape");
+      }
+    }
     if (search && typeable) {
-      let found = await searchCombo(el, wanted, options.alternatives || []);
+      let found = await searchCombo(el, wanted, options.alternatives || [], options.searches);
       // Workday "How did you hear": the answer may sit inside a category ("Job Board" › LinkedIn).
       if (workdayPicker(el) && (!found.choices || found.index < 0)) found = (await workdayCategories(el, wanted, options.alternatives || [])) || found;
       const giveUp = () => {

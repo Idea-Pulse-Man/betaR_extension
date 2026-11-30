@@ -495,6 +495,9 @@
     if (/\b(race|racial|ethnicity|ethnic)\b/i.test(t)) return "race";
     if (/\bveteran\b/i.test(t)) return "veteran";
     if (/\bdisabilit(y|ies)\b|\bdisabled\b/i.test(t)) return "disability";
+    // "Is the gender you identify with the same as the biological sex registered at birth?" — not the gender
+    // itself: the transgender question asked the other way round (2026-11-30).
+    if (/same as (the |your )?(biological )?sex|(sex|gender) (you were )?(registered|assigned|recorded|observed|given) at birth/i.test(t)) return "sameAsBirth";
     if (/\bgender\b/i.test(t) && !/\bpronoun/i.test(t)) return "gender";
     if (/\bsexual orientation\b|\blgbtq\+?\b/i.test(t)) return "sexualOrientation";
     if (/\btransgender\b/i.test(t)) return "transgender";

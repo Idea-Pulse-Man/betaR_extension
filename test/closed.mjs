@@ -96,6 +96,35 @@ try {
     if (picked) break;
   }
   check(picked === 'University of California, Berkeley', `School picked from the list: University of California, Berkeley (${picked || 'nothing picked'})`);
+  // Age group: the list opened as it is, the group holding the Profile's age (born 1992-03-15).
+  const AGE = '19191919-1919-4191-8191-191919191919';
+  fake.bids.set(AGE, { id: AGE, number: 119, company: 'Hooli', role: 'Analyst', path: '/age/19', status: 'Draft', createdAt: new Date().toISOString() });
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), AGE);
+  const today = new Date();
+  const years = today.getFullYear() - 1992 - (today.getMonth() < 2 || (today.getMonth() === 2 && today.getDate() < 15) ? 1 : 0);
+  const wantAge = ['18-24', '25-34', '35-44', '45-54'].find((g) => { const [a, b] = g.split('-').map(Number); return years >= a && years <= b; });
+  let agePage = null;
+  let group = '';
+  for (let i = 0; i < 45; i++) {
+    await sleep(1000);
+    agePage ??= (await browser.pages()).find((p) => p.url().includes('/age/19'));
+    group = agePage ? await agePage.evaluate(() => document.getElementById('age_value')?.value || '').catch(() => '') : '';
+    if (group) break;
+  }
+  check(group === wantAge, `Age group picked from the list: ${wantAge} (${group || 'nothing picked'})`);
+  // Location the site guessed ("California, United States"): searched and picked again with the city.
+  const PLACE = '20202020-2020-4202-8202-202020202020';
+  fake.bids.set(PLACE, { id: PLACE, number: 120, company: 'Hooli', role: 'Planner', path: '/place/20', status: 'Draft', createdAt: new Date().toISOString() });
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), PLACE);
+  let placePage = null;
+  let place = '';
+  for (let i = 0; i < 45; i++) {
+    await sleep(1000);
+    placePage ??= (await browser.pages()).find((p) => p.url().includes('/place/20'));
+    place = placePage ? await placePage.evaluate(() => document.getElementById('place_value')?.value || '').catch(() => '') : '';
+    if (/millbrae/i.test(place)) break;
+  }
+  check(place === 'Millbrae, California, United States', `Location: the site's guess replaced by Millbrae, California, United States (${place})`);
 } catch (error) {
   console.error(error);
   failed = true;

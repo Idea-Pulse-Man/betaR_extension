@@ -500,7 +500,10 @@
         if (bracket) return answer(bracket, 'ageRange');
       }
       if (age != null && /current age|^(your )?age\??$|how old are you|what is your age/.test(q) && !choice) return answer(String(age), 'age');
-      return answer(more.ageRange || '30-39', 'ageRange', ['30 - 39', '30 to 39', '30-39 years']);
+      // A list whose groups are not known yet (a search box): the age goes with the answer, and the
+      // filler opens the list and picks the group holding it (not "30-39" typed in).
+      const found = answer(more.ageRange || '30-39', 'ageRange', ['30 - 39', '30 to 39', '30-39 years']);
+      return { ...found, age: age ?? rangeMiddle(more.ageRange || '30-39') };
     }
     if (/which (of the following )?communit(y|ies)|communities (do you|you) (belong|identify)|do you (belong|identify) (to|with) any of the following communities/.test(q)) {
       const list = text(more.communities || 'Parent')
@@ -662,5 +665,5 @@
     return out && squash(out) !== squash(original) ? out : original;
   }
 
-  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, isPuzzle, withoutAiWording, isAnythingElse, highestLevel, LEAVE };
+  window.BetarRules = { answer: answerFor, isMarketingOptIn, startDate, rangeHolding, sameQuestion, isPuzzle, withoutAiWording, isAnythingElse, highestLevel, ageBracket, LEAVE };
 })();

@@ -147,7 +147,13 @@
   }
   const schoolAnswer = (name) => {
     const [value, ...alternatives] = schoolWords(name);
-    return value ? { value, alternatives, key: "school" } : null;
+    if (!value) return null;
+    // What a school search is typed with, in turn (altv's SCHOOL_SEARCHES): the full name, then the
+    // campus alone ("Berkeley", which Ashby's search needs), "UC Berkeley", "University of California".
+    // Typed only: the list's UC Berkeley is still the one picked, never "Berkeley College".
+    const uc = text(name).match(/^university of california\s*(?:[-–,]|\bat\b)?\s*(.+)$/i);
+    const searches = uc ? [value, uc[1].trim(), `UC ${uc[1].trim()}`, "University of California"] : [value, ...alternatives];
+    return { value, alternatives, searches, key: "school" };
   };
 
   /** "Nanyang Technological University (NTU) (2012-2016)" → "Nanyang Technological University (NTU)". */
@@ -368,6 +374,13 @@
 
     // Voluntary EEO: the profile's choice, in the site's wording.
     if (question.kind === "eeo") {
+      // "Is the gender you identify with the same as the sex registered at birth?": not transgender → Yes.
+      if (question.eeo === "sameAsBirth") {
+        const transgender = text(eeo.transgender);
+        if (!transgender) return null;
+        if (/decline/i.test(transgender)) return answer(transgender, "eeo.sameAsBirth", DECLINE);
+        return /^yes$/i.test(transgender) ? answer("No", "eeo.sameAsBirth", ["No, it is not"]) : answer("Yes", "eeo.sameAsBirth", ["Yes, it is"]);
+      }
       const value = eeo[question.eeo];
       if (!value) return null;
       if (/decline/i.test(value)) return answer(value, `eeo.${question.eeo}`, DECLINE);
@@ -532,7 +545,8 @@
       return answer(formatAtsPhone(firstOf(profile.phone_numbers), formQuestions), "phone");
     }
     // LinkedIn: always the profile's (betaR: confirmed answer — also an optional LinkedIn box).
-    if (/linkedin/.test(q)) return text(profile.linkedin) ? answer(profile.linkedin, "linkedin") : null;
+    // Also misspelled: "Linkdin profile" (2026-11-30), "Linkedn", "Linked In", "Linked-in".
+    if (/linked[\s-]?in|linkdin|linkedn|linkdn|lnkd\.in/.test(q)) return text(profile.linkedin) ? answer(profile.linkedin, "linkedin") : null;
     // betaR: a portfolio / personal website box gets the website; GitHub / GitLab / code repository the GitHub link.
     // (Forms misspell it: "protfilio", "portofolio".)
     const portfolio = /portfolio|portofolio|protfolio|protfilio|portfilio|porfolio/.test(q);

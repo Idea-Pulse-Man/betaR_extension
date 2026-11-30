@@ -1781,8 +1781,13 @@
     // A phone's country code is: the number goes in without its code, so another country's code would be wrong.
     return window.JobStrikeFormFill.fill(question, answer ? answer.value : "", {
       docs: collectDocuments(),
-      replace: Boolean(extra.replace) || (answer?.source === "profile" && answer?.key === "betar.phoneCountry"),
+      replace:
+        Boolean(extra.replace) ||
+        (answer?.source === "profile" && answer?.key === "betar.phoneCountry") ||
+        (answer?.source === "profile" && answer?.key === "location" && siteGuessedPlace(question)),
       alternatives: answer?.alternatives || [],
+      age: typeof answer?.age === "number" ? answer.age : undefined,
+      searches: Array.isArray(answer?.searches) ? answer.searches : undefined,
       questions: state.questions,
     });
   }
@@ -1796,6 +1801,19 @@
     const shown = String(question.currentValue || "");
     if (!/\+\s?\d{1,4}\b/.test(shown)) return false;
     return !/(^|[^a-z])(us|usa|united states( of america)?)([^a-z]|$)/i.test(shown);
+  }
+
+  /**
+   * A Location box the site filled in by itself (Ashby guesses from the connection: "California, United
+   * States") without the Profile's city: not an answer, so it is searched and picked again (2026-11-30).
+   */
+  function siteGuessedPlace(question) {
+    const shown = String(question.currentValue || "").trim();
+    const city = String(state.match?.application?.profile?.city || state.source?.profile?.city || "").trim();
+    if (!shown || !city) return false;
+    if (!/\blocation\b|where are you (currently )?(located|based)|city and state|where do you (live|reside)/i.test(question.question || "")) return false;
+    if (/relocat|plan to reside|hiring geograph/i.test(question.question || "")) return false;
+    return !shown.toLowerCase().includes(city.toLowerCase());
   }
 
   /** Agree / confirm / accept / acknowledge rows get a prepared Yes (never ChatGPT). */
@@ -2010,8 +2028,9 @@
       state.profileAnswers[question.id] = found;
       const existing = answerFor(question);
       if (existing && existing.source === "you") continue;
-      if (existing) Object.assign(existing, { value: found.value, alternatives: found.alternatives, source: "profile", key: found.key });
-      else state.answers.push({ id: question.id, value: found.value, alternatives: found.alternatives, confidence: "high", source: "profile", key: found.key });
+      // betaR: an age group answer carries the age itself, so a list's own groups can be matched (age: 34 → "25-34").
+      if (existing) Object.assign(existing, { value: found.value, alternatives: found.alternatives, source: "profile", key: found.key, age: found.age, searches: found.searches });
+      else state.answers.push({ id: question.id, value: found.value, alternatives: found.alternatives, confidence: "high", source: "profile", key: found.key, age: found.age, searches: found.searches });
       count += 1;
     }
     return count;
@@ -3738,7 +3757,7 @@
     for (const question of state.questions) {
       if (question.element === "file" || !String(question.currentValue || "").trim()) continue;
       if (signUp && (question.element === "password" || question.answerStyle === "email")) continue;
-      if (otherPhoneCode(question)) continue;
+      if (otherPhoneCode(question) || siteGuessedPlace(question)) continue;
       const before = ours.get(question.question);
       const stillOurs = before && [answerText(before), ...(before.alternatives || [])].some((text) => window.JobStrikeFormFill.score(question.currentValue, text) >= 3);
       if (stillOurs) {

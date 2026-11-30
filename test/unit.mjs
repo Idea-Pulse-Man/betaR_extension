@@ -314,6 +314,21 @@ assert.equal(value({ question: "Do you have a valid driver's license?", ...yn })
   assert.equal(value({ question: 'Which age group do you belong to?', element: 'dropdown', options: ages }), '35-44', 'no birth date: 30-39 → its middle, 35');
   assert.equal(value({ question: 'What is your religion or belief?', element: 'dropdown', options: ['No religion', "I'd rather not say", 'Christian', 'Any other religion'] }), 'No religion');
 }
+// "Is the gender you identify with the same as the biological sex registered at birth?" → Yes (not transgender).
+{
+  const P = globalThis.JobStrikeProfileAnswers;
+  const me = profileFor({ fullName: 'Jordan Tester' }, normalizeAnswers({}), 'p1');
+  const q = { id: 'g', kind: 'eeo', eeo: 'sameAsBirth', element: 'radio group', question: 'Is the gender you identify with the same as the biological sex registered at birth?', options: ['Yes', 'No', 'Prefer not to say'] };
+  assert.equal(P.answerFromProfile(q, me, {}, { questions: [q] })?.value, 'Yes');
+}
+// LinkedIn, also misspelled ("Linkdin profile", 2026-11-30).
+{
+  const P = globalThis.JobStrikeProfileAnswers;
+  const me = profileFor({ fullName: 'Jordan Tester', linkedin: 'https://www.linkedin.com/in/jordan/' }, normalizeAnswers({}), 'p1');
+  for (const question of ['Linkdin profile', 'LinkedIn Profile', 'Linked In URL', 'Linkedn']) {
+    assert.equal(P.answerFromProfile({ id: 'l', kind: 'question', element: 'text', question, options: [] }, me, {}, { questions: [] })?.value, 'https://www.linkedin.com/in/jordan/', question);
+  }
+}
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');
