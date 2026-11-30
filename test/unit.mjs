@@ -230,6 +230,13 @@ assert.equal(value({ question: 'Are you based in a EU or equivalent timezone?', 
 assert.equal(value({ question: 'Are you located in the PST time zone?', ...yn }), 'Yes');
 assert.equal(value({ question: 'Are you able to work in a US time zone?', ...yn }), 'Yes');
 assert.equal(value({ question: 'What time zone are you in?', element: 'text' }), 'Pacific Time');
+// Applied / interviewed before, people and family there: always No (the user, 2026-11-30).
+assert.equal(value({ question: 'Have you applied to, or interviewed, with Yelp (including any subsidiaries) within the last 12 months?', element: 'radio group', options: ['No', 'Yes - I am currently interviewing for another role here', 'Yes - I interviewed here within the last 12 months', 'Yes - I previously applied within the last 12 months'] }), 'No');
+assert.equal(value({ question: 'Have you previously applied to Stripe?', ...yn }), 'No');
+assert.equal(value({ question: 'Do you have any relatives or family members currently employed by Acme?', ...yn }), 'No');
+assert.equal(value({ question: 'Do any of your family members live in or work at our offices?', ...yn }), 'No');
+assert.equal(value({ question: 'Are you related to anyone who works at Yelp?', ...yn }), 'No');
+assert.equal(value({ question: 'Do you know anyone who currently works at Yelp?', ...yn }), 'No');
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

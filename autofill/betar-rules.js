@@ -355,10 +355,18 @@
     }
     // People at this company (not "Do you know how to work with Python?").
     if (
-      /(do you know|are you acquainted with) (anyone|someone|any(one)? (who|that)|any (current )?(employees?|staff)|a current employee)|(relatives?|family members?|friends?|spouse|partner|household members?)[^?]{0,60}\b(currently )?(works?|worked|employed|working)\b[^?]{0,30}\b(at|for|by|with|here)\b|related to (an? )?(current )?(employee|board member)|personal relationship with (an? )?(current )?employee/.test(q) &&
+      /(do you know|are you acquainted with) (anyone|someone|any(one)? (who|that)|any (current )?(employees?|staff)|a current employee)|(relatives?|family( members?)?|friends?|spouse|partner|household members?)[^?]{0,60}\b(currently )?(works?|worked|employed|working|lives?|living|resides?)\b[^?]{0,30}\b(at|for|by|with|here|in)\b|related to (an? |any(one)? )?(current )?(employee|board member|one (at|who works))|related to anyone|personal relationship with (an? )?(current )?employee/.test(q) &&
       (yesNo || choice)
     ) {
-      return fixed('knowsSomeone', 'No');
+      return fixed('knowsSomeone', 'No', ['No, I do not', 'No, I don’t', 'None']);
+    }
+    // Applied, or interviewed, here before (the user, 2026-11-30: always No). "Have you applied to, or
+    // interviewed, with Yelp (including any subsidiaries) within the last 12 months?" → "No".
+    if (
+      /(have|did) you (ever )?(previously |recently )?(appl(y|ied)|interview(ed)?)\b[^?]{0,40}\b(to|for|with|at|here)\b|(applied|interviewed) (here|with us|to (this|our) company)|previously (applied|interviewed)|(currently|recently) interviewing (with|for|here)/.test(q) &&
+      (yesNo || choice)
+    ) {
+      return answer('No', 'appliedBefore', ['No, I have not', 'No, I haven’t', 'Never', 'No, this is my first application']);
     }
     if (/\bif (no|not|none)\b[^.?]{0,60}\b(n\/?a|not applicable)\b|\b(type|enter|write|list|put)( in)? ["“]?n\/?a\b|if yes to the previous question/.test(q) && textBox) {
       return answer('N/A', 'notApplicable');
