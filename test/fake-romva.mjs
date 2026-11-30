@@ -203,6 +203,20 @@ JOB_PAGES['/taleo/12'] = page(
 </form>`,
 );
 
+// A closed job, as Ashby shows it (Runway, 2026-11-30): no form, an error box. → Expired.
+JOB_PAGES['/closed/15'] = page(
+  'Sr/Staff Product Manager, Applied AI Products',
+  `<h1>Sr/Staff Product Manager, Applied AI Products</h1><nav>Overview · Application</nav>
+<div role="alert"><p>Error</p><p>Application submission is unavailable at this time, please try again later.</p></div>
+<aside><p>Location</p><p>Remote</p><p>Compensation</p><p>$230K – $280K</p></aside>`,
+);
+// Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
+JOB_PAGES['/sent/16'] = page(
+  'Customer Success Manager, Mid-Market',
+  `<h1>Customer Success Manager, Mid-Market</h1><nav>Overview · Application</nav>
+<div role="status"><p>Success</p><p>Your application to Juniper Square was successfully submitted. We will be in touch if there's a fit.</p></div>`,
+);
+
 /** The Profile as romva.space's GET /api/profiles/:id has it (the Defaults tab's Personal info). */
 const PROFILE_DETAIL = {
   id: 'prof-1',

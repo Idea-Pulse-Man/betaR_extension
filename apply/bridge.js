@@ -368,6 +368,28 @@ export async function markApplied(bidId) {
   return { ok: false, status: '', text: '' };
 }
 
+/**
+ * The job is closed (the page says so: Ashby's "Application submission is unavailable", "no longer
+ * accepting applications"…): Expired on romva.space (the user, 2026-11-30). Only a Draft is changed;
+ * an application already Applied (or further) is left as it is.
+ */
+export async function markExpired(bidId) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const status = await statusOf(bidId, { fresh: true });
+      if (status === 'Expired') return { ok: true, status, text: 'Already Expired on romva.space.' };
+      if (status !== 'Draft') return { ok: true, status, text: `Left as ${status} on romva.space.` };
+      await api('/api/bids/bulk/status', { method: 'POST', body: { ids: [bidId], status: 'Expired' } });
+      setStatus(bidId, 'Expired');
+      return { ok: true, status: 'Expired', text: 'Marked Expired on romva.space.' };
+    } catch (error) {
+      if (attempt) return { ok: false, status: '', text: `Could not mark it Expired on romva.space (${String(error.message).replace(/\.\s*$/, '')}): change it there yourself.` };
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+  return { ok: false, status: '', text: '' };
+}
+
 async function undoApplied(bidId) {
   if (!markedHere.has(bidId)) return statusOf(bidId).catch(() => 'Applied');
   await api('/api/bids/bulk/status', { method: 'POST', body: { ids: [bidId], status: 'Draft' } });

@@ -42,6 +42,8 @@
     ashby: [
       { level: "auto", re: /\bApplication Received\b/i, reason: "ashby_received" },
       { level: "auto", re: /\bApplication submitted\b/i, reason: "ashby_submitted" },
+      // Juniper Square (2026-11-30): "Your application to Juniper Square was successfully submitted."
+      { level: "auto", re: /\byour application to [^.!\n]{1,80}? was successfully submitted\b/i, reason: "ashby_successfully_submitted" },
       { level: "auto", re: /\bThank you for your application\b/i, reason: "ashby_thank_you" },
       { level: "prompt", re: /\bWe['’]ll be in touch soon\b|\bsomeone from our team will reach out\b/i, reason: "ashby_reach_out" },
     ],

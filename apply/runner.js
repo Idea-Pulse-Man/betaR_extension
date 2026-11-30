@@ -30,7 +30,7 @@
  */
 
 import { api, note, sleep, within } from './romva.js';
-import { dataFor, dropData, markApplied, numberFor, onApplied, tokenProfile } from './bridge.js';
+import { dataFor, dropData, markApplied, markExpired, numberFor, onApplied, tokenProfile } from './bridge.js';
 import { answersFor } from './answers.js';
 import * as defaults from './defaults.js';
 import { siteForUrl, siteName } from './site-forms.js';
@@ -286,6 +286,23 @@ async function finishSent(job, { already = false } = {}) {
     await writeAuto({ count: (auto.count ?? 0) + (result.ok ? 1 : 0) });
     await scheduleNext();
   }
+}
+
+/**
+ * The job is closed (Ashby's "Application submission is unavailable", "no longer accepting
+ * applications"…): Expired on romva.space (the user, 2026-11-30), in auto apply and with Apply alike.
+ */
+async function finishClosed(job, words) {
+  if (job.done) return;
+  job.done = true;
+  await dropJob(job);
+  const result = await markExpired(job.bidId);
+  await note(`Closed — ${label(job)}: the page says “${words}”. ${result.text}`, result.ok ? 'warn' : 'error');
+  await notice(job.tabId, `This job is closed (“${words}”). ${result.text}${result.ok ? ' This tab closes in a moment.' : ' This tab stays open.'}`);
+  // Nothing to do on a closed job's page: the tab closes, as a sent one does (Apply and auto apply alike).
+  if (result.ok) setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 2500);
+  else await parkNeeds(job, result.text);
+  if (job.mode === 'auto') await scheduleNext();
 }
 
 /** Closed by you (or the site): no longer filled; nothing changes on romva.space. */
@@ -626,6 +643,11 @@ async function tickJob(job) {
 
   if (probe.sent) {
     await finishSent(job);
+    return;
+  }
+  // The job is closed (no form; the page says so): Expired on romva.space, then the next job.
+  if (probe.closed && !probe.form && Date.now() - job.pageAt > 4000) {
+    await finishClosed(job, probe.closed);
     return;
   }
   // LinkedIn, Indeed…: their own "Easy Apply" is never done by auto apply (they block accounts that apply by bot).

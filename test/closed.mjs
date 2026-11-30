@@ -1,0 +1,80 @@
+/**
+ * A job page that says the job is closed (Ashby's "Application submission is unavailable at this
+ * time") → Expired on romva.space; a page that says it was sent (Ashby's "Your application to Juniper
+ * Square was successfully submitted") → Applied and the tab closed. Both opened with Apply, as from
+ * Manual apply; the closed one also with auto apply's own mode is not needed (same check).
+ *
+ *   node test/closed.mjs            (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
+ */
+import { createRequire } from 'node:module';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFake } from './fake-romva.mjs';
+
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const extension = path.resolve(here, '..');
+const puppeteer = require(process.env.PUPPETEER_CORE || path.resolve(extension, '../resume_agent/node_modules/puppeteer-core'));
+const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const fake = await startFake();
+const CLOSED = 'eeeeeeee-1515-4eee-8eee-eeeeeeeeeeee';
+const SENT = 'ffffffff-1616-4fff-8fff-ffffffffffff';
+fake.bids.set(CLOSED, { id: CLOSED, number: 115, company: 'Runway', role: 'Sr/Staff Product Manager', path: '/closed/15', status: 'Draft', createdAt: new Date().toISOString() });
+fake.bids.set(SENT, { id: SENT, number: 116, company: 'Juniper Square', role: 'Customer Success Manager', path: '/sent/16', status: 'Draft', createdAt: new Date().toISOString() });
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: process.env.HEADFUL ? false : true,
+  pipe: true,
+  enableExtensions: true,
+  userDataDir: mkdtempSync(path.join(tmpdir(), 'betar-closed-')),
+  args: ['--no-first-run', '--no-default-browser-check', '--window-size=1200,900'],
+});
+
+let failed = false;
+const check = (ok, what) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failed = true;
+};
+
+try {
+  const id = await browser.installExtension(extension);
+  const sw = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${id}/`), { timeout: 20_000 });
+  const worker = await sw.worker();
+  await worker.evaluate((apiUrl) => chrome.storage.local.set({ settings: { token: 'rmv_test', apiUrl } }), fake.url);
+  const dashboard = await browser.newPage();
+  await dashboard.goto(`chrome-extension://${id}/dashboard.html`);
+  await sleep(1500);
+
+  for (const [bid, path, want] of [
+    [CLOSED, '/closed/15', 'Expired'],
+    [SENT, '/sent/16', 'Applied'],
+  ]) {
+    const opened = await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), bid);
+    check(opened?.ok === true, `Apply opened ${path}`);
+    let status = '';
+    let tabOpen = true;
+    for (let i = 0; i < 40; i++) {
+      await sleep(1000);
+      status = fake.bids.get(bid).status;
+      tabOpen = (await browser.pages()).some((p) => p.url().includes(path));
+      if (status === want && !tabOpen) break;
+    }
+    check(status === want, `${path} → ${want} on romva.space (${status})`);
+    check(!tabOpen, `the ${want === 'Applied' ? 'sent' : 'closed job'}'s tab was closed`);
+  }
+  const log = await worker.evaluate(async () => JSON.stringify((await chrome.storage.local.get(null)) || {}).match(/Closed — [^"]{0,160}/)?.[0] || '');
+  console.log('log:', log);
+} catch (error) {
+  console.error(error);
+  failed = true;
+} finally {
+  await browser.close();
+  fake.close();
+}
+console.log(failed ? '\nCLOSED FAILED' : '\nCLOSED PASSED');
+process.exit(failed ? 1 : 0);

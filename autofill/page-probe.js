@@ -68,6 +68,9 @@
       /your application (has been|was|is) (successfully )?(submitted|received|sent|on its way)/,
       /submission (has been |was )?(successfully )?received/,
       /successfully applied/,
+      // Ashby (Juniper Square): "Your application to Juniper Square was successfully submitted."
+      /your application (to|for|with) [^.!\n]{1,80}? (has been |was |is )?(successfully )?(submitted|received|sent)/,
+      /(has been|was) successfully (submitted|received|sent)/,
       /you('ve| have) (successfully )?applied/,
     ]
       .map((re) => re.source)
@@ -83,6 +86,36 @@
     if ((said || byUrl) && !formLeft) return true;
     const confirm = globalThis.JobStrikeAutofillConfirm?.detect?.({ href: location.href, doc: document });
     return confirm?.level === 'auto';
+  }
+
+  /**
+   * The job is closed: the page says so and shows no form (betaR then marks it Expired on romva.space;
+   * the user, 2026-11-30). Ashby: "Application submission is unavailable at this time, please try again
+   * later"; Greenhouse "The job you are looking for is no longer open"; Lever "This job posting is no
+   * longer available"; SmartRecruiters "Sorry, this job has expired"; Workday "The job posting you are
+   * looking for is no longer available"…
+   */
+  const CLOSED_WORDS = new RegExp(
+    [
+      /application submission is (currently )?unavailable/,
+      /no longer (accepting|taking|receiving) (applications|applicants|candidates|submissions)/,
+      /(job|position|role|posting|opening|vacancy|requisition)( posting)? (you are looking for |you're looking for )?(is|has been) (no longer (open|available|active|posted|listed)|closed|filled|expired|removed|taken down)/,
+      /(this|the) (job|position|role|posting|opening|vacancy)( posting)? (has )?(expired|closed|been filled)/,
+      /(job|position|posting|opening) (is )?no longer (open|available|active)/,
+      /we('re| are) no longer (hiring|recruiting) for this/,
+      /(applications|hiring) (for this (job|role|position) )?(is|are|has) (now )?closed/,
+      /this (job|role|position) (is )?(not|no longer) (available|open)/,
+      /sorry,? (this|the) (job|position|posting) (has expired|is (closed|no longer available))/,
+    ]
+      .map((re) => re.source)
+      .join('|'),
+  );
+  function closed() {
+    const text = norm((document.body?.innerText || '').slice(0, 20000));
+    if (!CLOSED_WORDS.test(text)) return null;
+    const formLeft = Array.from(document.querySelectorAll('input[type=file], input[type=email], textarea')).some((el) => visible(el) && !inChrome(el) && !isOurs(el));
+    if (formLeft) return null;
+    return (text.match(CLOSED_WORDS)?.[0] || 'the job is closed').slice(0, 120);
   }
 
   /** The site wants something from the applicant's email: a code to type, or a link to open (Greenhouse's security code, a new account's email check). */
@@ -405,6 +438,7 @@
       password: passwords.length > 0,
       signIn: /\b(sign ?in|log ?in|sign ?up|create (an |your )?account|register)\b/.test(text),
       sent: sent(),
+      closed: closed(),
       verify: verify(),
       code: codeWanted(),
       captcha: captcha(),
