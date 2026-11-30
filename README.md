@@ -33,7 +33,10 @@ set it at `chrome://extensions/shortcuts` → betaR.
 
 ## Auto apply
 
-On the dashboard's **Auto apply** card, press **Start**.
+The dashboard has five tabs: **Resume** (the Resume maker), **Manual apply**,
+**Auto apply**, **Defaults** and **Settings**.
+
+On the dashboard's **Auto apply** tab, press **Start**.
 
 - betaR takes the **Ready** applications on romva.space (Drafts of the last 14
   days with a job link, their Resume and their cover letter made), oldest
@@ -119,8 +122,10 @@ romva.space. **Forget** takes it off the list (the tab stays open).
 
 ## romva.space's Apply button, and Alt+B
 
-- **Apply** on romva.space (or the romva hub app's Apply) opens the job in a
-  new tab, and each page of its form is filled the same way. **You submit.**
+- **Apply** on romva.space (or the romva hub app's Apply, or **Apply** next to
+  a job on the dashboard's **Manual apply** tab, which lists up to 20 Ready
+  applications) opens the job in a new tab, and each page of its form is
+  filled the same way. **You submit.**
 - **Alt+B** (or the popup's **Fill this tab**) fills the form on the tab you
   are in. The Autofill finds the job by the tab (opened by betaR), by the
   page's job link, or by its title and company; otherwise its window lets you

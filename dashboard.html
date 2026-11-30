@@ -23,7 +23,7 @@
     header h1 { font-size: 20px; margin: 0; }
     header .who { color: var(--muted); font-size: 13px; }
     header .right { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 12px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 12px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
     .dot.ok { background: var(--green); } .dot.warn { background: var(--amber); } .dot.err { background: var(--red); } .dot.busy { background: var(--blue); }
     .grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
@@ -34,6 +34,7 @@
     .logo svg { width: 24px; height: 24px; }
     .logo.resume { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
     .logo.apply { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); }
+    .logo.manual { background: color-mix(in srgb, var(--purple) 16%, transparent); color: var(--purple); }
     .card-head h2 { font-size: 16px; margin: 0; }
     .card-head .state { margin-left: auto; }
     .muted { color: var(--muted); } .ok { color: var(--green); } .warn { color: var(--amber); } .err { color: var(--red); }
@@ -70,6 +71,7 @@
     ul.list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     ul.list li > span:first-child { min-width: 0; flex: 1; }
     .scroll { max-height: 280px; overflow: auto; padding-right: 4px; }
+    .scroll.tall { max-height: 560px; }
     .log-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .log-head h3 { margin-bottom: 8px; }
     .count { font-weight: 400; text-transform: none; letter-spacing: 0; }
@@ -174,7 +176,9 @@
   </header>
 
   <nav class="tabs" aria-label="Dashboard">
-    <button data-tab="main" class="on">Resume · Auto apply</button>
+    <button data-tab="resume" class="on">Resume</button>
+    <button data-tab="manual">Manual apply</button>
+    <button data-tab="auto">Auto apply</button>
     <button data-tab="defaults">Defaults</button>
     <button data-tab="settings">Settings</button>
   </nav>
@@ -183,9 +187,9 @@
     Paste the Romva token for your Profile under <button class="link" data-tab="settings">Settings</button> (the Super Admin makes it on romva.space → Tokens).
   </div>
 
-  <div id="tab-main">
+  <!-- Resume: this computer's Resume maker -->
+  <div id="tab-resume">
   <div class="grid">
-    <!-- Resume maker -->
     <section class="card">
       <div class="card-head">
         <div class="logo resume" aria-hidden="true">
@@ -231,11 +235,57 @@
         <span class="msg muted" id="resumeMsg"></span>
       </div>
 
-      <div class="log-head"><h3>Log</h3><button class="link" id="clearResumeLog">Clear</button></div>
-      <ul class="list events scroll" id="resumeLog"></ul>
     </section>
 
-    <!-- Auto apply -->
+    <section class="card">
+      <div class="log-head"><h3 style="margin-top:0">Resume log</h3><button class="link" id="clearResumeLog">Clear</button></div>
+      <ul class="list events scroll tall" id="resumeLog"></ul>
+    </section>
+  </div>
+  </div>
+
+  <!-- Manual apply: you pick the application, betaR opens the job and fills the form, you submit -->
+  <div id="tab-manual" hidden>
+  <div class="grid">
+    <section class="card">
+      <div class="card-head">
+        <div class="logo manual" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4.5h11M3 9.5h11M3 14.5h7" /><path d="M14.5 13.5l6 2.2-2.6 1.1 2.4 2.4-1.4 1.4-2.4-2.4-1.1 2.6z" />
+          </svg>
+        </div>
+        <div>
+          <h2>Manual apply</h2>
+          <div class="muted">You pick the job: betaR opens it and fills the form, you check it and press Submit</div>
+        </div>
+        <span class="pill state"><span class="dot" id="manualDot"></span><span id="manualState">…</span></span>
+      </div>
+
+      <div class="log-head">
+        <h3>Ready applications <span class="count muted" id="readyCount"></span></h3>
+        <button class="link" id="readyRefresh">Refresh</button>
+      </div>
+      <ul class="list scroll tall" id="ready"></ul>
+      <div class="muted small" style="margin-top:8px">Ready = a Draft of the last 14 days with a job link, its Resume and its cover letter (oldest first, up to 20). <strong>Apply</strong> opens the job in a new tab and fills each page of its form. You submit; when the site says it was sent, it becomes Applied on romva.space.</div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-top:0">Filling now</h3>
+      <ul class="list" id="manualOpen"></ul>
+
+      <h3>On any form</h3>
+      <div><kbd id="manualShortcut">…</kbd> (or the popup's <strong>Fill this tab</strong>) fills the form on the tab you are in, page by page. romva.space's <strong>Apply</strong> button does the same as Apply here.</div>
+      <div class="actions"><button class="link" id="manualShortcuts">Change the key</button></div>
+
+      <div class="log-head"><h3>Apply log</h3><button class="link" id="clearManualLog">Clear</button></div>
+      <ul class="list events scroll" id="manualLog"></ul>
+    </section>
+  </div>
+  </div>
+
+  <!-- Auto apply: betaR goes through the Ready applications by itself -->
+  <div id="tab-auto" hidden>
+  <div class="grid">
     <section class="card">
       <div class="card-head">
         <div class="logo apply" aria-hidden="true">
@@ -272,9 +322,11 @@
 
       <h3>Filling now</h3>
       <ul class="list" id="open"></ul>
+    </section>
 
+    <section class="card">
       <div class="log-head">
-        <h3>Needs you <span class="count muted" id="needsCount"></span></h3>
+        <h3 style="margin-top:0">Needs you <span class="count muted" id="needsCount"></span></h3>
         <button class="link" id="forgetAll">Forget all</button>
       </div>
       <ul class="list scroll" id="needs"></ul>
@@ -283,7 +335,7 @@
         <button class="link" id="shortcuts">Change the key</button>
       </div>
 
-      <div class="log-head"><h3>Log</h3><button class="link" id="clearApplyLog">Clear</button></div>
+      <div class="log-head"><h3>Apply log</h3><button class="link" id="clearApplyLog">Clear</button></div>
       <ul class="list events scroll" id="applyLog"></ul>
     </section>
   </div>

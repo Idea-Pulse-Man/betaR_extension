@@ -1,19 +1,23 @@
 /**
  * betaR's dashboard (the extension's options page, and "Open dashboard" in the
- * popup): its two parts side by side, as in Romva Apply (altv).
+ * popup), one tab per part:
  *
  * - Resume: this computer's Resume maker (altv's, unchanged) — what it is doing
  *   now (maker.js keeps it in storage.session "maker"), which AI sites are signed
  *   in, and its Start window: order, start No., the Method, each line's AI with
  *   that AI's settings. Start / Stop save them on romva.space for this computer
  *   (PUT /api/auto-make/computers/:worker, with the token). The Profile is the token's.
+ * - Manual apply: the Ready applications (up to 20), each with Apply (the same as
+ *   romva.space's Apply button: the job opens, its form is filled, the person
+ *   submits), the tabs being filled that way, and the Alt+B key.
  * - Auto apply: Start / Stop, its options, the next Ready applications, the tabs
  *   being filled and the ones that need you (apply/runner.js keeps them).
  * - Defaults (its own tab, defaults-page.js): the Profile's shared answers for
  *   application forms — each job site's default form, the Q&A for every site,
  *   saved answers, the job-site password, History (apply/defaults.js).
  * - Settings (its own tab): the Romva token and romva.space's address.
- * Each card has its own log (Resume: maker.js "makerEvents"; Apply: "events") with Clear.
+ * Two logs with Clear: Resume (maker.js "makerEvents") and Apply ("events", shown
+ * on both apply tabs).
  */
 
 import { mountDefaults, showDefaults, tokenChanged } from './defaults-page.js';
@@ -459,11 +463,16 @@ async function renderApply() {
   $('autoStart').disabled = running || !me;
   $('autoStop').disabled = !running;
 
-  $('open').replaceChildren(
-    ...(open.length
-      ? open.map((job) => row(`${job.mode === 'auto' ? 'Auto · ' : ''}${job.company} — ${job.role}${job.step ? ` · ${job.step}` : ''}`, link('Show', () => focusTab(job.tabId))))
-      : [row('Nothing. Start auto apply, press Apply on romva.space, or the key on a form.')]),
+  const openRow = (job) => row(`${job.company} — ${job.role}${job.step ? ` · ${job.step}` : ''}`, link('Show', () => focusTab(job.tabId)));
+  const autoOpen = open.filter((job) => job.mode === 'auto');
+  const manualOpen = open.filter((job) => job.mode !== 'auto');
+  $('open').replaceChildren(...(autoOpen.length ? autoOpen.map(openRow) : [row('Nothing. Press Start.')]));
+  $('manualOpen').replaceChildren(
+    ...(manualOpen.length ? manualOpen.map(openRow) : [row('Nothing. Press Apply on a job, Apply on romva.space, or the key on a form.')]),
   );
+  $('manualState').textContent = manualOpen.length ? `${manualOpen.length} filling` : 'Ready';
+  setDot('manualDot', manualOpen.length ? 'busy' : me ? 'ok' : '');
+  openBids = new Set(open.map((job) => job.bidId).filter(Boolean));
   $('needs').replaceChildren(
     ...(needs.length
       ? needs.flatMap((job) => {
@@ -492,13 +501,64 @@ async function renderApply() {
   $('forgetAll').hidden = needs.length < 2;
   const [command] = (await chrome.commands.getAll()).filter((c) => c.name === 'fill-form');
   $('shortcut').textContent = command?.shortcut || 'not set';
+  $('manualShortcut').textContent = command?.shortcut || 'not set';
+}
+
+/** Applications with a tab open now (Manual apply shows Show instead of Apply). */
+let openBids = new Set();
+
+/** Manual apply: the Ready applications on romva.space, each with Apply. */
+async function renderReady() {
+  if (!me) {
+    $('ready').replaceChildren(row('Paste the Romva token under Settings.'));
+    $('readyCount').textContent = '';
+    return;
+  }
+  try {
+    const ready = (await call('/api/auto-make/apply/next?limit=20'))?.jobs ?? [];
+    $('ready').replaceChildren(
+      ...(ready.length
+        ? ready.map((job) =>
+            row(
+              `#${job.number ?? '?'} ${job.company} — ${job.role}`,
+              openBids.has(job.bidId)
+                ? link('Filling · Show', async () => {
+                    const { applyJobs = {} } = await chrome.storage.session.get('applyJobs');
+                    const open = Object.values(applyJobs).find((item) => item.bidId === job.bidId);
+                    if (open) await focusTab(open.tabId);
+                  })
+                : el('button', {
+                    class: 'primary small',
+                    textContent: 'Apply',
+                    title: job.jobUrl || '',
+                    onclick: async (event) => {
+                      event.target.disabled = true;
+                      const answer = await send({ type: 'apply-one', bidId: job.bidId });
+                      if (!answer?.ok) {
+                        event.target.disabled = false;
+                        window.alert(`Could not open it: ${answer?.error ?? 'no answer from betaR'}`);
+                      }
+                    },
+                  }),
+            ),
+          )
+        : [row('No Ready application (a Draft of the last 14 days with a job link, its Resume and its cover letter).')]),
+    );
+    $('readyCount').textContent = ready.length ? `(${ready.length}${ready.length === 20 ? '+' : ''})` : '';
+  } catch (error) {
+    $('ready').replaceChildren(row(error.message));
+    $('readyCount').textContent = '';
+  }
 }
 
 /** Next up again shortly (several changes in a row ask romva.space once). */
 let nextTimer = 0;
 function nextSoon() {
   clearTimeout(nextTimer);
-  nextTimer = setTimeout(() => void renderNext(), 1500);
+  nextTimer = setTimeout(() => {
+    void renderNext();
+    void renderReady();
+  }, 1500);
 }
 
 /** The next Ready applications on romva.space (what auto apply takes next). */
@@ -540,13 +600,17 @@ async function renderLogs() {
   const { events = [], makerEvents = [] } = await chrome.storage.local.get(['events', 'makerEvents']);
   $('resumeLog').replaceChildren(...logItems(makerEvents));
   $('applyLog').replaceChildren(...logItems(events));
+  $('manualLog').replaceChildren(...logItems(events));
 }
 
 // ---------------------------------------------------------------------------- the tabs
-const TABS = ['main', 'defaults', 'settings'];
+const TABS = ['resume', 'manual', 'auto', 'defaults', 'settings'];
+/** Before 1.6.0 Resume and Auto apply shared one tab, "main". */
+const OLD_TABS = { main: 'resume' };
 
 function showTab(name) {
-  const tab = TABS.includes(name) ? name : 'main';
+  const wanted = OLD_TABS[name] ?? name;
+  const tab = TABS.includes(wanted) ? wanted : 'resume';
   for (const id of TABS) $(`tab-${id}`).hidden = id !== tab;
   for (const node of document.querySelectorAll('.tabs [data-tab]')) node.classList.toggle('on', node.dataset.tab === tab);
   try {
@@ -556,15 +620,16 @@ function showTab(name) {
   }
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   if (tab === 'defaults') void showDefaults();
+  if (tab === 'manual') void renderReady();
 }
 
 function firstTab() {
   const fromHash = location.hash.replace(/^#/, '');
-  if (TABS.includes(fromHash)) return fromHash;
+  if (TABS.includes(fromHash) || OLD_TABS[fromHash]) return fromHash;
   try {
-    return localStorage.getItem('betarTab') || 'main';
+    return localStorage.getItem('betarTab') || 'resume';
   } catch {
-    return 'main';
+    return 'resume';
   }
 }
 
@@ -606,7 +671,10 @@ async function loadServer() {
   const hadMe = loadServer.hadMe;
   loadServer.hadMe = Boolean(me);
   await renderApply();
-  if (!hadMe && me) void renderNext();
+  if (!hadMe && me) {
+    void renderNext();
+    void renderReady();
+  }
 }
 
 async function save(running) {
@@ -675,6 +743,9 @@ for (const [id, value] of [['methodOne', 'one'], ['methodTwo', 'two']]) {
 $('start').addEventListener('click', () => save(true));
 $('stop').addEventListener('click', () => save(false));
 $('shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+$('manualShortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+$('readyRefresh').addEventListener('click', () => void renderReady());
+$('clearManualLog').addEventListener('click', () => chrome.storage.local.set({ events: [] }));
 $('clearResumeLog').addEventListener('click', () => chrome.storage.local.set({ makerEvents: [] }));
 $('clearApplyLog').addEventListener('click', () => chrome.storage.local.set({ events: [] }));
 $('optSubmit').addEventListener('change', () => {
@@ -722,7 +793,7 @@ $('apiUrl').addEventListener('change', async (event) => {
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.maker) void renderResume();
   if (changes.applyJobs || changes.autoApply || changes.needsYou || changes.autoApplySettings) void renderApply();
-  if (changes.needsYou || changes.autoApply?.newValue?.tried?.length !== changes.autoApply?.oldValue?.tried?.length) nextSoon();
+  if (changes.applyJobs || changes.needsYou || changes.autoApply?.newValue?.tried?.length !== changes.autoApply?.oldValue?.tried?.length) nextSoon();
   if (changes.autoApplySettings) void renderOptions();
   if (changes.events || changes.makerEvents) void renderLogs();
 });
@@ -737,8 +808,12 @@ void renderApply();
 void renderOptions();
 void renderLogs();
 void renderNext();
+void renderReady();
 setInterval(loadServer, 15_000);
 setInterval(renderApply, 5_000);
 setInterval(renderNext, 30_000);
+setInterval(() => {
+  if (!$('tab-manual').hidden) void renderReady();
+}, 30_000);
 setInterval(renderResume, 10_000);
 setInterval(renderSites, 60_000);
