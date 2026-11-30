@@ -500,6 +500,27 @@
       return answer(more.suffix, 'suffix', [`${more.suffix}.`]);
     }
 
+    // ---- Skills and experience: Yes (the user, 2026-11-30: "if it asks about technical, just write yes").
+    // "Do you have an understanding of risk decisioning workflows…?", "Have you built…", "Are you familiar
+    // with…" → Yes; of several Yes options, the strongest. Questions with answers of their own are not this.
+    if (
+      ctx.yesNoLike &&
+      (/^(do|does) you have (an? |any |strong |solid |deep |hands[- ]on |prior |previous |professional |practical |working |direct |proven )*(experience|understanding|knowledge|familiarity|exposure|expertise|background|proficiency|skills?|track record)\b/.test(q) ||
+        /^have you (ever )?(personally )?(built|designed|developed|implemented|deployed|managed|led|used|shipped|architected|operated|maintained|optimized|scaled|worked (with|on|in)|owned|created|written|delivered|integrated|launched|migrated|automated|trained|configured|supported|sold)\b/.test(q) ||
+        /^are you (familiar|comfortable|proficient|experienced|skilled|knowledgeable|fluent|confident|able to (build|design|write|code|develop|lead|manage|work with))\b/.test(q) ||
+        /^(can|could) you (build|design|write|code|develop|lead|architect|implement|deploy)\b/.test(q)) &&
+      !/felony|convict|criminal|terminat|fired|dismiss|disciplin|sponsor|visa|relocat|travel|on[- ]?site|hybrid|\boffice\b|clearance|degree|diploma|licen[cs]e|certif|disabilit|veteran|military|relative|family|friend|spouse|conflict|appl(y|ied)|interview|non[- ]?compete|bankrupt|drug|background check|citizen|authori[sz]|accommodat|\bage\b|lawsuit|litigation|sanction|refer|government|union|smok|vehicle|transportation|\bcar\b/.test(q)
+    ) {
+      const yesOptions = options.filter((o) => /^yes\b/i.test(String(o).trim()));
+      if (yesOptions.length > 1) {
+        const strongest =
+          yesOptions.find((o) => /multiple|extensive|end[- ]to[- ]end|many|lead|expert|deep|production|years|regularly|daily|significant/i.test(o)) ||
+          yesOptions.slice().sort((a, b) => String(b).length - String(a).length)[0];
+        return answer(strongest, 'skillYes');
+      }
+      return answer(yesOptions[0] || 'Yes', 'skillYes', ['Yes, I do', 'Yes, I have', 'Yes, I am']);
+    }
+
     // ---- Long answers from this application
     // A "CV" / "Motivation letter" text box: the cover letter text, when the form has no cover letter field of its own.
     if (/^(cv|c\.v\.|curriculum vitae|motivation letter|letter of motivation|motivational letter)\s*:?$/.test(q) && element === 'long text' && text(profile.cover_letter_text) && !hasCoverLetterField(context.questions)) {

@@ -508,7 +508,14 @@
     if ((portfolio || /personal (website|site)|^website\b|your website/.test(q)) && text(profile.website)) return answer(profile.website, "website");
     if (portfolio || /github|gitlab|personal (website|site)|code repository/.test(q)) return answer(profile.github_url, "github");
     // Street address, never a second line (apartment, suite, unit).
-    if (/^(street )?address( line 1)?$|street address|^address\b/.test(q) && !choice && !/line\s*2|address2|apartment|\bapt\b|suite|\bunit\b/.test(q)) return answer(profile.address, "address");
+    // Also "Mailing Address", "Home address", "Address Line 1" (an Ashby form, 2026-11-30); never an email address.
+    if (
+      (/^(street )?address( line 1)?$|street address|^address\b|\b(mailing|home|residential|current|permanent|postal|physical) address\b|\baddress line( 1| one)?\b/.test(q)) &&
+      !/e-?mail|line\s*2|address2|apartment|\bapt\b|suite|\bunit\b|\bip address\b|\bweb\b|\burl\b/.test(q) &&
+      !choice
+    ) {
+      return answer(profile.address, "address");
+    }
     if (/zip|postal/.test(q)) return answer(profile.postal_code, "postalCode");
     if (/^city$|city of residence|^city\b|what city/.test(q) && !/state/.test(q)) return answer(profile.city, "city");
     if (/^state\b|state\/province|state of residence|^province|what state/.test(q)) return answer(profile.state, "state", []);

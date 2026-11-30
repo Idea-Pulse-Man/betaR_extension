@@ -270,6 +270,22 @@ assert.equal(value({ question: 'State', element: 'text' }), 'California');
 assert.equal(value({ question: 'How many years of industry experience do you have specifically focused on on-edge, mobile, or embedded computer vision model deployment?', element: 'radio group', options: ['5–10+ years (core focus throughout my career)', '3–4 years', '1–2 years', '0 years (my experience is cloud/server-based)'] }), '5–10+ years (core focus throughout my career)');
 assert.equal(value({ question: 'How many years of professional experience do you have with Python?', element: 'dropdown', options: ['0-1', '1-3', '3-5', '5+'] }), '5+');
 assert.notEqual(value({ question: 'How many years of age are you?', element: 'dropdown', options: ['18-24', '25-34', '35-44', '65+'] }), '65+', 'not an age question');
+// Mailing address (an Ashby form, 2026-11-30): the Profile's street address; never for an email address.
+{
+  const P = globalThis.JobStrikeProfileAnswers;
+  const home = profileFor({ fullName: 'Jordan Tester', address: '812 Hawthorne Way', city: 'Millbrae', state: 'California', zipCode: '94030' }, normalizeAnswers({}), 'p1');
+  for (const question of ['Mailing Address', 'Home address', 'Address Line 1', 'Street address']) {
+    assert.equal(P.answerFromProfile({ id: 'a', kind: 'question', element: 'text', question, options: [] }, home, {}, { questions: [] })?.value, '812 Hawthorne Way', question);
+  }
+  assert.notEqual(P.answerFromProfile({ id: 'e', kind: 'question', element: 'text', question: 'Email address', options: [] }, home, {}, { questions: [] })?.value, '812 Hawthorne Way');
+}
+// Skills and experience → Yes; the strongest Yes option (the user, 2026-11-30).
+assert.equal(value({ question: 'Do you have an understanding of risk decisioning workflows across fraud, AML, credit, and onboarding?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'Yes');
+assert.equal(value({ question: 'Do you have knowledge of regulatory requirements for automated decision-making (FCRA, GDPR Article 22)?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Have you personally owned the compilation, optimization, and deployment of computer vision models onto edge devices?', element: 'radio group', options: ['Yes — end-to-end across multiple production deployments', 'Yes — once or twice', 'No — I focus on model training/research or cloud deployment'] }), 'Yes — end-to-end across multiple production deployments');
+assert.equal(value({ question: 'Are you familiar with Kubernetes?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Have you ever been convicted of a felony?', ...yn }), 'No', 'not a skill question');
+assert.equal(value({ question: "Do you have a valid driver's license?", ...yn }), undefined, 'not a skill question (ChatGPT decides)');
 // On-site / hybrid / in the office: No (not ChatGPT), unless the Profile set its own answer.
 assert.equal(value({ question: 'Are you able to work in the office three days per week?', element: 'yes/no buttons', options: ['Yes', 'No'] }), 'No');
 assert.equal(value({ question: 'Are you open to a hybrid schedule?', ...yn }), 'No');

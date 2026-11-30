@@ -457,10 +457,10 @@
         watched.delete(field);
         return;
       }
-      const now = failedToasts(doc, name);
-      const failed = now > seen || fieldError(box) || (box !== input && !(box.files && box.files.length));
-      seen = Math.max(seen, now);
-      if (!failed) return;
+      // Only an error in the field itself, as altv (a corner toast can be about an upload this page
+      // replaced, and giving the file again would interrupt the one still going).
+      void seen;
+      if (!fieldError(box)) return;
       busy = true;
       try {
         await putFileAgain(box, file, name);
@@ -472,16 +472,30 @@
     };
   }
 
+  /**
+   * File boxes given a file on this page, and their fields ("Resume|<file>"): never given it again
+   * (as altv's `attached`). Ashby's upload box empties itself once it has the file; attaching again
+   * then interrupted the upload still going ("… failed to upload", Taptap Send, Optro).
+   */
+  const attachedBoxes = new WeakSet();
+  const attachedFields = new Set();
+
   /** Attaches a file as if chosen in the file picker; then checks the field kept it. */
   async function fillFile(input, file, options) {
     const name = file.fileName || "resume.pdf";
     if (!accepts(input, name, file.contentType)) return result("needs", `the site takes only ${input.getAttribute("accept")}`);
     const current = input.files?.[0]?.name;
     if (current && !options.replace) return result("skipped", current === name ? "already this answer" : "already attached");
+    const field = fileField(input);
+    const fieldKey = `${String(field.innerText || "").split("\n").map((line) => line.trim()).find(Boolean) || ""}|${name}`;
+    const shown = String(field.innerText || "").includes(name);
+    if (!options.replace && (attachedBoxes.has(input) || attachedFields.has(fieldKey) || shown)) return result("skipped", "already this answer");
     const view = input.ownerDocument.defaultView || window;
     for (let i = 0; i < 40 && !pageSettled(view); i += 1) await wait(250);
     const before = failedToasts(input.ownerDocument, name);
     putFile(input, file, name);
+    attachedBoxes.add(input);
+    attachedFields.add(fieldKey);
     retryWhileFailing(input, file, name, before);
     await wait(60);
     return input.files?.[0]?.name === name ? result("filled") : result("needs", "the site didn't keep the file");
