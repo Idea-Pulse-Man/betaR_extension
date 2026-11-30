@@ -25,6 +25,19 @@ const MODE = ${JSON.stringify(mode)};
 const thread = document.getElementById('thread');
 /** The questions list in the prompt: the first JSON array of objects with an "id". */
 function questionsIn(prompt) {
+  // altv's prompt (betaR 1.10.0): '- id "q12" (required, text box): …' with an '  options: "a" | "b"' line.
+  const lines = prompt.split('\\n');
+  const listed = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^- id "([^"]+)" \\(([^)]*)\\): (.*)$/);
+    if (!m) continue;
+    const q = { id: m[1], question: m[3], element: /text box/.test(m[2]) ? 'long text' : 'text', options: [], answerStyle: '' };
+    const next = lines[i + 1] || '';
+    if (/^  options: /.test(next)) q.options = next.replace(/^  options: /, '').split(' | ').map((o) => { try { return JSON.parse(o); } catch { return o; } });
+    if (q.options.length === 2 && q.options.some((o) => /^yes$/i.test(o)) && q.options.some((o) => /^no$/i.test(o))) q.answerStyle = 'Yes or No';
+    listed.push(q);
+  }
+  if (listed.length) return listed;
   for (let start = prompt.indexOf('['); start >= 0; start = prompt.indexOf('[', start + 1)) {
     let depth = 0, inString = false;
     for (let i = start; i < prompt.length; i++) {

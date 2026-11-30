@@ -2507,6 +2507,11 @@
 
   function buildPrompt(application, template, chosen) {
     const questions = promptQuestions(chosen);
+    // betaR 1.10.0: altv's prompt (autofill/betar-prompt.js), the one that works well on Ashby:
+    // the questions, the applicant, the job post, this page's own text (company, pay range), the Resume.
+    if (window.BetarPrompt?.questionsPrompt) {
+      return window.BetarPrompt.questionsPrompt(application, questions, (document.body?.innerText || "").slice(0, 12_000));
+    }
     const body = template
       .replaceAll("{job_link}", application.jobLink || location.href)
       .replaceAll("{job_description}", application.jobDescription || "")
@@ -3351,8 +3356,9 @@
   }
 
   /** ChatGPT's answers go onto the page at once; then the job keeps them. */
-  async function fillChatGptAnswers(answered, { replace = false, asked = 0 } = {}) {
+  async function fillChatGptAnswers(answered, { replace = false, asked = 0, askedIds = [] } = {}) {
     if (!answered.length) {
+      if (await askOnceMore(askedIds)) return;
       stopProgress();
       setStatus("ChatGPT left them blank. Tick the rows to ask again (add a note), or type the answers.");
       return;
@@ -3362,11 +3368,36 @@
     await applyAnswers({ only: (question) => ids.has(question.id), replace, quiet: true });
     if (replace) answered.forEach((question) => state.prefilled.delete(question.id));
     await pickUpRevealed();
+    // As altv does: a box ChatGPT was asked about that is still empty (no answer, or it did not fit) is asked once more.
+    if (await askOnceMore(askedIds)) return;
     stopProgress();
     renderList();
     void saveAnswersForJob();
     const blank = asked > answered.length ? ` ChatGPT left ${asked - answered.length} blank.` : "";
     setStatus(`${fillSummary()}.${blank} Review the rows, then submit on the site.`);
+  }
+
+  /**
+   * altv's second try: the asked questions still empty on the page (not puzzles, not yours), each
+   * asked once more at most (state.askedTwice), then left for you. True when it asked.
+   */
+  async function askOnceMore(askedIds) {
+    if (!askedIds?.length || !state.match?.ok) return false;
+    state.askedTwice ??= new Set();
+    const again = state.questions.filter(
+      (question) =>
+        askedIds.includes(question.id) &&
+        !state.askedTwice.has(question.question) &&
+        askableKind(question) &&
+        !isPuzzle(question) &&
+        !onPage(question) &&
+        answerFor(question)?.source !== "you" &&
+        (question.required || optionalToAsk(question)),
+    );
+    if (!again.length) return false;
+    again.forEach((question) => state.askedTwice.add(question.question));
+    await askChatGpt(withFollowUps(again), { lead: `${again.length} still empty: asking ChatGPT once more.` });
+    return true;
   }
 
   function waitingButtons(waiting, stalled = false) {
@@ -3459,7 +3490,7 @@
           }
           rememberPackageAnswers(task);
           const answered = takeAnswers(task);
-          await fillChatGptAnswers(answered, { replace, asked: (task.questions || []).length });
+          await fillChatGptAnswers(answered, { replace, asked: (task.questions || []).length, askedIds: (task.questions || []).map((q) => q.id) });
           return;
         }
         // Something else used the status line meanwhile (a row's Fill): show the waiting again.

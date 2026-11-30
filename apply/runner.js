@@ -61,10 +61,12 @@ const AUTOFILL_FILES = [
   'autofill/application-autofill-kit.js',
   'autofill/application-autofill-scan.js',
   'autofill/application-autofill-fill.js',
+  'lib/salary.js',
   'autofill/betar-rules.js',
   'autofill/application-autofill-profile.js',
   'autofill/application-autofill-extra.js',
   'autofill/application-autofill-confirm.js',
+  'autofill/betar-prompt.js',
   'autofill/application-autofill.js',
 ];
 
