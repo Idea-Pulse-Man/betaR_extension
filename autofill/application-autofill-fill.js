@@ -1190,6 +1190,21 @@
       let found = await searchCombo(el, wanted, options.alternatives || [], options.searches);
       // Workday "How did you hear": the answer may sit inside a category ("Job Board" › LinkedIn).
       if (workdayPicker(el) && (!found.choices || found.index < 0)) found = (await workdayCategories(el, wanted, options.alternatives || [])) || found;
+      // Nothing typed found it (Ashby's "How did you first hear about Helius?": no "Jobright AI", no
+      // "Indeed"): the list as it is, nothing typed, and the best of its own options ("Job Board").
+      if (!workdayPicker(el) && (!found.choices || found.index < 0)) {
+        await typeChars(el, "");
+        await openSearchCombo(el);
+        const all = await until(() => {
+          if (searching(el)) return null;
+          const list = menuOptions(el);
+          return list.length ? list : null;
+        }, 3000, 120);
+        if (all) {
+          const index = matchIndex(all.map(rawText), wanted, options.alternatives || []);
+          if (index >= 0) found = { choices: all, index, text: "" };
+        }
+      }
       const giveUp = () => {
         key(el, "Escape");
         // Leave no search text behind in a Workday picker.

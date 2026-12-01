@@ -447,7 +447,7 @@
     const yesNoDefault = matchYesNoRule(question, qa);
     if (yesNoDefault) return yesNoDefault;
 
-    if (/how did you (hear|find|learn)|how (you|did you) (found|find|heard|came across) (us|about us|this|our)|how you (heard|learned) (of|about) us|where did you (hear|find|learn)|referral source|source of (your )?application/.test(q)) {
+    if (/how did you (first |initially |originally )?(hear|find|learn)|how (you|did you) (first )?(found|find|heard|came across) (us|about us|this|our)|how you (first )?(heard|learned) (of|about) us|where did you (first )?(hear|find|learn)|referral source|source of (your )?application/.test(q)) {
       const saved = text(qa.howDidYouHear);
       // Workday lists usually offer Indeed / Company Career Site — try those before LinkedIn.
       if (isWorkdayHost()) {
@@ -546,7 +546,13 @@
     }
     // LinkedIn: always the profile's (betaR: confirmed answer — also an optional LinkedIn box).
     // Also misspelled: "Linkdin profile" (2026-11-30), "Linkedn", "Linked In", "Linked-in".
-    if (/linked[\s-]?in|linkdin|linkedn|linkdn|lnkd\.in/.test(q)) return text(profile.linkedin) ? answer(profile.linkedin, "linkedin") : null;
+    // A field for the link ("LinkedIn", "LinkedIn Profile/Website", "Your LinkedIn URL"), not a question that
+    // only mentions LinkedIn ("How do you find engineers who aren't active on LinkedIn?", Helius 2026-11-30).
+    if (/linked[\s-]?in|linkdin|linkedn|linkdn|lnkd\.in/.test(q)) {
+      const asks = /^(how|what|why|when|which|where|who|describe|tell|explain|do|does|did|are|is|have|has|can|could|would|will)\b/.test(q);
+      const forLink = /\b(your|a|the) (linked[\s-]?in|linkdin|linkedn)\b|\b(linked[\s-]?in|linkdin|linkedn) (profile|page|account|url|link|handle)\b/.test(q);
+      if (!asks && (q.length <= 60 || forLink)) return text(profile.linkedin) ? answer(profile.linkedin, "linkedin") : null;
+    }
     // betaR: a portfolio / personal website box gets the website; GitHub / GitLab / code repository the GitHub link.
     // (Forms misspell it: "protfilio", "portofolio".)
     const portfolio = /portfolio|portofolio|protfolio|protfilio|portfilio|porfolio/.test(q);

@@ -1085,7 +1085,11 @@
                             /^(full |legal |your )?name$/i.test(words) ||
                             /_systemfield_name\b/i.test(fieldName)
                           ? "full name"
-                          : type === "url" || /linkedin|github|portfolio|website|url/i.test(words)
+                          : type === "url" ||
+                              (/linkedin|github|portfolio|website|url/i.test(words) &&
+                                // A link field, not a question that mentions LinkedIn ("How do you find engineers who aren't active on LinkedIn?").
+                                String(words).length <= 60 &&
+                                !/^(how|what|why|when|which|where|who|describe|tell|explain)\b/i.test(String(words).trim()))
                             ? "url"
                             : element === "number"
                               ? "number"

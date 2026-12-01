@@ -3277,6 +3277,10 @@
         (wording ? state.questions.find((item) => sameWording(item)) : null) ||
         state.questions.find((item) => item.id === answer.id);
       if (!question || !answerText(answer).trim()) continue;
+      // A bot trap's word ("pizzacheese") is not an answer: thrown away, so the box is asked once more.
+      const said = answerText(answer).trim().toLowerCase();
+      const traps = window.BetarRules?.trapWords?.(question.question) || [];
+      if (said.length < 60 && traps.some((word) => said === word || said.replace(/[^a-z0-9 ]/g, "") === word.replace(/[^a-z0-9 ]/g, "") || said.includes(word))) continue;
       state.answers = state.answers.filter((item) => item.id !== question.id);
       state.answers.push({ ...answer, id: question.id, source: "chatgpt" });
       answered.push(question);
