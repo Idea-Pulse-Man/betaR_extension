@@ -240,7 +240,18 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
   if (String(a.noticePeriod ?? '').trim() && questions.noticePeriod === DEFAULT_ANSWERS.questions.noticePeriod) {
     questions.noticePeriod = String(a.noticePeriod).trim();
   }
-  const education = { ...set.education };
+  const education = { ...set.education, startMonth: '', endMonth: '' };
+  // The Profile's own education (romva.space Edit Profile → Education) over the built-in defaults;
+  // an answer changed on the Defaults tab still wins. Dates come as a pair: the Profile's months and
+  // years together, or the Defaults tab's years.
+  const own = a.profileEducation && typeof a.profileEducation === 'object' ? a.profileEducation : null;
+  if (own) {
+    const isDefault = (key) => !education[key] || education[key] === DEFAULT_ANSWERS.education[key];
+    if (String(own.school ?? '').trim() && isDefault('school')) Object.assign(education, { school: String(own.school).trim(), schoolPlace: String(own.location ?? '').trim() });
+    for (const key of ['degree', 'major']) if (String(own[key] ?? '').trim() && isDefault(key)) education[key] = String(own[key]).trim();
+    if (own.startYear && isDefault('startYear')) Object.assign(education, { startYear: own.startYear, startMonth: own.startMonth || '' });
+    if (own.endYear && isDefault('endYear')) Object.assign(education, { endYear: own.endYear, endMonth: own.endMonth || '' });
+  }
   const years = [education.startYear, education.endYear].filter(Boolean).join('-');
   const first = mine('firstName') || String(a.firstName ?? '').trim();
   const last = mine('lastName') || String(a.lastName ?? '').trim();

@@ -119,6 +119,25 @@ assert.equal(withPassword.application_answers.questions.defaultPassword, ' Pa55!
 assert.equal(normalizeAnswers({ account: { password: 'x'.repeat(300) } }).account.password.length, 128);
 console.log('ok   answers normalized; the Profile in JobMach\'s shape; the job-site password');
 
+// --- The Profile's own education (romva.space GET /api/profiles/:id → education[]) over the built-in defaults
+const { profileEducationEntry } = await import('../apply/bridge.js');
+const ownEdu = profileEducationEntry([
+  { university: '', degree: '' },
+  { university: 'University of Michigan', degree: 'Bachelor of Science', major: 'Computer Science', location: 'Ann Arbor, MI', startDate: '2012-04-01', endDate: '2016-04-15' },
+]);
+assert.deepEqual(ownEdu, { school: 'University of Michigan', degree: 'Bachelor of Science', major: 'Computer Science', location: 'Ann Arbor, MI', startYear: '2012', startMonth: 'April', endYear: '2016', endMonth: 'April' });
+assert.equal(profileEducationEntry([{ university: 'MIT', startDate: '', endDate: null }]).endYear, '', 'still studying: no end year');
+assert.equal(profileEducationEntry([]), null);
+const fromOwn = profileFor({ email: 'j@x.com', profileEducation: ownEdu }, normalizeAnswers({}), 'p1');
+assert.equal(fromOwn.education.school, 'University of Michigan', "the Profile's school over the default Berkeley");
+assert.equal(fromOwn.education.schoolPlace, 'Ann Arbor, MI');
+assert.deepEqual([fromOwn.education.startMonth, fromOwn.education.startYear, fromOwn.education.endMonth, fromOwn.education.endYear], ['April', '2012', 'April', '2016']);
+const setOnTab = profileFor({ email: 'j@x.com', profileEducation: ownEdu }, normalizeAnswers({ education: { school: 'Stanford University', endYear: '2018' } }), 'p1');
+assert.equal(setOnTab.education.school, 'Stanford University', 'a school set on the Defaults tab still wins');
+assert.equal(setOnTab.education.endYear, '2018', 'an end year set on the Defaults tab still wins');
+assert.equal(setOnTab.education.startYear, '2012');
+console.log("ok   the Profile's own education (school, degree, major, start/end month and year); the Defaults tab still wins");
+
 // --- betaR's answer rules (altv's confirmed answers + remote questions)
 globalThis.window = globalThis;
 await import('../autofill/betar-rules.js');

@@ -145,9 +145,27 @@
     }
     return [...new Set(words.filter(Boolean))];
   }
-  const schoolAnswer = (name) => {
-    const [value, ...alternatives] = schoolWords(name);
+  /**
+   * The school's campus, from where the Profile says it studied ("Ann Arbor, MI" → "Ann Arbor"), when the
+   * name doesn't already say it: a list of campuses ("University of Michigan - Flint", "- Ann Arbor") then
+   * gets the right one, never the first. '' for UC names (schoolWords has their campus).
+   */
+  function schoolCampus(name, place) {
+    const city = text(place).split(",")[0].trim();
+    if (!city || /^university of california\b/i.test(text(name))) return "";
+    return text(name).toLowerCase().includes(city.toLowerCase()) ? "" : city;
+  }
+  const schoolAnswer = (name, place = "") => {
+    let [value, ...alternatives] = schoolWords(name);
     if (!value) return null;
+    const campus = schoolCampus(name, place);
+    if (campus) {
+      const n = text(name);
+      alternatives = [...new Set([value, ...alternatives])];
+      value = `${n} - ${campus}`;
+      alternatives.unshift(`${n}, ${campus}`, `${n} ${campus}`, `${n} at ${campus}`, `${n}-${campus}`);
+      return { value, alternatives, searches: [n, value], key: "school" };
+    }
     // What a school search is typed with, in turn (altv's SCHOOL_SEARCHES): the full name, then the
     // campus alone ("Berkeley", which Ashby's search needs), "UC Berkeley", "University of California".
     // Typed only: the list's UC Berkeley is still the one picked, never "Berkeley College".
@@ -165,6 +183,8 @@
     const legacyYears = yearsIn(profile?.university);
     return {
       school: text(edu.school) || school(profile?.university),
+      // Where the Profile's school is ("Ann Arbor, MI"): picks the campus on a list of them.
+      schoolPlace: text(edu.schoolPlace),
       degree: text(edu.degree) || text(edu.degree_name),
       major: text(edu.major) || text(edu.field_of_study),
       startMonth: text(edu.startMonth || edu.start_month),
@@ -471,8 +491,8 @@
     // Education dates / school / degree / major from structured profile.education (legacy university line fallback).
     const edu = profileEducation(profile);
     if (/education/i.test(String(question.section || "")) && question.kind === "question") {
-      if (/\b(school|university|college|institution)\b/.test(q)) return schoolAnswer(edu.school);
-      if (/^degree$|degree name|degree type/.test(q)) return answer(edu.degree, "degree");
+      if (/\b(school|university|college|institution)\b/.test(q)) return schoolAnswer(edu.school, edu.schoolPlace);
+      if (/^degree$|degree name|degree type/.test(q)) return answer(edu.degree, "degree", degreeAlternatives(edu.degree));
       if (/field of study|major|discipline|concentration/.test(q)) return answer(edu.major, "major");
       if (/\bgpa\b|overall result|grade point/.test(q)) return answer(edu.gpa, "gpa");
       const dated = educationDateAnswer(
@@ -583,8 +603,8 @@
       const alts = [city, state && city ? `${city}, ${state}, United States` : "", state && city ? `${city}, ${state}, USA` : ""].filter(Boolean);
       return answer(place, "location", alts);
     }
-    if (/\b(school|university|college)\b/.test(q) && !/high school/.test(q)) return schoolAnswer(edu.school);
-    if ((/^degree$|degree name|degree type/.test(q) || style === "degree") && edu.degree) return answer(edu.degree, "degree");
+    if (/\b(school|university|college)\b/.test(q) && !/high school/.test(q)) return schoolAnswer(edu.school, edu.schoolPlace);
+    if ((/^degree$|degree name|degree type/.test(q) || style === "degree") && edu.degree) return answer(edu.degree, "degree", degreeAlternatives(edu.degree));
     if (/field of study|major|discipline|concentration/.test(q) && edu.major) return answer(edu.major, "major");
     return null;
   }
@@ -639,6 +659,19 @@
 
   function educationMeaningful(entry) {
     return Boolean(educationSchool(entry) || educationDegree(entry));
+  }
+
+  /**
+   * A degree's other names on a list ("Bachelor of Science" → "Bachelor's Degree", "Bachelor's"…):
+   * a Profile's own wording rarely matches the form's options word for word.
+   */
+  function degreeAlternatives(degree) {
+    const d = text(degree).toLowerCase();
+    if (/bachelor|\bb\.?\s?(s|a|sc|eng|tech)\b\.?|undergraduate/.test(d)) return ["Bachelor's Degree", "Bachelor's", "Bachelors", "Bachelor", "Bachelor of Science", "Bachelor of Arts", "BS", "BA"];
+    if (/master|\bm\.?\s?(s|a|sc|eng|tech)\b\.?|\bmba\b/.test(d)) return ["Master's Degree", "Master's", "Masters", "Master", "Master of Science", "MBA", "MS"];
+    if (/ph\.?\s?d|doctor/.test(d)) return ["Doctorate", "Doctor of Philosophy (Ph.D.)", "Ph.D.", "PhD", "Doctoral Degree"];
+    if (/associate/.test(d)) return ["Associate's Degree", "Associate's", "Associate"];
+    return [];
   }
 
   /** Education dates: studies start in September and end in May (the usual US school year). */

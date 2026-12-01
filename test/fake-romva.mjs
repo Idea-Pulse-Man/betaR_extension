@@ -359,6 +359,9 @@ const PROFILE_DETAIL = {
     addressLine: APPLICANT.address,
     // The Profile's own work history: Airbnb is the current job ("Current / Most Recent Company").
     workExperience: [{ company: 'Airbnb', title: 'Senior Software Engineer' }, { company: 'PayPal', title: 'Software Engineer' }],
+    // The Profile's own education (Edit Profile → Education): none here, so the built-in defaults are
+    // used (Berkeley); test/greenhouse.mjs sets PROFILE_EDUCATION on the fake (fake.profile.education).
+    education: [],
     // For "Which age group do you belong to?": 34 on 2026-11-30 → "25-34".
     dateOfBirth: '1992-03-15',
     city: APPLICANT.city,
@@ -662,7 +665,7 @@ export function startFake() {
           resume: { name: `Jordan_Tester_${b.company.replace(/\W+/g, '_')}_resume.pdf`, base64: PDF },
           coverLetter: { name: `Jordan_Tester_${b.company.replace(/\W+/g, '_')}_cover_letter.pdf`, base64: PDF },
           jobDescription: `${b.role} at ${b.company}. Build reliable systems.${b.number === 109 ? ' Pay: $140,000 - $180,000 a year.' : ''}`,
-          resumeText: JSON.stringify({ roleTitles: ['Senior Software Engineer', 'Software Engineer'], companies: ['Airbnb', 'PayPal'], bullets: [['Led the payments platform.'], ['Built the risk service.']], summary: 'Engineer.', skills: ['Go', 'TypeScript'] }),
+          resumeText: b.resumeText || JSON.stringify({ roleTitles: ['Senior Software Engineer', 'Software Engineer'], companies: ['Airbnb', 'PayPal'], bullets: [['Led the payments platform.'], ['Built the risk service.']], summary: 'Engineer.', skills: ['Go', 'TypeScript'] }),
           coverLetterText: 'Dear team, …',
         });
       }
@@ -883,7 +886,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, bids, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
+      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
     });
   });
 }

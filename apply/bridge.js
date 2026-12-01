@@ -173,13 +173,17 @@ const topJobs = new Map();
 async function profileTopJob(profileId) {
   const kept = topJobs.get(profileId);
   if (kept && Date.now() - kept.at < 10 * 60_000) return kept.job;
-  let job = { company: '', title: '', birthDate: '', birthYear: '' };
+  let job = { company: '', title: '', birthDate: '', birthYear: '', education: null };
   try {
     const data = await api(`/api/profiles/${encodeURIComponent(profileId)}`);
     const profile = data?.profile ?? data;
     const history = profile?.workExperience;
     const top = Array.isArray(history) ? history.find((entry) => String(entry?.company ?? '').trim()) : null;
     if (top) job = { ...job, company: String(top.company).trim(), title: String(top.title ?? '').trim() };
+    // The Profile's own education (Edit Profile → Education): school, degree, major and its dates
+    // (YYYY-MM-DD; endDate null = still studying), for School / Degree / Discipline / Start and End
+    // date month and year (Greenhouse, 2026-11-30: "End date year" was left empty without them).
+    job.education = profileEducationEntry(profile?.education);
     // The birth date (or year), for "Which age group do you belong to?" (the user, 2026-11-30).
     job.birthDate = String(profile?.dateOfBirth ?? '').trim();
     job.birthYear = String(profile?.birthYear ?? '').trim();
@@ -190,16 +194,46 @@ async function profileTopJob(profileId) {
   return job;
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "2012-04-01" → { year: "2012", month: "April" }; "2016" → { year: "2016", month: "" }; else empty. */
+function dateParts(value) {
+  const raw = String(value ?? '').trim();
+  const match = raw.match(/^((?:19|20)\d{2})(?:-(\d{1,2}))?/);
+  if (!match) return { year: '', month: '' };
+  const month = match[2] ? MONTH_NAMES[Number(match[2]) - 1] ?? '' : '';
+  return { year: match[1], month };
+}
+
+/** The Profile's first education entry with a school or degree, as betaR's answers keep it; null: none. */
+export function profileEducationEntry(list) {
+  const entry = Array.isArray(list) ? list.find((item) => String(item?.university ?? item?.degree ?? '').trim()) : null;
+  if (!entry) return null;
+  const start = dateParts(entry.startDate);
+  const end = dateParts(entry.endDate);
+  return {
+    school: String(entry.university ?? '').trim(),
+    degree: String(entry.degree ?? '').trim(),
+    major: String(entry.major ?? '').trim(),
+    location: String(entry.location ?? '').trim(),
+    startYear: start.year,
+    startMonth: start.month,
+    endYear: end.year,
+    endMonth: end.month,
+  };
+}
+
 async function profileNow(applicant, pageUrl = '') {
   const owner = await tokenProfile().catch(() => null);
   const profileId = owner?.id || 'romva';
   let known = applicant ?? (await chrome.storage.local.get('lastApplicant')).lastApplicant ?? null;
   // Before romva.space sends profileCompany itself (backend 2bdc3b7): the Profile's top job, read here.
-  if (known && owner?.id && (!known.profileCompany || !(known.dateOfBirth || known.birthYear))) {
+  if (known && owner?.id) {
     const top = await profileTopJob(owner.id);
     if (top.company && !known.profileCompany) known = { ...known, profileCompany: top.company, profileTitle: known.profileTitle || top.title };
     if (!known.dateOfBirth && top.birthDate) known = { ...known, dateOfBirth: top.birthDate };
     if (!known.birthYear && top.birthYear) known = { ...known, birthYear: top.birthYear };
+    if (top.education && !known.profileEducation) known = { ...known, profileEducation: top.education };
   }
   const answers = owner?.id ? await defaults.answersForSite(owner.id, siteForUrl(pageUrl)).catch(() => null) : null;
   return profileFor(known, answers ?? (await answersFor(profileId)), profileId, await promptKitFor(profileId));
