@@ -25,7 +25,7 @@
 
 import { api, within } from './romva.js';
 import { localAnswers } from './answers.js';
-import { applyPicks, cleanAnswer, docFromLocal, effectiveAnswers, normalizeDoc, questionKey, reviewClash, summarize } from './defaults-doc.js';
+import { applyPicks, cleanAnswer, docFromLocal, effectiveAnswers, normalizeDoc, questionKey, reviewClash, studyInto, summarize } from './defaults-doc.js';
 import { personalFromProfile, SITE_IDS } from './site-forms.js';
 
 const KEY = 'sharedDefaults';
@@ -289,6 +289,32 @@ async function saveNow(profileId, doc, base, summary) {
   copy.conflict = null;
   await writeCopy(profileId, copy);
   return pushNow(profileId, copy);
+}
+
+/**
+ * The Autofill window's Study: the ticked questions and their answers go into the Q&A, for
+ * this site only (`scope` 'site') or for every site ('all'), saved on romva.space as a new
+ * version for every betaR on the Profile. For every site, a saved answer to the same question
+ * ("Save to profile", asked before the Q&A) goes, so it cannot answer otherwise.
+ * { added, updated, saved: 'sent' | 'waiting' | 'clash', error }.
+ */
+export async function study(profileId, { siteId, scope, items }) {
+  await current(profileId);
+  const result = await locked(profileId, async () => {
+    const copy = await readCopy(profileId);
+    const now = workingDoc(copy, await localAnswers(profileId));
+    const made = studyInto(now, { siteId, scope, items });
+    if (!made.added && !made.updated) return { added: 0, updated: 0, saved: 'sent', error: '' };
+    const after = await saveNow(profileId, made.doc, now, made.summary);
+    const saved = after.conflict ? 'clash' : after.pending ? 'waiting' : 'sent';
+    return { added: made.added, updated: made.updated, saved, error: after.error || '' };
+  });
+  if (scope === 'all' && (result.added || result.updated)) {
+    const keys = new Set((items ?? []).map((item) => questionKey(item?.question)).filter(Boolean));
+    const copy = await readCopy(profileId);
+    for (const row of copy.saved.filter((item) => keys.has(questionKey(item.question)))) await deleteSaved(profileId, row.id).catch(() => undefined);
+  }
+  return result;
 }
 
 /** After a clash: `doc` (the answers chosen) is saved; `drop` keeps romva.space's and drops the change made here. */

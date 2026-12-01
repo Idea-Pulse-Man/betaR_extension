@@ -194,6 +194,16 @@ differently until someone presses **Add to Q&A** (with an answer); then betaR
 answers that question that way on that site. **Dismiss** hides one. romva.space
 keeps nothing for a site whose Study is off.
 
+**Study button** (the Autofill window on the page, 2.4.0): tick questions (pick
+or type the answer of one that has none: a long list shows the form's own
+choices), press **Study (n)**, then **Only <site>** or **All sites**. Their
+answers go into the Q&A at once (that site's own questions, or the Q&A for
+every site), saved on romva.space as a new version for every bidder on the
+Profile; the page gets them too, and the next forms fill them by themselves. A
+question already there (worded alike, built-in ones too) gets the new answer;
+**All sites** also takes the same question out of each site's own and its
+saved answer. Passwords are never studied.
+
 From betaR 1.2.0: the first time a Profile has nothing on romva.space, this
 Chrome's old **Answers** go up as version 1 (else the confirmed answers with
 the Profile's own job-form answers), with 1.2.0's password and saved answers.

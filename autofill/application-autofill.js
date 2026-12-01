@@ -324,6 +324,10 @@
       .confirm-bar .confirm-msg { flex: 1 1 140px; color: #c8f5d8; font-size: 11.5px; line-height: 1.35; }
       .confirm-bar.is-undo { background: rgba(59, 108, 255, .18); border-color: rgba(142, 176, 255, .35); }
       .confirm-bar.is-undo .confirm-msg { color: #d7e3ff; }
+      .study-bar { background: rgba(160, 110, 255, .16); border-color: rgba(200, 170, 255, .35); }
+      .study-bar .confirm-msg { color: #e6dcff; }
+      .editor select { width: 100%; border-radius: 7px; border: 1px solid rgba(255,255,255,.2); background: #141a2a; color: #ffffff; padding: 5px 7px; font-size: 11.5px; }
+      .studied { color: #cdb8ff; }
       .extra { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
       .extra input { flex: 1; min-width: 0; border-radius: 7px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.3); color: #ffffff; padding: 6px 8px; font-size: 11.5px; }
       .badge.extra { background: rgba(111,145,236,.22); color: #b8caff; }
@@ -410,6 +414,12 @@
           <input type="text" id="extraQuestion" placeholder="Add a missed question…" aria-label="Extra question for ChatGPT" spellcheck="false">
           <button type="button" class="mini-btn primary" id="askExtra" title="Ask ChatGPT for a text-box answer (stays in Autofill)">Ask ChatGPT</button>
         </div>
+        <div class="confirm-bar study-bar" id="studyBar" hidden>
+          <span class="confirm-msg" id="studyMsg"></span>
+          <button type="button" class="mini-btn primary" id="studySite">This site</button>
+          <button type="button" class="mini-btn primary" id="studyAll">All sites</button>
+          <button type="button" class="mini-btn" id="studyCancel">Cancel</button>
+        </div>
         <div class="confirm-bar" id="confirmBar" hidden>
           <span class="confirm-msg" id="confirmMsg"></span>
           <button type="button" class="mini-btn primary" id="confirmYes" hidden>Mark as Applied</button>
@@ -421,6 +431,7 @@
           <button type="button" class="btn success" id="markApplied" hidden title="Set this application to Applied on romva.space">Mark as Applied</button>
           <button type="button" class="btn danger" id="removeBtn" hidden title="Applications are deleted on romva.space">Remove</button>
           <button type="button" class="btn primary" id="askChosen" hidden title="ChatGPT answers the selected questions; the answers go onto the page">Ask ChatGPT</button>
+          <button type="button" class="btn" id="studyChosen" hidden title="Keep the selected questions with their answers: betaR answers them that way from now on (this job site, or every site)">Study</button>
           <button type="button" class="btn" id="checkAgain" hidden>Check again</button>
           <button type="button" class="btn" id="cancelRun" hidden>Cancel</button>
         </div>
@@ -1131,6 +1142,8 @@
     state.results[question.id]?.status === "needs" || (question.element === "file" && !onPage(question));
   /** Questions ChatGPT may be asked to answer (ticked rows): real questions, never uploads, agreements or EEO. */
   const askableKind = (question) => question.kind === "question" && question.element !== "file";
+  /** A question Study can keep (never a password). */
+  const studyableKind = (question) => Boolean(question) && askableKind(question) && question.element !== "password" && !question.extra;
 
   const FILTERS = {
     all: () => true,
@@ -1183,6 +1196,7 @@
       parts.push(`About: ${parent.question.length > 40 ? `${parent.question.slice(0, 38)}…` : parent.question}${said ? ` → ${said}` : ""}`);
     }
     if (question.section) parts.push(question.section);
+    if (question.studied) parts.push(`Studied: ${question.studied}`);
     if (question.kind === "agreement") parts.push("Auto-ticks Yes / agree");
     else if (question.element === "file") {
       if (!outcome) {
@@ -1305,6 +1319,24 @@
       box.appendChild(editorActions(question));
       return box;
     }
+    // A long list (more than 12 choices): one of the form's own choices, picked from a list.
+    const longList = question.element !== "text" && question.element !== "long text" && question.element !== "password" && question.options.length > 12 && question.element !== "checkbox group";
+    if (longList) {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", `Answer: ${question.question}`);
+      const now = Array.isArray(current) ? String(current[0] ?? "") : String(current ?? "");
+      select.appendChild(new Option(now && !question.options.includes(now) ? now : "Pick an answer…", now && !question.options.includes(now) ? now : ""));
+      for (const option of question.options) select.appendChild(new Option(option, option));
+      select.value = now;
+      select.addEventListener("click", (event) => event.stopPropagation());
+      select.addEventListener("change", () => {
+        setAnswer(question, select.value);
+        renderList();
+      });
+      box.appendChild(select);
+      box.appendChild(editorActions(question));
+      return box;
+    }
     // A password is typed in a password box (shown as dots), never in plain text.
     const input = document.createElement(question.element === "password" ? "input" : "textarea");
     if (question.element === "password") input.type = "password";
@@ -1402,7 +1434,7 @@
       tick.className = "pickq";
       tick.checked = chosen;
       tick.setAttribute("aria-label", `Ask ChatGPT: ${question.question}`);
-      tick.title = "Select to ask ChatGPT";
+      tick.title = "Select to ask ChatGPT, or to Study it (keep its answer)";
       tick.addEventListener("click", (event) => event.stopPropagation());
       tick.addEventListener("change", () => {
         if (tick.checked) state.chosen.add(question.id);
@@ -1518,6 +1550,12 @@
     const busy = state.running || Boolean(state.waiting);
     $("askChosen").disabled = busy;
     $("askChosen").title = busy ? "Waiting for the earlier ChatGPT request (press Cancel to ask now)" : "ChatGPT answers the selected questions; the answers go onto the page";
+    // Study (n): the ticked questions with their answers, kept for this job site or every site.
+    const studyable = [...state.chosen].filter((id) => studyableKind(state.questions.find((question) => question.id === id))).length;
+    $("studyChosen").hidden = studyable === 0;
+    $("studyChosen").textContent = `Study (${studyable})`;
+    $("studyChosen").disabled = state.studying || state.filling;
+    if (!count) $("studyBar").hidden = true;
     $("askWhy").hidden = !(count && state.waiting);
     $("askExtra").disabled = busy;
   }
@@ -2958,6 +2996,72 @@
     }
   }
 
+  /** Study: a ticked question's answer, from this window (typed, picked, filled) or else the page's own value. */
+  function studyAnswerOf(question) {
+    const answer = answerFor(question);
+    const value = answer?.value;
+    if (Array.isArray(value) ? value.some((item) => String(item).trim()) : String(value ?? "").trim()) return value;
+    return String(question.currentValue || "").trim();
+  }
+
+  /** Study (n): asks where it is for: this job site only, or every site. */
+  async function openStudy() {
+    const list = state.questions.filter((question) => state.chosen.has(question.id) && studyableKind(question));
+    if (!list.length) return;
+    const missing = list.filter((question) => {
+      const value = studyAnswerOf(question);
+      return Array.isArray(value) ? !value.length : !String(value).trim();
+    });
+    if (missing.length) {
+      state.selectedId = missing[0].id;
+      renderList();
+      setStatus(`Study: pick or type the answer first for “${clip(missing[0].question, 60)}”${missing.length > 1 ? ` (and ${missing.length - 1} more)` : ""}.`);
+      return;
+    }
+    const where = await toBackground({ type: "study-where" }).catch(() => null);
+    state.studySite = where?.name || "this site";
+    $("studySite").textContent = `Only ${state.studySite}`;
+    $("studyMsg").textContent = `Study ${list.length} question${list.length === 1 ? "" : "s"}: betaR answers ${list.length === 1 ? "it" : "them"} this way from now on, for every bidder on the Profile.`;
+    $("studyBar").hidden = false;
+  }
+
+  /** Keeps the ticked questions with their answers in the Q&A ('site': this job site, 'all': every site). */
+  async function studyChosen(scope) {
+    const list = state.questions.filter((question) => state.chosen.has(question.id) && studyableKind(question));
+    $("studyBar").hidden = true;
+    if (!list.length || state.studying) return;
+    state.studying = true;
+    renderAskBar();
+    const where = scope === "all" ? "all sites" : state.studySite || "this site";
+    setStatus(`Study: keeping ${list.length} question${list.length === 1 ? "" : "s"} for ${where}…`, true);
+    try {
+      const items = list.map((question) => ({ question: question.question, answer: studyAnswerOf(question), options: question.options || [] }));
+      const result = await toBackground({ type: "study-add", scope, items });
+      if (!result?.ok) throw new Error(result?.error || "betaR did not answer");
+      // The answers this site gets now: used at once on this page and the next ones.
+      const kept = state.source?.profile?.application_answers;
+      if (kept && result.answers) {
+        if (Array.isArray(result.answers.qa)) kept.qa = result.answers.qa;
+        if (Array.isArray(result.answers.siteQa)) kept.siteQa = result.answers.siteQa;
+        if (Array.isArray(result.answers.siteSet)) kept.siteSet = result.answers.siteSet;
+        if (Array.isArray(result.answers.saved)) kept.saved = result.answers.saved;
+      }
+      for (const question of list) question.studied = result.where || where;
+      // An answer picked or typed here (not on the page yet) goes onto the page now.
+      const toFill = new Set(list.filter((question) => answerFor(question)?.source === "you" && answerFor(question)?.pending).map((question) => question.id));
+      if (toFill.size) await applyAnswers({ only: (question) => toFill.has(question.id), replace: true, quiet: true });
+      for (const question of list) state.chosen.delete(question.id);
+      renderList();
+      const how = result.saved === "sent" ? "saved on romva.space" : result.saved === "clash" ? "another bidder changed the answers too: choose on betaR's Defaults tab" : "kept in this Chrome, sent when romva.space answers";
+      setStatus(`Studied ${list.length} for ${result.where || where} (${how}). The next forms fill ${list.length === 1 ? "it" : "them"} by themselves.`);
+    } catch (error) {
+      setStatus(`Study failed: ${error?.message || error}`);
+    } finally {
+      state.studying = false;
+      renderAskBar();
+    }
+  }
+
   /** The questions as sent to ChatGPT. */
   const promptQuestions = (list) =>
     list.map((item) => {
@@ -4233,6 +4337,12 @@
     }
   });
   $("askChosen").addEventListener("click", () => void askChosen());
+  $("studyChosen").addEventListener("click", () => void openStudy());
+  $("studySite").addEventListener("click", () => void studyChosen("site"));
+  $("studyAll").addEventListener("click", () => void studyChosen("all"));
+  $("studyCancel").addEventListener("click", () => {
+    $("studyBar").hidden = true;
+  });
   $("askExtra").addEventListener("click", () => void askExtra());
   $("extraQuestion").addEventListener("keydown", (event) => {
     if (event.key === "Enter") {

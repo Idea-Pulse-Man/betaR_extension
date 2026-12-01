@@ -166,11 +166,72 @@ export function effectiveAnswers(doc, siteId = 'other') {
       ...(`qa.${entry.id}` in site.answers ? { site: true } : {}),
     };
   });
+  // A bidder's own questions for this site first (the Autofill window's Study, the Defaults tab):
+  // what a person set for the site beats a built-in wording that also matches.
   const siteQa = [
-    ...(SITE_QA[id] ?? []).map((entry) => ({ id: entry.id, question: entry.question, answer: own(entry.id, entry.answer), match: entry.match, ...(entry.yesNo ? { yesNo: true } : {}) })),
     ...(site.qa ?? []).map((entry) => ({ ...entry, answer: own(entry.id, entry.answer), user: true })),
+    ...(SITE_QA[id] ?? []).map((entry) => ({ id: entry.id, question: entry.question, answer: own(entry.id, entry.answer), match: entry.match, ...(entry.yesNo ? { yesNo: true } : {}) })),
   ];
   return { ...set, personal: { ...d.personal }, qa, siteQa, siteSet, siteId: id, autoSubmit: site.autoSubmit };
+}
+
+// ---------------------------------------------------------------------------- Study (the Autofill window)
+/**
+ * The Autofill window's Study: ticked questions with their answers go into the Q&A, for
+ * `scope` 'site' (only `siteId`: its own questions) or 'all' (every site: the Q&A, and the
+ * same question taken out of each site's own, so it cannot answer otherwise there).
+ * A question already there (worded alike) gets the new answer. Returns { doc, added,
+ * updated, summary }; items without a question or an answer are left out.
+ */
+export function studyInto(raw, { siteId = 'other', scope = 'site', items = [] } = {}) {
+  const doc = normalizeDoc(raw);
+  const id = SITE_IDS.includes(siteId) ? siteId : 'other';
+  const all = scope === 'all';
+  let added = 0;
+  let updated = 0;
+  const done = [];
+  const seen = new Set();
+  for (const item of Array.isArray(items) ? items : []) {
+    const question = text(item?.question).slice(0, 600);
+    const answer = cleanAnswer(item?.answer);
+    const key = questionKey(question);
+    if (!key || seen.has(key) || (Array.isArray(answer) ? !answer.length : !answer)) continue;
+    seen.add(key);
+    const same = (entry) => questionKey(entry.question) === key;
+    // A built-in question worded alike keeps its words (and rule): only its answer changes, for every
+    // site (the Q&A) or for this site (the site's own answer of it).
+    const builtIn = DEFAULT_QA.find(same) ?? (all ? null : (SITE_QA[id] ?? []).find(same));
+    // Else the list it goes into: a bidder's own entries.
+    const list = all ? doc.qa : (doc.sites[id].qa ??= []);
+    const there = builtIn ? null : list.find((entry) => same(entry) && !QA_BY_ID.has(entry.id) && !siteQaById(id, entry.id));
+    if (builtIn) {
+      if (all) {
+        doc.qa.find((entry) => entry.id === builtIn.id).answer = answer;
+        for (const site of Object.values(doc.sites)) delete site.answers[`qa.${builtIn.id}`];
+      } else {
+        doc.sites[id].answers[`qa.${builtIn.id}`] = answer;
+      }
+      updated += 1;
+    } else if (there) {
+      there.question = question;
+      there.answer = answer;
+      updated += 1;
+    } else {
+      list.push({ id: newQaId(), question, answer });
+      added += 1;
+    }
+    if (all && !builtIn) {
+      for (const site of Object.values(doc.sites)) {
+        if (!site.qa) continue;
+        site.qa = site.qa.filter((entry) => !same(entry));
+        if (!site.qa.length) delete site.qa;
+      }
+    }
+    done.push(`${question.length > 60 ? `${question.slice(0, 58)}…` : question} → ${valueText(answer)}`);
+  }
+  const where = all ? 'all sites' : siteName(id);
+  const summary = done.length ? `Study (${where}): ${done.slice(0, 2).join('; ')}${done.length > 2 ? `; ${done.length - 2} more` : ''}`.slice(0, 300) : '';
+  return { doc: normalizeDoc(doc), added, updated, summary };
 }
 
 // ---------------------------------------------------------------------------- the first document

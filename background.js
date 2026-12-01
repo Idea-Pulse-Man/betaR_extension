@@ -25,6 +25,7 @@ import * as ai from './apply/ai-answers.js';
 import * as runner from './apply/runner.js';
 import * as defaults from './apply/defaults.js';
 import { note } from './apply/romva.js';
+import { siteForUrl, siteName } from './apply/site-forms.js';
 
 defaults.useComputerName(workerName);
 
@@ -125,6 +126,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return answer(profileIdNow().then((id) => defaults.setLearnedDismissed(id, message.id, message.dismissed !== false)).then((row) => ({ ok: true, row })));
     case 'defaults-learned-delete':
       return answer(profileIdNow().then((id) => defaults.deleteLearned(id, message.id)).then(() => ({ ok: true })));
+    // The Autofill window's Study: the job site of the page (frame) that asks, and the ticked
+    // questions with their answers into the Q&A (this site only, or every site).
+    case 'study-where': {
+      const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
+      sendResponse({ ok: true, site: siteId, name: siteName(siteId) });
+      return false;
+    }
+    case 'study-add': {
+      const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
+      const scope = message.scope === 'all' ? 'all' : 'site';
+      return answer(
+        profileIdNow().then(async (id) => {
+          const result = await defaults.study(id, { siteId, scope, items: Array.isArray(message.items) ? message.items.slice(0, 50) : [] });
+          const where = scope === 'all' ? 'all sites' : siteName(siteId);
+          if (result.added || result.updated) void note(`Study: ${result.added + result.updated} question(s) for ${where} — ${result.saved === 'sent' ? 'saved on romva.space' : result.saved === 'clash' ? 'a clash to choose on the Defaults tab' : 'kept here, sent when romva.space answers'}`);
+          // The answers the page's site gets now, so the window uses them at once.
+          const answers = await defaults.answersForSite(id, siteId).catch(() => null);
+          return { ok: true, ...result, site: siteId, name: siteName(siteId), where, answers };
+        }),
+      );
+    }
     case 'defaults-history':
       return answer(profileIdNow().then((id) => defaults.history(id)).then((rows) => ({ ok: true, rows: Array.isArray(rows) ? rows : [] })));
     default:
