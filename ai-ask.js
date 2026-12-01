@@ -86,6 +86,9 @@
       name: 'Gemini',
       composer: 'rich-textarea div.ql-editor[contenteditable="true"], div.ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"]',
       send: SEND,
+      // Gemini's box shows typed text whole, then cuts it back to its first line (tested on
+      // gemini.google.com 2026-12-01): only a paste, which Gemini takes in itself, is kept.
+      typeWith: ['set', 'insert'],
       signInPages: /^https:\/\/accounts\.google\.com\//,
       async session() {
         if (document.querySelector('a[aria-label*="Google Account"], [aria-label^="Google Account:"]')) return 'in';
@@ -201,13 +204,45 @@
     return isField ? editor.value : editor.innerText;
   }
 
+  /** What the message box holds now. */
+  function boxText(site) {
+    const editor = document.querySelector(site.composer);
+    if (!editor) return '';
+    return editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT' ? editor.value : editor.innerText;
+  }
+
+  /**
+   * The box's text once it has stopped changing. Not the text just after typing: Gemini's box
+   * takes a paste a moment later, and cuts typed text back to its first line a moment later.
+   */
+  async function settledText(site, quietMs = 1200, maxMs = 6000) {
+    const end = Date.now() + maxMs;
+    let last = boxText(site);
+    let since = Date.now();
+    while (Date.now() < end) {
+      await nextChange(250);
+      const now = boxText(site);
+      if (now !== last) {
+        last = now;
+        since = Date.now();
+      } else if (Date.now() - since >= quietMs) {
+        break;
+      }
+    }
+    return boxText(site);
+  }
+
   async function typeIn(site, text) {
     const length = (value) => value.replace(/\s+/g, '').length;
-    for (const how of ['insert', 'set']) {
-      if (length(String(fill(site, text, how))) >= length(text) * 0.95) return;
-      await sleep(300);
+    let kept = 0;
+    for (const how of site.typeWith ?? ['insert', 'set']) {
+      fill(site, text, how);
+      kept = length(String(await settledText(site)));
+      if (kept >= length(text) * 0.95) return;
     }
-    throw new Error(`Could not type the prompt into ${site.name}: its page may have changed.`);
+    throw new Error(
+      `Could not type the whole prompt into ${site.name} (its box kept ${kept} of ${length(text)} characters): its page may have changed.`,
+    );
   }
 
   function pressEnter(el) {
