@@ -344,7 +344,19 @@ async function parkNeeds(job, reason, extra = {}) {
   await writeNeeds(list);
 }
 
-/** Left open for you, with why (and what went in each field so far); auto apply goes on with the next one. */
+/**
+ * romva.space's Telegram alert: "need you auto-apply: #412 Acme · <reason> · Dec 1 15:05 EST". Never waited for
+ * (an older server without it answers 404, ignored). `why`: 'dry-run' / 'submit-off', sent only when the
+ * Profile switched those on.
+ */
+function tellTelegram(job, reason, why) {
+  void api('/api/telegram/need-you', { method: 'POST', body: { bidId: job.bidId, reason, ...(why ? { why } : {}) } }).catch(() => undefined);
+}
+
+/**
+ * Left open for you, with why (and what went in each field so far); auto apply goes on with the next one.
+ * `extra`: { report } what went in, { why } 'dry-run' / 'submit-off', { quiet } no Telegram alert.
+ */
 async function needsYou(job, reason, extra = {}) {
   if (job.done) return;
   job.done = true;
@@ -354,6 +366,8 @@ async function needsYou(job, reason, extra = {}) {
   await parkNeeds(job, reason, { ...extra, report });
   await notice(job.tabId, `betaR left this application for you: ${reason}. Finish it here (press Alt+B on the form to fill it again).`);
   await note(`Needs you — ${label(job)}: ${reason}`, 'warn');
+  // Telegram, to the Profile's person (when connected): auto apply's only — at Apply you are at the tab.
+  if (job.mode === 'auto' && !extra.quiet) tellTelegram(job, reason, extra.why);
   if (job.mode === 'auto') {
     await autoFailed();
     await scheduleNext();
@@ -784,7 +798,7 @@ async function tickJob(job) {
     return;
   }
   if (!settings.submit) {
-    await needsYou(job, 'filled — check it and submit it (Submit by itself is off)');
+    await needsYou(job, 'filled — check it and submit it (Submit by itself is off)', { why: 'submit-off' });
     return;
   }
   if (job.pressedFingerprint === autofill.fingerprint) {
@@ -814,6 +828,7 @@ async function tickJob(job) {
   if (probe.submit.kind === 'submit' && siteMode === 'dry') {
     await needsYou(job, `Dry run on ${siteName(siteId)}: filled, not submitted — check it and press “${probe.submit.label}” yourself`, {
       report: { site: siteId, siteName: siteName(siteId), pages: job.report ?? [], dry: true },
+      why: 'dry-run',
     });
     return;
   }
@@ -946,7 +961,8 @@ export async function stopAuto(reason = 'Stopped.') {
   const auto = await readAuto();
   await writeAuto({ running: false, nextAt: 0, note: '' });
   const job = autoJob();
-  if (job) await needsYou(job, 'auto apply was stopped while it was on this one');
+  // No Telegram for this one: auto apply was just stopped (by you, or its window closed).
+  if (job) await needsYou(job, 'auto apply was stopped while it was on this one', { quiet: true });
   if (auto.running) await note(`Auto apply stopped: ${reason} (${auto.count ?? 0} sent, ${auto.failed ?? 0} failed in this run)`, 'warn');
   return { ok: true };
 }

@@ -13,7 +13,27 @@
  * a restarted worker still knows the chat it is waiting for.
  */
 
-import { note } from './romva.js';
+import { api, note } from './romva.js';
+
+let computerName = async () => {
+  const { makerWorker } = await chrome.storage.local.get('makerWorker');
+  return String(makerWorker || 'chrome');
+};
+/** This computer's name on romva.space (maker.js's workerName, handed in by background.js), for its alerts. */
+export function useComputerName(fn) {
+  computerName = async () => String((await fn().catch(() => '')) || 'chrome');
+}
+
+/**
+ * romva.space's Telegram alert ("signout chatgpt · Dec 1 15:42 EST", to the Profile's person): ChatGPT
+ * could not be used (`problem`: its words; romva.space sends each problem once), or works again (null).
+ * Never waited for; an older server without it answers 404, ignored.
+ */
+function tellTelegram(problem) {
+  void (async () => {
+    await api('/api/telegram/ai', { method: 'POST', body: { worker: await computerName(), site: 'chatgpt', problem } });
+  })().catch(() => undefined);
+}
 
 const CHAT_URL = 'https://chatgpt.com/?temporary-chat=true';
 const KEY = 'answerTasks';
@@ -425,11 +445,17 @@ export async function onChatMessage(message, sender) {
   if (message.type === 'chatgpt-error') {
     // ChatGPT itself (signed out, a "verify you are human" check): the popup shows it by its Sign in button.
     // The popup's "Sign in to ChatGPT" button is for ChatGPT only.
-    if (message.unavailable && aiName(task) === 'ChatGPT') await chrome.storage.local.set({ chatgptProblem: message.error });
+    if (message.unavailable && aiName(task) === 'ChatGPT') {
+      await chrome.storage.local.set({ chatgptProblem: message.error });
+      tellTelegram(String(message.error || 'ChatGPT could not be used.'));
+    }
     await note(`${aiName(task)} could not answer: ${message.error}`, 'error');
     await finish(task, { status: 'failed', error: String(message.error || `${aiName(task)} could not answer.`) });
     return true;
   }
+  // ChatGPT answered after a problem: romva.space's alert for it is over (the next one is sent again).
+  const { chatgptProblem } = await chrome.storage.local.get('chatgptProblem');
+  if (chatgptProblem && aiName(task) === 'ChatGPT') tellTelegram(null);
   await chrome.storage.local.remove('chatgptProblem');
   try {
     const answers = parseAnswers(message.answer, task.applicationId, task.questions || []);

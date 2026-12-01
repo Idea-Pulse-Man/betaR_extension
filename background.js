@@ -28,6 +28,8 @@ import { note } from './apply/romva.js';
 import { siteForUrl, siteName } from './apply/site-forms.js';
 
 defaults.useComputerName(workerName);
+// The same name as the Resume maker's: romva.space sends a ChatGPT sign-out once for this computer, whichever saw it.
+ai.useComputerName(workerName);
 
 /** The token's Profile id, for the Defaults tab's messages. */
 async function profileIdNow() {

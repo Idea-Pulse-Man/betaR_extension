@@ -33,6 +33,12 @@
       /^(log in|sign in)$/i.test((el.innerText || el.getAttribute('aria-label') || '').trim()),
     );
 
+  /** A "verify you are human" page (Cloudflare's, or the site's own) where the chat should be. */
+  const humanCheck = () =>
+    Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"], #challenge-form, #challenge-running, input[name="cf-turnstile-response"]')) ||
+    /^just a moment/i.test(document.title) ||
+    /verify you are (a )?human|checking (if the site connection is secure|your browser)/i.test((document.body?.innerText || '').slice(0, 3000));
+
   const SITES = {
     chatgpt: {
       name: 'ChatGPT',
@@ -580,6 +586,8 @@
     // The message box, else the site cannot be used.
     if (!(await until(() => visible(document.querySelector(site.composer)), 30_000))) {
       if (site.signInPages.test(location.href) || signInButton()) throw new Unavailable(`${site.name} is not signed in. Sign in in this Chrome window.`);
+      // romva.space's Telegram alert tells these apart: "verify human chatgpt" / "not working chatgpt · did not load".
+      if (humanCheck()) throw new Unavailable(`${site.name} wants a "verify you are human" check. Do it in its tab.`);
       throw new Unavailable(`${site.name} did not load. Look at its tab (sign in, or a "verify you are human" check).`);
     }
     let state = await site.session();

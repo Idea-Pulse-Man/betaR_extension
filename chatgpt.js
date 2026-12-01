@@ -45,6 +45,15 @@
     return Array.from(document.querySelectorAll('button, a')).some((el) => /^log in$/i.test((el.innerText || '').trim()));
   }
 
+  /** A "verify you are human" page (Cloudflare's, or ChatGPT's own) where the chat should be. */
+  function humanCheck() {
+    return (
+      Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"], #challenge-form, #challenge-running, input[name="cf-turnstile-response"]')) ||
+      /^just a moment/i.test(document.title) ||
+      /verify you are (a )?human|checking (if the site connection is secure|your browser)/i.test((document.body?.innerText || '').slice(0, 3000))
+    );
+  }
+
   function freshChat() {
     return (
       !location.pathname.startsWith('/c/') &&
@@ -122,7 +131,11 @@
 
   async function ask(message) {
     const editor = await waitFor(() => document.querySelector(COMPOSER), 30_000);
-    if (!editor) throw new Unavailable('ChatGPT did not load. Check chatgpt.com in this browser (sign in, or a "verify you are human" check).');
+    if (!editor) {
+      // romva.space's Telegram alert tells these apart: "verify human chatgpt" / "not working chatgpt · did not load".
+      if (humanCheck()) throw new Unavailable('ChatGPT wants a "verify you are human" check. Do it on chatgpt.com in this browser.');
+      throw new Unavailable('ChatGPT did not load. Check chatgpt.com in this browser (sign in, or a "verify you are human" check).');
+    }
     if (signedOut()) throw new Unavailable('ChatGPT is not signed in in this Chrome. Click the betaR icon, then "Sign in to ChatGPT"');
     if (!(await waitFor(freshChat, 20_000))) throw new Unavailable('ChatGPT did not open a new, empty chat.');
 
