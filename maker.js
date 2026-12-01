@@ -138,6 +138,21 @@ async function note(text, kind = 'info') {
   await chrome.storage.local.set({ makerEvents: makerEvents.slice(0, 80) });
 }
 
+/**
+ * Handed in / failed since the Start window's Start (the dashboard's Resume log
+ * shows them, and sets them back to 0 on Start): one at a time, as several chats end together.
+ */
+let counting = Promise.resolve();
+function tally(ok) {
+  counting = counting.then(async () => {
+    const { makerCounts } = await chrome.storage.local.get('makerCounts');
+    const counts = { ok: 0, failed: 0, since: Date.now(), ...(makerCounts ?? {}) };
+    counts[ok ? 'ok' : 'failed'] += 1;
+    await chrome.storage.local.set({ makerCounts: counts });
+  }).catch(() => undefined);
+  return counting;
+}
+
 function chatUrl(task) {
   const choice = task.options?.choice ?? {};
   switch (task.site) {
@@ -311,6 +326,7 @@ async function finish(taskId, { answer, error, unavailable = false }) {
     await note(`could not hand the answer in: ${failed.message}`, 'error');
   }
   const last = { number: task.number, company: task.company, step: task.step, label: task.label ?? null, site: task.site, ok: answer !== undefined, error: error ?? null, at: Date.now() };
+  await tally(answer !== undefined);
   if (unavailable) {
     // Left open to sign in there; the maker waits, longer each time (the others running finish meanwhile).
     const pauses = Math.min((now.pauses ?? 0) + 1, 6);

@@ -623,6 +623,26 @@ async function renderLogs() {
   $('manualLog').replaceChildren(...logItems(events));
 }
 
+/** Success and failed numbers in a log's head: since the Start window's Start (Resume), this run (Auto apply). */
+const tallyChips = (ok, failed, okWord, title) => [
+  el('span', { class: 'chip green', textContent: `✓ ${ok} ${okWord}`, title }),
+  el('span', { class: 'chip red', textContent: `✗ ${failed} failed`, title }),
+];
+
+async function renderTallies() {
+  const { makerCounts, autoApply } = await chrome.storage.local.get(['makerCounts', 'autoApply']);
+  $('resumeTally').replaceChildren(
+    ...(makerCounts
+      ? tallyChips(makerCounts.ok ?? 0, makerCounts.failed ?? 0, 'done', `Resumes and cover letters since ${new Date(makerCounts.since).toLocaleString()} (Start sets them back to 0)`)
+      : []),
+  );
+  $('applyTally').replaceChildren(
+    ...(autoApply?.startedAt
+      ? tallyChips(autoApply.count ?? 0, autoApply.failed ?? 0, 'sent', `Auto apply's run since ${new Date(autoApply.startedAt).toLocaleString()}: failed = left for you, closed or could not load`)
+      : []),
+  );
+}
+
 // ---------------------------------------------------------------------------- the tabs
 const TABS = ['resume', 'manual', 'auto', 'defaults', 'settings'];
 /** Before 1.6.0 Resume and Auto apply shared one tab, "main". */
@@ -759,7 +779,10 @@ async function save(running) {
         parallel,
       },
     };
+    const wasRunning = Boolean(computer?.running);
     computer = await call(`/api/auto-make/computers/${encodeURIComponent(worker)}`, { method: 'PUT', body });
+    // A fresh Start counts from 0 ("Save and keep running" goes on counting).
+    if (running && !wasRunning) await chrome.storage.local.set({ makerCounts: { ok: 0, failed: 0, since: Date.now() } });
     touched = false;
     if (running) await send({ type: 'maker-run' });
     $('resumeMsg').textContent = running
@@ -863,6 +886,7 @@ chrome.storage.onChanged.addListener((changes) => {
   if (changes.applyJobs || changes.needsYou || changes.autoApply?.newValue?.tried?.length !== changes.autoApply?.oldValue?.tried?.length) nextSoon();
   if (changes.autoApplySettings) void renderOptions();
   if (changes.events || changes.makerEvents) void renderLogs();
+  if (changes.makerCounts || changes.autoApply) void renderTallies();
 });
 
 mountDefaults($('defaultsPage'));
@@ -874,6 +898,7 @@ void loadServer();
 void renderSites();
 void renderApply();
 void renderOptions();
+void renderTallies();
 void renderLogs();
 void renderNext();
 void renderReady();

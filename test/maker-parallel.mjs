@@ -134,6 +134,16 @@ try {
   }
   const lists = fake.run.asks.filter(Boolean);
   check(lists.length === fake.run.asks.length, 'every ask carried the busy list');
+  // The Resume log's numbers: every handed-in one counted once, though several ended together.
+  const { makerCounts } = await worker.evaluate(() => chrome.storage.local.get('makerCounts'));
+  check(makerCounts?.ok === number && makerCounts?.failed === 0, `Resume log numbers: ${makerCounts?.ok} done, ${makerCounts?.failed} failed (of ${number})`);
+  if (process.env.SHOT) {
+    const dash = await browser.newPage();
+    await dash.setViewport({ width: 1400, height: 950 });
+    await dash.goto(`chrome-extension://${id}/dashboard.html`);
+    await sleep(1500);
+    await dash.screenshot({ path: process.env.SHOT });
+  }
 } finally {
   await browser.close();
   fake.close();

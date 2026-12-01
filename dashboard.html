@@ -72,6 +72,10 @@
     ul.list li > span:first-child { min-width: 0; flex: 1; }
     .scroll { max-height: 280px; overflow: auto; padding-right: 4px; }
     .scroll.tall { max-height: 560px; }
+    /* The right-hand card as tall as the left one; its log takes the rest of it. */
+    .log-card { align-self: stretch; display: flex; flex-direction: column; }
+    .scroll.fill { flex: 1 1 0; height: 0; min-height: 320px; max-height: none; }
+    .tally { display: inline-flex; gap: 6px; margin-left: auto; margin-right: 10px; }
     .log-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .log-head h3 { margin-bottom: 8px; }
     .count { font-weight: 400; text-transform: none; letter-spacing: 0; }
@@ -107,6 +111,7 @@
     .chip.blue { background: color-mix(in srgb, var(--blue) 15%, transparent); color: var(--blue); }
     .chip.purple { background: color-mix(in srgb, var(--purple) 15%, transparent); color: var(--purple); }
     .chip.gray { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+    .chip.red { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
     .chip.amber { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
     .small { font-size: 12px; }
     .strong { font-weight: 600; }
@@ -243,9 +248,9 @@
 
     </section>
 
-    <section class="card">
-      <div class="log-head"><h3 style="margin-top:0">Resume log</h3><button class="link" id="clearResumeLog">Clear</button></div>
-      <ul class="list events scroll tall" id="resumeLog"></ul>
+    <section class="card log-card">
+      <div class="log-head"><h3 style="margin-top:0">Resume log</h3><span class="tally" id="resumeTally"></span><button class="link" id="clearResumeLog">Clear</button></div>
+      <ul class="list events scroll fill" id="resumeLog"></ul>
     </section>
   </div>
   </div>
@@ -275,7 +280,7 @@
       <div class="muted small" style="margin-top:8px">Ready = a Draft of the last 14 days with a job link, its Resume and its cover letter (oldest first, up to 20). <strong>Apply</strong> opens the job in a new tab and fills each page of its form. You submit; when the site says it was sent, it becomes Applied on romva.space.</div>
     </section>
 
-    <section class="card">
+    <section class="card log-card">
       <h3 style="margin-top:0">Filling now</h3>
       <ul class="list" id="manualOpen"></ul>
 
@@ -284,7 +289,7 @@
       <div class="actions"><button class="link" id="manualShortcuts">Change the key</button></div>
 
       <div class="log-head"><h3>Apply log</h3><button class="link" id="clearManualLog">Clear</button></div>
-      <ul class="list events scroll" id="manualLog"></ul>
+      <ul class="list events scroll fill" id="manualLog"></ul>
     </section>
   </div>
   </div>
@@ -330,7 +335,7 @@
       <ul class="list" id="open"></ul>
     </section>
 
-    <section class="card">
+    <section class="card log-card">
       <div class="log-head">
         <h3 style="margin-top:0">Needs you <span class="count muted" id="needsCount"></span></h3>
         <button class="link" id="forgetAll">Forget all</button>
@@ -341,8 +346,8 @@
         <button class="link" id="shortcuts">Change the key</button>
       </div>
 
-      <div class="log-head"><h3>Apply log</h3><button class="link" id="clearApplyLog">Clear</button></div>
-      <ul class="list events scroll" id="applyLog"></ul>
+      <div class="log-head"><h3>Apply log</h3><span class="tally" id="applyTally"></span><button class="link" id="clearApplyLog">Clear</button></div>
+      <ul class="list events scroll fill" id="applyLog"></ul>
     </section>
   </div>
   </div>

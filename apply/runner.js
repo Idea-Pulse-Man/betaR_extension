@@ -111,6 +111,12 @@ async function writeAuto(changes) {
   return auto;
 }
 
+/** One more of this run that was not sent (left for you, closed, could not load): the Apply log's "failed". */
+async function autoFailed() {
+  const auto = await readAuto();
+  if (auto.running) await writeAuto({ failed: (auto.failed ?? 0) + 1 });
+}
+
 async function readNeeds() {
   const { needsYou = {} } = await chrome.storage.local.get('needsYou');
   const cutoff = Date.now() - KEEP_DAYS * 24 * 60 * 60_000;
@@ -283,7 +289,7 @@ async function finishSent(job, { already = false } = {}) {
   else await parkNeeds(job, result.text);
   if (job.mode === 'auto') {
     const auto = await readAuto();
-    await writeAuto({ count: (auto.count ?? 0) + (result.ok ? 1 : 0) });
+    await writeAuto(result.ok ? { count: (auto.count ?? 0) + 1 } : { failed: (auto.failed ?? 0) + 1 });
     await scheduleNext();
   }
 }
@@ -302,7 +308,10 @@ async function finishClosed(job, words) {
   // Nothing to do on a closed job's page: the tab closes, as a sent one does (Apply and auto apply alike).
   if (result.ok) setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 2500);
   else await parkNeeds(job, result.text);
-  if (job.mode === 'auto') await scheduleNext();
+  if (job.mode === 'auto') {
+    await autoFailed();
+    await scheduleNext();
+  }
 }
 
 /** Closed by you (or the site): no longer filled; nothing changes on romva.space. */
@@ -311,7 +320,10 @@ async function tabClosed(job) {
   job.done = true;
   await dropJob(job);
   await note(`Tab closed — ${label(job)}`);
-  if (job.mode === 'auto') await scheduleNext();
+  if (job.mode === 'auto') {
+    await autoFailed();
+    await scheduleNext();
+  }
 }
 
 async function parkNeeds(job, reason, extra = {}) {
@@ -342,7 +354,10 @@ async function needsYou(job, reason, extra = {}) {
   await parkNeeds(job, reason, { ...extra, report });
   await notice(job.tabId, `betaR left this application for you: ${reason}. Finish it here (press Alt+B on the form to fill it again).`);
   await note(`Needs you — ${label(job)}: ${reason}`, 'warn');
-  if (job.mode === 'auto') await scheduleNext();
+  if (job.mode === 'auto') {
+    await autoFailed();
+    await scheduleNext();
+  }
 }
 
 // ---------------------------------------------------------------------------- job-site accounts
@@ -894,11 +909,13 @@ async function nextJob(auto) {
     data = await dataFor(pick.bidId, { fresh: true });
   } catch (error) {
     await note(`Auto apply could not load ${pick.company} — ${pick.role} (${error.message})`, 'error');
+    await autoFailed();
     await scheduleNext();
     return;
   }
   if (!data.jobUrl) {
     await note(`Auto apply skipped ${pick.company} — ${pick.role}: it has no job link.`, 'warn');
+    await autoFailed();
     await scheduleNext();
     return;
   }
@@ -914,7 +931,7 @@ export async function startAuto() {
   await loaded;
   const auto = await readAuto();
   if (auto.running) return { ok: true, already: true };
-  await writeAuto({ running: true, startedAt: Date.now(), count: 0, tried: [], note: '', nextAt: 0 });
+  await writeAuto({ running: true, startedAt: Date.now(), count: 0, failed: 0, tried: [], note: '', nextAt: 0 });
   const { submit, limit } = await autoSettings();
   await note(
     `Auto apply started: up to ${limit} applications, ${submit ? 'submitted by itself on the sites set to Auto-submit (Defaults tab; Dry run: filled, left for you)' : 'each left for you to submit'}.`,
@@ -930,7 +947,7 @@ export async function stopAuto(reason = 'Stopped.') {
   await writeAuto({ running: false, nextAt: 0, note: '' });
   const job = autoJob();
   if (job) await needsYou(job, 'auto apply was stopped while it was on this one');
-  if (auto.running) await note(`Auto apply stopped: ${reason} (${auto.count ?? 0} applied in this run)`, 'warn');
+  if (auto.running) await note(`Auto apply stopped: ${reason} (${auto.count ?? 0} sent, ${auto.failed ?? 0} failed in this run)`, 'warn');
   return { ok: true };
 }
 
