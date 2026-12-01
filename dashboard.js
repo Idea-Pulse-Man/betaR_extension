@@ -83,6 +83,7 @@ let worker = ''; // this computer's name (maker.js)
 let computer = null; // this computer's row on romva.space
 let order = 'up';
 let method = 'one'; // 'one': the Resume prompt; 'two': Step 1 (information) → Step 2 (Resume)
+let parallel = 1; // Resumes at once: how many applications this computer makes side by side (1–3)
 let prompts = null; // the Profile's prompts (/api/profiles/:id/prompts): what the Method needs
 let touched = false; // the form was changed here: not overwritten by the server's copy
 const parts = { draft: startPart('deepseek'), resume: startPart('chatgpt'), letter: startPart('chatgpt') };
@@ -217,6 +218,14 @@ function renderMethod() {
   renderParts();
 }
 
+function renderParallel() {
+  for (const n of [1, 2, 3]) $(`parallel${n}`).className = parallel === n ? 'on' : '';
+  $('parallelNote').textContent =
+    parallel === 1
+      ? 'One application at a time.'
+      : `${parallel} applications side by side, each in its own window and AI chat. The AI sites may slow down or limit you sooner.`;
+}
+
 function renderOrder() {
   $('up').className = order === 'up' ? 'on' : '';
   $('down').className = order === 'down' ? 'on' : '';
@@ -233,11 +242,13 @@ function fillForm() {
   order = computer.order === 'down' ? 'down' : 'up';
   $('startFrom').value = computer.startFrom ? String(computer.startFrom) : '';
   method = choices.method === 'two' ? 'two' : 'one';
+  parallel = [1, 2, 3].includes(choices.parallel) ? choices.parallel : 1;
   parts.draft = startPart(choices.draftAi ?? 'deepseek', choices.parts?.draft, choices.models);
   parts.resume = startPart(choices.ai ?? 'chatgpt', choices.parts?.resume, choices.models);
   parts.letter = startPart(choices.letterAi ?? choices.ai ?? 'chatgpt', choices.parts?.letter, choices.models);
   renderOrder();
   renderMethod();
+  renderParallel();
   // The sign-in chips follow the AIs now chosen.
   void renderSites();
 }
@@ -289,9 +300,18 @@ async function renderResume() {
   let headline;
   let detail;
   let dot;
+  // Several at once (Resumes at once): one line each, oldest first.
+  const tasks = Object.values(maker.tasks ?? {}).sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+  const others = tasks.slice(1).map((task) =>
+    el(
+      'div',
+      { class: 'muted', style: 'font-size:12px;margin-top:2px' },
+      `#${task.number ?? '?'} ${task.company ?? ''} — ${stepText(task)} · with ${NAMES[task.site] ?? task.site} · ${minutes(task.startedAt ?? Date.now())}`,
+    ),
+  );
   if (maker.taskId) {
     headline = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${stepText(maker)}`;
-    detail = `with ${NAMES[maker.site] ?? maker.site} · ${minutes(maker.startedAt ?? Date.now())}`;
+    detail = `with ${NAMES[maker.site] ?? maker.site} · ${minutes(maker.startedAt ?? Date.now())}${tasks.length > 1 ? ` · ${tasks.length} at once` : ''}`;
     dot = 'busy';
   } else if (maker.waiting && (maker.pausedUntil ?? 0) > Date.now()) {
     headline = 'Waiting';
@@ -314,7 +334,7 @@ async function renderResume() {
       )
     : null;
   // (altv passes `last` even when it is null, which shows "null" after the detail.)
-  now.replaceChildren(...[el('strong', { textContent: headline }), el('span', { class: 'muted', textContent: detail }), last].filter(Boolean));
+  now.replaceChildren(...[el('strong', { textContent: headline }), el('span', { class: 'muted', textContent: detail }), ...others, last].filter(Boolean));
   $('resumeState').textContent = maker.taskId ? 'Working' : running ? 'Running' : 'Stopped';
   setDot('resumeDot', running || maker.taskId ? dot || 'ok' : '');
   $('start').textContent = running ? 'Save and keep running' : 'Start';
@@ -736,6 +756,7 @@ async function save(running) {
         },
         parts: { draft, resume, letter },
         platforms,
+        parallel,
       },
     };
     computer = await call(`/api/auto-make/computers/${encodeURIComponent(worker)}`, { method: 'PUT', body });
@@ -773,6 +794,13 @@ for (const [id, value] of [['methodOne', 'one'], ['methodTwo', 'two']]) {
     renderMethod();
     void renderSites();
     void renderResume();
+  });
+}
+for (const n of [1, 2, 3]) {
+  $(`parallel${n}`).addEventListener('click', () => {
+    touched = true;
+    parallel = n;
+    renderParallel();
   });
 }
 $('start').addEventListener('click', () => save(true));
@@ -840,6 +868,7 @@ chrome.storage.onChanged.addListener((changes) => {
 mountDefaults($('defaultsPage'));
 showTab(firstTab());
 renderOrder();
+renderParallel();
 renderParts();
 void loadServer();
 void renderSites();

@@ -190,7 +190,8 @@ async function renderTiles() {
   const step = maker.label || (maker.step === 'letter' ? 'cover letter' : maker.step === 'draft' ? 'Step 1' : 'Resume');
   const resume = $('resumeTileState');
   if (maker.taskId) {
-    resume.textContent = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${step}`;
+    const more = Object.keys(maker.tasks ?? {}).length - 1;
+    resume.textContent = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${step}${more > 0 ? ` (+${more} more)` : ''}`;
     resume.className = 'ok';
   } else if (maker.waiting && (maker.pausedUntil ?? 0) > Date.now()) {
     resume.textContent = `Waiting: ${maker.waiting}`;

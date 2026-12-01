@@ -16,9 +16,17 @@
  * window's choice on romva.space (or in the romva hub app) — saved on the
  * server for this computer's name (`worker`).
  *
- * The AI chats open in a window of their own, one tab per question, closed
- * when it is answered. A tab whose site is signed out is left open to sign in
+ * Several at once (the Start window's "Resumes at once", 1–3): the maker tells
+ * romva.space which tasks it is working on (`busy`) and is given more until that
+ * many run. Each runs in a window of its own ("slot"), one tab per question,
+ * closed when it is answered: a window's front tab is not slowed down the way a
+ * background tab is. A tab whose site is signed out is left open to sign in
  * there, and the maker waits (30 s, doubling up to 10 minutes).
+ *
+ * storage.session "maker": { tasks: { [taskId]: { tabId, slot, site, startedAt,
+ * worker, number, company, step, label } }, windows: { [slot]: windowId },
+ * slots, last, waiting, pausedUntil… } — plus the oldest task's fields at the
+ * top (taskId, number, company…), which the popup shows.
  *
  * The romva hub app writes romva-config.json next to this file (this computer's
  * name, the server) and proxy-config.json (the proxy's sign-in); without the app
@@ -78,15 +86,50 @@ async function call(path, { method = 'GET', body } = {}) {
 }
 
 // ---------------------------------------------------------------------------- state
+/** The most at once, whatever romva.space says (its Start windows offer 1–3). */
+const MAX_SLOTS = 3;
+
 async function state() {
   const { maker = {} } = await chrome.storage.session.get('maker');
   return maker;
 }
-async function setState(changes) {
-  const maker = { ...(await state()), ...changes };
-  await chrome.storage.session.set({ maker });
-  return maker;
+
+/** The tasks being worked on, oldest first. */
+const running = (maker) => Object.values(maker.tasks ?? {}).sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+
+// Several tasks start and finish at the same time: each change is written after the one before,
+// or one would undo another.
+let writes = Promise.resolve();
+function update(change) {
+  const write = writes.then(async () => {
+    const before = await state();
+    const after = { ...before, ...change(before) };
+    // The oldest task's fields at the top, for what shows one (the popup, older dashboards).
+    const first = running(after)[0];
+    Object.assign(after, {
+      taskId: first?.id ?? null,
+      tabId: first?.tabId ?? null,
+      site: first?.site ?? null,
+      startedAt: first?.startedAt ?? null,
+      number: first?.number ?? null,
+      company: first?.company ?? null,
+      step: first?.step ?? null,
+      label: first?.label ?? null,
+    });
+    await chrome.storage.session.set({ maker: after });
+    return after;
+  });
+  writes = write.catch(() => undefined);
+  return write;
 }
+const setState = (changes) => update(() => changes);
+const setTask = (id, task) => update((now) => ({ tasks: { ...(now.tasks ?? {}), [id]: task } }));
+const dropTask = (id, changes = {}) =>
+  update((now) => {
+    const tasks = { ...(now.tasks ?? {}) };
+    delete tasks[id];
+    return { ...changes, tasks };
+  });
 
 /** The Resume maker's own log (the dashboard's Resume card), newest first; Apply's is background.js's "events". */
 async function note(text, kind = 'info') {
@@ -117,9 +160,15 @@ function chatUrl(task) {
   }
 }
 
-/** A tab for the question, in the maker's own window (made when missing), in front within that window. */
-async function openTab(url) {
-  const { windowId } = await state();
+/** The first window ("slot") no task is using: 0, 1, 2. */
+function freeSlot(maker) {
+  const used = new Set(running(maker).map((task) => task.slot ?? 0));
+  for (let slot = 0; ; slot += 1) if (!used.has(slot)) return slot;
+}
+
+/** A tab for the question, in the slot's own window (made when missing), in front within that window. */
+async function openTab(url, slot) {
+  const windowId = (await state()).windows?.[slot] ?? (slot === 0 ? (await state()).windowId : null);
   if (windowId) {
     try {
       await chrome.windows.get(windowId);
@@ -128,8 +177,9 @@ async function openTab(url) {
       // The window was closed.
     }
   }
-  const made = await chrome.windows.create({ url, focused: false, type: 'normal' });
-  await setState({ windowId: made.id });
+  // Side by side, a little apart, so each chat can be seen.
+  const made = await chrome.windows.create({ url, focused: false, type: 'normal', ...(slot > 0 ? { left: 60 + slot * 60, top: 40 + slot * 60 } : {}) });
+  await update((now) => ({ windows: { ...(now.windows ?? {}), [slot]: made.id } }));
   return made.tabs[0].id;
 }
 
@@ -156,16 +206,32 @@ async function closeTab(tabId) {
 // ---------------------------------------------------------------------------- the loop
 let polling = false;
 
-async function poll() {
+/**
+ * Asks romva.space for work until it has none or as many run as were chosen.
+ * `force` ("Run"): asks even when that many seemed to run (the number may have
+ * just been raised in the Start window).
+ */
+async function poll({ force = false } = {}) {
   if (polling) return;
-  const now = await state();
-  if (now.taskId || (now.pausedUntil ?? 0) > Date.now()) return;
   polling = true;
   try {
     const worker = await workerName();
-    const { task, notice } = (await call(`/api/maker/next?worker=${encodeURIComponent(worker)}`)) ?? {};
-    if (task) await start(task, worker);
-    else await stopNotice(notice);
+    for (let i = 0; i < MAX_SLOTS; i += 1) {
+      const now = await state();
+      if ((now.pausedUntil ?? 0) > Date.now()) return;
+      const busy = running(now).map((task) => task.id);
+      if (busy.length >= MAX_SLOTS) return;
+      if (busy.length >= (now.slots ?? 1) && !(force && i === 0)) return;
+      const reply = (await call(`/api/maker/next?worker=${encodeURIComponent(worker)}&busy=${busy.join(',')}`)) ?? {};
+      if (Number.isInteger(reply.parallel) && reply.parallel !== now.slots) await setState({ slots: reply.parallel });
+      if (!reply.task) {
+        // Nothing (more) for now. Why romva.space stopped this computer, when it did — not while others still run.
+        if (!busy.length) await stopNotice(reply.notice);
+        return;
+      }
+      if (busy.includes(reply.task.id)) return;
+      await start(reply.task, worker);
+    }
   } catch (error) {
     // No token yet, romva.space unreachable, or this computer not started: quiet, the alarm asks again.
     if (error?.status && error.status !== 401 && error.status !== 404) console.warn('Resume maker:', error.message);
@@ -198,12 +264,15 @@ function title(text) {
   chrome.action.setTitle({ title: `betaR\nResume maker: ${text}` }).catch(() => undefined);
 }
 
+/** The task's tab is opened and noted; the asking goes on by itself, so the next task can start meanwhile. */
 async function start(task, worker) {
-  const tabId = await openTab(chatUrl(task));
+  const slot = freeSlot(await state());
+  const tabId = await openTab(chatUrl(task), slot);
   // What the dashboard and the popup show as "Now".
-  await setState({
-    taskId: task.id,
+  await setTask(task.id, {
+    id: task.id,
     tabId,
+    slot,
     site: task.site,
     startedAt: Date.now(),
     worker,
@@ -211,11 +280,15 @@ async function start(task, worker) {
     company: task.company,
     step: task.step,
     label: task.label ?? null,
-    notice: null,
   });
+  await setState({ notice: null });
   const what = stepText(task);
   title(`#${task.number} ${task.company} — ${what} with ${SITE_NAMES[task.site] ?? task.site}`);
   await note(`#${task.number} ${task.company} — ${what} with ${task.site}${task.attempt > 1 ? ' (again)' : ''}`);
+  void ask(task, tabId);
+}
+
+async function ask(task, tabId) {
   await loaded(tabId);
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['ai-ask.js'] });
@@ -228,32 +301,35 @@ async function start(task, worker) {
 /** The task's end: the answer or why not, to romva.space; the tab closed (kept for a sign-in). */
 async function finish(taskId, { answer, error, unavailable = false }) {
   const now = await state();
-  if (now.taskId !== taskId) return;
-  const worker = now.worker ?? (await workerName());
+  const task = now.tasks?.[taskId];
+  if (!task) return;
+  const worker = task.worker ?? (await workerName());
   try {
     if (answer !== undefined) await call(`/api/maker/tasks/${taskId}/answer`, { method: 'POST', body: { worker, answer } });
     else await call(`/api/maker/tasks/${taskId}/failed`, { method: 'POST', body: { worker, reason: error, unavailable } });
   } catch (failed) {
     await note(`could not hand the answer in: ${failed.message}`, 'error');
   }
-  const last = { number: now.number, company: now.company, step: now.step, label: now.label ?? null, site: now.site, ok: answer !== undefined, error: error ?? null, at: Date.now() };
+  const last = { number: task.number, company: task.company, step: task.step, label: task.label ?? null, site: task.site, ok: answer !== undefined, error: error ?? null, at: Date.now() };
   if (unavailable) {
-    // Left open to sign in there; the maker waits, longer each time.
+    // Left open to sign in there; the maker waits, longer each time (the others running finish meanwhile).
     const pauses = Math.min((now.pauses ?? 0) + 1, 6);
     const waitMs = Math.min(10 * 60_000, 30_000 * 2 ** (pauses - 1));
-    await setState({ taskId: null, tabId: null, pauses, pausedUntil: Date.now() + waitMs, signInTab: now.tabId, last, waiting: error });
+    await dropTask(taskId, { pauses, pausedUntil: Date.now() + waitMs, signInTab: task.tabId, last, waiting: error });
     title(`waiting — ${error}`);
     await note(`${error} Trying again in ${Math.round(waitMs / 1000)} s.`, 'error');
-    await call('/api/maker/status', { method: 'POST', body: { worker, sites: { [now.site]: 'out' }, note: error } }).catch(() => undefined);
+    await call('/api/maker/status', { method: 'POST', body: { worker, sites: { [task.site]: 'out' }, note: error } }).catch(() => undefined);
     return;
   }
-  await closeTab(now.tabId);
-  await setState({ taskId: null, tabId: null, pauses: 0, pausedUntil: 0, last, waiting: null });
-  title(answer !== undefined ? `#${now.number} ${now.company} — ${stepText(now)} handed in` : `failed — ${error}`);
-  if (error) await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${error}`, 'error');
+  await closeTab(task.tabId);
+  // A wait for a sign-in another chat ran into stays until its time is up.
+  const waitOver = ((await state()).pausedUntil ?? 0) <= Date.now();
+  await dropTask(taskId, { last, ...(waitOver ? { pauses: 0, pausedUntil: 0, waiting: null } : {}) });
+  title(answer !== undefined ? `#${task.number} ${task.company} — ${stepText(task)} handed in` : `failed — ${error}`);
+  if (error) await note(`#${task.number ?? '?'} ${task.company ?? ''} — ${error}`, 'error');
   else {
-    const took = Math.max(1, Math.round((Date.now() - (now.startedAt ?? Date.now())) / 60_000));
-    await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${stepText(now)} handed in (${took} min)`, 'ok');
+    const took = Math.max(1, Math.round((Date.now() - (task.startedAt ?? Date.now())) / 60_000));
+    await note(`#${task.number ?? '?'} ${task.company ?? ''} — ${stepText(task)} handed in (${took} min)`, 'ok');
   }
   void poll();
 }
@@ -275,7 +351,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await setState({ pausedUntil: 0, waiting: null });
         const signIn = (await state()).signInTab;
         if (signIn) await closeTab(signIn);
-        void poll();
+        void poll({ force: true });
         sendResponse({ ok: true, worker: await workerName() });
       })();
       return true;
@@ -299,28 +375,31 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     return;
   }
   if (alarm.name !== BEAT) return;
-  const now = await state();
-  if (!now.taskId) return;
+  for (const task of running(await state())) await beat(task);
+});
+
+/** Each running task, every minute: still there, not too slow, and romva.space told it is being worked on. */
+async function beat(task) {
   // The tab was closed, or the answer never came: given up.
-  const tab = await chrome.tabs.get(now.tabId).catch(() => null);
+  const tab = await chrome.tabs.get(task.tabId).catch(() => null);
   if (!tab) {
-    await finish(now.taskId, { error: 'The AI tab was closed.', unavailable: true });
+    await finish(task.id, { error: 'The AI tab was closed.', unavailable: true });
     return;
   }
-  if (Date.now() - (now.startedAt ?? 0) > TASK_LIMIT_MS) {
-    await finish(now.taskId, { error: `The AI did not finish answering in ${TASK_LIMIT_MS / 60_000} minutes.` });
+  if (Date.now() - (task.startedAt ?? 0) > TASK_LIMIT_MS) {
+    await finish(task.id, { error: `The AI did not finish answering in ${TASK_LIMIT_MS / 60_000} minutes.` });
     return;
   }
   try {
-    await call(`/api/maker/tasks/${now.taskId}/heartbeat`, { method: 'POST', body: { worker: now.worker } });
+    await call(`/api/maker/tasks/${task.id}/heartbeat`, { method: 'POST', body: { worker: task.worker } });
   } catch (error) {
     if (error.status === 409 || error.status === 404) {
       // romva.space gave the application up (or another computer has it): stop here.
-      await closeTab(now.tabId);
-      await setState({ taskId: null, tabId: null });
+      await closeTab(task.tabId);
+      await dropTask(task.id);
     }
   }
-});
+}
 
 function alarms() {
   chrome.alarms.create(POLL, { periodInMinutes: 0.5 });
