@@ -7,7 +7,7 @@
  *   allSites  the common answers, by group: questions, eeo, education, remote, more
  *   qa        the questions and answers for every site: the built-in ones (DEFAULT_QA) with
  *             their answers, then those a bidder added
- *   sites     per job site: autoSubmit (on / dry / off), study (true: auto apply keeps the
+ *   sites     per job site: autoSubmit (on / dry / off), study (on unless false — studyDefault 'on'; true: auto apply keeps the
  *             questions it meets on the site's forms, as possible Q&A), the answers that differ there
  *             ("questions.howDidYouHear", "qa.referred", "qa.wd.phoneDevice"), and the
  *             questions only it asks that a bidder added (qa)
@@ -88,6 +88,9 @@ function fieldValue(field, value) {
   return field.options.find((option) => option.toLowerCase() === want) ?? null;
 }
 
+/** `studyDefault`: Study is on for a site unless its `study` is false (betaR 2.6.0). */
+export const STUDY_DEFAULT = 'on';
+
 /** Every part present and within bounds; built-in questions in their order, with the document's answers. */
 export function normalizeDoc(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -106,6 +109,9 @@ export function normalizeDoc(raw) {
   const userQa = cleanQaList(src.qa, (id) => QA_BY_ID.has(id));
   qa.push(...userQa);
 
+  // Study is on unless switched off (betaR 2.6.0, the user 2026-12-01: "save the step and questions").
+  // A document from before (no studyDefault) said "off" for every site never switched on: all on now.
+  const studyDefaultOn = src.studyDefault === STUDY_DEFAULT;
   const sites = {};
   for (const id of SITE_IDS) {
     const site = src.sites?.[id] && typeof src.sites[id] === 'object' ? src.sites[id] : {};
@@ -119,12 +125,12 @@ export function normalizeDoc(raw) {
     }
     sites[id] = {
       autoSubmit: AUTO_SUBMIT.includes(site.autoSubmit) ? site.autoSubmit : DEFAULT_AUTO_SUBMIT,
-      study: site.study === true,
+      study: studyDefaultOn ? site.study !== false : true,
       answers,
       ...(own.length ? { qa: own } : {}),
     };
   }
-  return { schema: 1, personal, allSites, qa, sites };
+  return { schema: 1, studyDefault: STUDY_DEFAULT, personal, allSites, qa, sites };
 }
 
 /**
@@ -211,6 +217,11 @@ export function studyInto(raw, { siteId = 'other', scope = 'site', items = [] } 
     // Else the list it goes into: a bidder's own entries.
     const list = all ? doc.qa : (doc.sites[id].qa ??= []);
     const there = builtIn ? null : list.find((entry) => same(entry) && !QA_BY_ID.has(entry.id) && !siteQaById(id, entry.id));
+    // Already this answer there (auto apply shares ChatGPT's answers page after page): nothing to save.
+    const sameAnswer = (value) => JSON.stringify(cleanAnswer(value)) === JSON.stringify(answer);
+    const current = builtIn ? (all ? doc.qa.find((entry) => entry.id === builtIn.id)?.answer : doc.sites[id].answers[`qa.${builtIn.id}`]) : there?.answer;
+    const stillElsewhere = all && Object.values(doc.sites).some((site) => (builtIn ? `qa.${builtIn.id}` in site.answers : (site.qa ?? []).some(same)));
+    if ((builtIn || there) && sameAnswer(current) && !stillElsewhere) continue;
     if (builtIn) {
       if (all) {
         doc.qa.find((entry) => entry.id === builtIn.id).answer = answer;
@@ -348,7 +359,7 @@ export function flatten(doc) {
 
 /** The document a flat map stands for (flatten's other way). */
 export function unflatten(flat) {
-  const doc = { schema: 1, personal: {}, allSites: {}, qa: [], sites: {} };
+  const doc = { schema: 1, studyDefault: STUDY_DEFAULT, personal: {}, allSites: {}, qa: [], sites: {} };
   for (const [key, value] of Object.entries(flat ?? {})) {
     let m;
     if ((m = /^personal\.(.+)$/.exec(key))) doc.personal[m[1]] = value;

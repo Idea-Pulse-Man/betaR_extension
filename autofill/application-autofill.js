@@ -1993,7 +1993,7 @@
         return /didn't keep the (choice|text)|list didn't open/.test(result.reason || "") || (firstCheck && /^no choice matches/.test(result.reason || ""));
       };
       counts.putBack = 0;
-      for (const delay of RECHECK_DELAYS) {
+      for (const delay of options.settle ? RECHECK_DELAYS : [RECHECK_MS]) {
         const firstCheck = delay === RECHECK_DELAYS[0];
         const filled = todo.filter((question) => question.element !== "file" && (state.results[question.id]?.status === "filled" || retryable(question, firstCheck)));
         if (!filled.length) break;
@@ -2072,7 +2072,7 @@
     void saveAnswersForJob();
   }
 
-  const SOURCE_NAMES = { profile: "Profile", chatgpt: "ChatGPT", saved: "kept from last time", prepared: "Prepared", you: "you" };
+  const SOURCE_NAMES = { profile: "Profile", altv: "altv", chatgpt: "ChatGPT", saved: "kept from last time", prepared: "Prepared", you: "you" };
 
   /** "Filled 18 (Profile 13, ChatGPT 5) · 2 already filled · 1 needs you" from the rows as they stand. */
   function fillSummary() {
@@ -3605,7 +3605,7 @@
    * After filling, the page may show new questions ("If yes, please describe…" after a Yes). They
    * get the same treatment once: the profile's answers at once, then ChatGPT for required ones.
    */
-  async function pickUpRevealed() {
+  async function pickUpRevealed({ ask = true } = {}) {
     // Round after round: an answer can reveal a question whose answer reveals another (OWKIN: "US" →
     // the visa status question → "What US Time Zone will you be based?"). Up to 4 rounds.
     const seen = new Set();
@@ -3627,11 +3627,97 @@
     if (!seen.size) return [];
     const added = state.questions.filter((question) => seen.has(`${question.question}|${question.element}`));
     const left = leftToAsk(added);
-    if (left.length && state.match?.ok && !state.revealAsked) {
+    if (ask && left.length && state.match?.ok && !state.revealAsked) {
       state.revealAsked = true;
       await askChatGpt(withFollowUps(left), { lead: `${left.length} new question${left.length === 1 ? "" : "s"} appeared.` });
     }
     return added;
+  }
+
+  /** The Profile betaR fills, in altv's words (its applicant): altv then keeps these, not its own fixed ones. */
+  function altvApplicant() {
+    const p = state.source?.profile || {};
+    const eeo = p.application_answers?.eeo || {};
+    const words = String(p.full_name || "").trim().split(/\s+/).filter(Boolean);
+    const race = eeo.race === "Asian" && eeo.asianGroup ? eeo.asianGroup : eeo.race;
+    return {
+      betaR: true,
+      firstName: words[0] || "",
+      lastName: words.slice(1).join(" "),
+      fullName: p.full_name || "",
+      email: (p.work_emails || [])[0] || "",
+      phone: (p.phone_numbers || [])[0] || "",
+      address: p.address || "",
+      city: p.city || "",
+      state: p.state || "",
+      zipCode: p.postal_code || "",
+      country: p.country || "",
+      location: p.location || "",
+      linkedin: p.linkedin || "",
+      github: p.github_url || "",
+      website: p.website || "",
+      twitter: p.twitter_url || "",
+      facebook: p.facebook_url || "",
+      currentCompany: p.current_company || p.currentCompany || "",
+      currentTitle: p.current_title || "",
+      gender: eeo.gender || "",
+      ethnicity: race || "",
+      veteranStatus: eeo.veteran || "",
+      disabilityStatus: eeo.disability || "",
+    };
+  }
+
+  /**
+   * betaR 2.6.0 (the user, 2026-12-01: "altv goes well, but betaR skips fields it can answer"): after
+   * betaR's own answers, altv's engine (autofill/altv-fill.js) fills every field still empty — its rules,
+   * lists, places, dates, EEO, consents — with this Profile's details. Only empty fields: nothing betaR
+   * or you put in is changed (altv's phone / email replacement gives the Profile's own). Then the rows are
+   * read again: what it filled counts as answered ("altv"), and ChatGPT is asked only what is left.
+   */
+  async function altvPass() {
+    const engine = window.__betaRAltv;
+    if (!engine?.fill || !state.source?.profile) return 0;
+    const data = {
+      applicant: altvApplicant(),
+      company: state.source?.job?.company || state.match?.application?.company || "",
+      coverLetterText: String(state.source?.profile?.cover_letter_text || ""),
+    };
+    const keyOf = (question) => `${question.question}|${question.element}`;
+    const before = new Map(state.questions.map((question) => [keyOf(question), String(question.currentValue || "").trim()]));
+    startProgress("Filling the rest (altv's answers)");
+    state.filling = true;
+    try {
+      for (let round = 0; round < 3; round++) {
+        throwIfCancelled();
+        let out = null;
+        try {
+          out = engine.fill(data);
+        } catch (_error) {
+          break;
+        }
+        // Its pickers (lists, places, dates) run one at a time after fill() returns.
+        await Promise.race([Promise.resolve(engine.idle?.()), sleep(20000)]);
+        await sleep(600);
+        if (!out?.filled) break;
+      }
+    } finally {
+      state.filling = false;
+    }
+    const added = new Set(rescanKeeping());
+    let count = 0;
+    for (const question of state.questions) {
+      if (question.element === "file" || question.extra) continue;
+      // Shown by altv's answers and filled by it (rescanKeeping calls those "already filled"): altv's too.
+      if (onPage(question) && !(added.has(question) && state.prefilled.has(question.id))) continue;
+      const now = String(question.currentValue || "").trim();
+      if (!now || before.get(keyOf(question)) === now) continue;
+      if (!answerFor(question)) state.answers.push({ id: question.id, value: now, alternatives: [], confidence: "high", source: "altv" });
+      state.prefilled.delete(question.id);
+      state.results[question.id] = { status: "filled", reason: "altv's answer" };
+      count += 1;
+    }
+    renderList();
+    return count;
   }
 
   /** ChatGPT's answers go onto the page at once; then the job keeps them. */
@@ -3644,7 +3730,7 @@
     }
     const ids = new Set(answered.map((question) => question.id));
     startProgress(`Filling ChatGPT's ${answered.length} answer${answered.length === 1 ? "" : "s"}`);
-    await applyAnswers({ only: (question) => ids.has(question.id), replace, quiet: true });
+    await applyAnswers({ only: (question) => ids.has(question.id), replace, quiet: true, settle: true });
     if (replace) answered.forEach((question) => state.prefilled.delete(question.id));
     await pickUpRevealed();
     // As altv does: a box ChatGPT was asked about that is still empty (no answer, or it did not fit) is asked once more.
@@ -4201,13 +4287,15 @@
     }
     if (state.questions.some(knownNow)) {
       startProgress("Filling what is already known");
-      await applyAnswers({ only: knownNow, quiet: true });
+      await applyAnswers({ only: knownNow, quiet: true, settle: true });
     }
-    let left = leftToAsk();
-    if (!left.length) {
-      await pickUpRevealed();
-      left = state.revealAsked ? [] : leftToAsk();
-    }
+    // Everything known first, ChatGPT after (as altv, the user 2026-12-01): the fields the known answers
+    // reveal (SpaceX's race after "Hispanic/Latino = No") are filled now too, not after ChatGPT answers —
+    // when ChatGPT is signed out or fails, they were never filled.
+    await pickUpRevealed({ ask: false });
+    // Then altv's engine for every field still empty (betaR 2.6.0): what altv answers, betaR answers too.
+    await altvPass();
+    const left = leftToAsk();
     const required = state.questions.filter((question) => question.required).length;
     const optionalOpen = state.questions.filter((question) => askableKind(question) && !question.required && !onPage(question) && !isPuzzle(question)).length;
     const puzzles = state.questions.filter((question) => isPuzzle(question) && !onPage(question)).length;
@@ -4912,8 +5000,9 @@
           element: String(question.element || ""),
           options: (question.options || []).slice(0, 60).map((option) => String(option).slice(0, 300)),
           required: Boolean(question.required),
-          value: hidden || !answer ? "" : Array.isArray(answer.value) ? answer.value.map(String) : String(answer.value ?? ""),
-          source: String(answer?.source || ""),
+          // No answer of betaR's: what the page already shows (the site, or you, filled it) — betaR 2.6.0.
+          value: hidden ? "" : answer ? (Array.isArray(answer.value) ? answer.value.map(String) : String(answer.value ?? "")) : String(question.currentValue || "").slice(0, 4000),
+          source: String(answer?.source || (!hidden && String(question.currentValue || "").trim() ? "page" : "")),
           key: String(state.profileAnswers?.[question.id]?.key || ""),
           status: String(state.results?.[question.id]?.status || ""),
         };

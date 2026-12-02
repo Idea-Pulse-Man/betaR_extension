@@ -178,6 +178,8 @@ globalThis.JobStrikeProfileAnswers = { answerFromProfile: (q, p, job, ctx) => R.
 assert.equal(R.answer(otherQ, { ...ruleProfile, qa: { ...ruleProfile.qa, usCitizen: 'Yes' } }, { questions: [citizenQ, otherQ] })?.leave, true, '"If (f) Other" after the U.S. citizen choice stays empty');
 delete globalThis.JobStrikeProfileAnswers;
 // Twitch / Amazon (2026-12-01).
+assert.equal(value({ question: 'Are you subject to a non-competition agreement or other agreement that would restrict your work?', ...yn }), 'No');
+assert.equal(value({ question: 'Have you held H-1B status, or had an H-1B petition approved on your behalf, in the last 6 years?', ...yn }), 'No');
 assert.equal(dd('In which country/region do you have citizenship?', ['Canada', 'United States'], {})?.value, 'United States');
 assert.equal(value({ question: 'When are you available to work? (shift preference)', element: 'text' }), "I'm flexible");
 assert.match(value({ question: 'When can you start?', element: 'text' }), /^\d\d\/\d\d\/\d{4}$/);
@@ -459,5 +461,15 @@ await ai.onChatMessage({ type: 'chatgpt-error', requestId: rid, error: 'ChatGPT 
 assert.equal((await ai.getTask(second.id)).status, 'failed');
 assert.equal(store.local.chatgptProblem, 'ChatGPT is not signed in');
 console.log('ok   ChatGPT queue: asked, answered, failed when signed out');
+
+// betaR 2.6.0: autofill/altv-fill.js is altv's apply-fill.js as tools/sync-altv.mjs makes it (when altv is beside betaR).
+{
+  const { existsSync, readFileSync } = await import('node:fs');
+  const sync = await import('../tools/sync-altv.mjs');
+  if (existsSync(sync.SOURCE)) {
+    assert.equal(readFileSync(sync.TARGET, 'utf8'), sync.build(), 'autofill/altv-fill.js is out of date: run node tools/sync-altv.mjs');
+    console.log("ok   altv's fill engine in betaR is altv's current one");
+  }
+}
 
 console.log('\nUNIT PASSED');

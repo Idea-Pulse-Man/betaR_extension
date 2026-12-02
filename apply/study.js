@@ -1,12 +1,10 @@
 /**
  * betaR — Study: the questions of a filled form page, as kept on romva.space
- * while Study is on for its job site (possible Q&A for the site's default
- * form; POST /api/profiles/:id/apply-defaults/learned).
- *
- * Only the questions worth an answer of their own: not the Profile's details
- * (name, email, phone, address, links), education, uploads, passwords,
- * agreements or EEO (the common answers have those). Pure functions: used by
- * the runner, the dashboard and the tests.
+ * (POST /api/profiles/:id/apply-defaults/learned) for every job site whose
+ * Study is not switched off: every question with its step, the answer betaR
+ * gave and where it came from (2.6.0). And sharedAnswers: ChatGPT's answers
+ * that are the same for every job, for the Q&A every site shares. Pure
+ * functions: used by the runner and the tests.
  */
 
 import '../lib/tech-question.js';
@@ -15,8 +13,6 @@ const text = (value) => String(value ?? '').trim();
 /** A technical question is never kept (the user, 2026-12-01): ChatGPT answers it for each job. */
 export const isTechQuestion = (question) => Boolean(globalThis.BetarTech?.isTech?.(question));
 
-/** The Autofill's answer keys for the Profile's own details and education (not Q&A). */
-const PROFILE_KEYS = /^(firstName|lastName|fullName|preferredName|middleName|email|phone\w*|address\w*|city|state|postalCode|zip\w*|country|location|linkedin|github|website|portfolio\w*|currentCompany|currentTitle|defaultPassword|school|major|degree|gpa|education\w*|startYear|endYear|jobLocation)$/i;
 /** A short label that names one of the Profile's details. */
 const PROFILE_WORDS = /^((first|last|middle|full|legal|given|family|preferred)\s*)?name\b|e-?mail|phone|mobile|^(street )?address|^city\b|^state\b|province|zip|postal|^country\b|linkedin|github|website|portfolio|^resume|^cv\b|cover letter|^location\b|^current (company|employer)\b/i;
 
@@ -29,6 +25,8 @@ export function sourceWords(field) {
   if (source === 'you') return 'You';
   if (source === 'saved') return 'An earlier page';
   if (source === 'prepared') return 'Agreement';
+  if (source === 'altv') return 'altv rule';
+  if (source === 'page') return 'Already on the page';
   if (source === 'profile') {
     if (/^betar\.site\./.test(key)) return 'This site’s answer';
     if (/^betar\.qa\./.test(key)) return 'Q&A (all sites)';
@@ -42,19 +40,23 @@ export function sourceWords(field) {
 /**
  * The page's questions to keep (the Autofill's fields(): { question, kind, element, options,
  * required, value, source, key, status }), as the server takes them: { question, element,
- * options, required, answer, source }. 80 at most.
+ * options, required, answer, source, step, stepTitle }. 80 at most.
+ *
+ * betaR 2.6.0 (the user, 2026-12-01: "save the step and questions … save all case of question if you
+ * know"): every question of the page, with the answer betaR gave and where it came from — the
+ * Profile's details, EEO and agreements too, so a site's whole form can be read step by step. Never a
+ * password or an upload. A technical question is kept without its answer (ChatGPT answers it for each job).
  */
-export function studyFields(fields) {
+export function studyFields(fields, { step = 0, stepTitle = '' } = {}) {
   const out = [];
+  const where = { step: Number.isInteger(step) && step > 0 && step <= 50 ? step : 0, stepTitle: text(stepTitle).slice(0, 120) };
   for (const field of Array.isArray(fields) ? fields : []) {
     const question = text(field?.question);
     if (!question || out.length >= 80) continue;
-    if (['eeo', 'agreement', 'cover'].includes(field.kind) || ['file', 'password'].includes(field.element) || /password/i.test(question)) continue;
-    if (PROFILE_KEYS.test(text(field.key).replace(/^betar\./, ''))) continue;
-    if (question.length <= 40 && PROFILE_WORDS.test(question)) continue;
-    if (isTechQuestion({ question, kind: field.kind || 'question', element: field.element })) continue;
+    if (['file', 'password'].includes(field.element) || /password/i.test(question)) continue;
+    const tech = isTechQuestion({ question, kind: field.kind || 'question', element: field.element });
     const failed = field.status === 'needs';
-    const value = failed ? '' : field.value;
+    const value = failed || tech ? '' : field.value;
     const answer = Array.isArray(value) ? value.map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 50) : text(value).slice(0, 4000);
     const empty = Array.isArray(answer) ? !answer.length : !answer;
     out.push({
@@ -63,8 +65,40 @@ export function studyFields(fields) {
       options: (Array.isArray(field.options) ? field.options : []).map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 60),
       required: Boolean(field.required),
       answer,
-      source: (empty ? 'Left empty' : sourceWords(field)).slice(0, 60),
+      source: (tech ? 'Technical: ChatGPT each job' : empty ? 'Left empty' : sourceWords(field)).slice(0, 60),
+      ...where,
     });
   }
   return out;
+}
+
+/** Answers made for one job, never shared ("Why Acme?", essays, pay, dates, links, names, years of a skill). */
+const ONE_JOB = /\bwhy\b|tell (us|me)|describe|explain|elaborate|what (interests|excites|attracts|motivates|draws)|about (you|yourself)|cover letter|anything else|additional (info|information|comments|details)|salary|compensation|\bpay\b|\bwage|hourly|rate expect|expected (pay|rate)|\bote\b|start date|date (available|you can start)|when (can|could|would) you (start|begin)|available to start|notice|\bdate\b|years? of (experience|professional)|how many years|portfolio|\burl\b|\blink\b|website|referr|name of|who (referred|told)|summar/i;
+
+/**
+ * betaR 2.6.0 (the user, 2026-12-01: "Save at once, all sites"): ChatGPT's answers to non-technical
+ * questions that are the same for every job ("Are you comfortable with on-call rotations?" → Yes) go
+ * into the Q&A every site shares, so the next form anywhere fills them without asking ChatGPT. Never a
+ * technical question, an answer for one job (the company's name, "why", essays, pay, dates, links,
+ * names) or a long text. → [{ question, answer }]
+ */
+export function sharedAnswers(fields, { company = '' } = {}) {
+  const name = text(company).toLowerCase();
+  const out = [];
+  for (const field of Array.isArray(fields) ? fields : []) {
+    const question = text(field?.question);
+    const from = text(field?.from ?? field?.source);
+    if (!question || from !== 'chatgpt' || field.status !== 'filled') continue;
+    if ((field.kind || 'question') !== 'question' || ['file', 'password', 'long text', 'textarea'].includes(field.element)) continue;
+    if (isTechQuestion({ question, kind: 'question', element: field.element })) continue;
+    if (ONE_JOB.test(question) || (name.length >= 3 && question.toLowerCase().includes(name))) continue;
+    if (question.length <= 40 && PROFILE_WORDS.test(question)) continue;
+    const answer = Array.isArray(field.value) ? field.value.map(text).filter(Boolean) : text(field.value);
+    if (Array.isArray(answer) ? !answer.length : !answer || answer.length > 120) continue;
+    const choice = /group|buttons|dropdown|radio|checkbox|select|yes/i.test(text(field.element)) || (Array.isArray(field.options) && field.options.length > 0);
+    // A typed answer is shared only when short and plain (a Yes / No, a number of days…).
+    if (!choice && (Array.isArray(answer) || answer.length > 40)) continue;
+    out.push({ question: question.slice(0, 600), answer });
+  }
+  return out.slice(0, 30);
 }

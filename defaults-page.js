@@ -322,10 +322,13 @@ function learnedCard(site) {
   if (state.error) return card(`Learned on ${site.name}`, 'Study', `<div class="warn small dnote">${esc(state.error)}</div>`);
   const all = state.rows ?? [];
   const dismissedCount = all.filter((item) => item.dismissed).length;
-  const visible = all.filter((item) => S.showDismissed[site.id] || !item.dismissed);
+  // Step by step (1, 2, 3…; not known last), newest first within a step (betaR 2.6.0).
+  const visible = all.filter((item) => S.showDismissed[site.id] || !item.dismissed).sort((a, b) => (a.step || 99) - (b.step || 99));
   const inQa = new Set([...(S.doc.sites[site.id].qa ?? []), ...S.doc.qa].map((entry) => questionKey(entry.question)));
+  const stepName = (item) => (item.step ? `Step ${item.step}${item.stepTitle ? ` · ${item.stepTitle}` : ''}` : 'Step not known');
   const rows = visible
-    .map((item) => {
+    .map((item, index) => {
+      const header = index === 0 || (visible[index - 1].step || 0) !== (item.step || 0) ? `<div class="small strong dnote">${esc(stepName(item))}</div>` : '';
       const answer = item.lastAnswer === null || item.lastAnswer === '' ? '' : valueText(item.lastAnswer);
       const choices = item.options.length ? `${item.options.slice(0, 4).join(' / ')}${item.options.length > 4 ? ` … (${item.options.length})` : ''}` : item.element;
       const meta = [item.required ? 'required' : '', choices, `met ${item.seenCount}×`, item.lastJob, when(item.lastSeenAt)].filter(Boolean).join(' · ');
@@ -333,11 +336,11 @@ function learnedCard(site) {
         (inQa.has(questionKey(item.question)) ? chip('In the Q&A', 'purple') : button('Add to Q&A', 'adoptLearned', `${site.id}|${item.id}`)) +
         button(item.dismissed ? 'Restore' : 'Dismiss', 'dismissLearned', `${site.id}|${item.id}`);
       const value = `<div class="ro">${answer ? `<span class="strong">${esc(answer)}</span> ` : ''}${chip(answer ? item.lastSource || 'betaR' : 'Left empty', 'gray')}</div>`;
-      return row(`${esc(item.question)}${item.dismissed ? ' <span class="muted">(dismissed)</span>' : ''}`, value, side, esc(meta));
+      return header + row(`${esc(item.question)}${item.dismissed ? ' <span class="muted">(dismissed)</span>' : ''}`, value, side, esc(meta));
     })
     .join('');
   const note = study
-    ? 'Study is on: auto apply adds each question it meets on this site’s forms here. Add one to the Q&A to use its answer.'
+    ? 'Study is on (unless you switch it off): every question betaR meets on this site’s forms is kept here, step by step, with the answer it gave. Add one to the Q&A to set its answer.'
     : all.length
       ? 'Study is off for this site: what it learned before stays here.'
       : `Study is off: press “Enable study” above (then Save) to collect ${site.name}’s questions.`;

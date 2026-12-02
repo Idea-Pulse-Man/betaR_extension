@@ -418,18 +418,21 @@ const PROFILE_DETAIL = {
 /** Version 1 of the shared answers, as another bidder saved it: the switches, Jobvite's own answers. */
 const FIRST_DEFAULTS = {
   schema: 1,
+  // betaR 2.6.0: Study is on unless switched off; here it is switched off everywhere but Jobvite.
+  studyDefault: 'on',
   personal: {},
   allSites: {},
   qa: [],
   sites: {
-    other: { autoSubmit: 'on', answers: {} },
+    other: { autoSubmit: 'on', study: false, answers: {} },
+    workday: { autoSubmit: 'dry', study: false, answers: {} },
     jobvite: {
       autoSubmit: 'on',
       study: true, // Study: the questions met on Jobvite's forms are kept (learned)
       answers: { 'questions.howDidYouHear': 'Company website', 'qa.driversLicense': 'Yes' },
       qa: [{ id: 'u-jv1', question: 'Are you comfortable with on-call rotations?', answer: 'Yes' }],
     },
-    taleo: { autoSubmit: 'dry', answers: {} },
+    taleo: { autoSubmit: 'dry', study: false, answers: {} },
   },
 };
 
@@ -768,7 +771,9 @@ export function startFake() {
       // Study: the questions betaR met on a site's forms, kept while Study is on for the site.
       if (path === '/api/profiles/prof-1/apply-defaults/learned' && req.method === 'POST') {
         const input = readJson();
-        if (shared.defaults?.sites?.[input.site]?.study !== true) return json(res, 200, { study: false, learned: 0 });
+        // As romva.space (2.6.0): on unless switched off; an older document (no studyDefault) is on everywhere.
+        const studyOn = shared.defaults?.studyDefault === 'on' ? shared.defaults?.sites?.[input.site]?.study !== false : true;
+        if (!studyOn) return json(res, 200, { study: false, learned: 0 });
         const now = new Date().toISOString();
         let learned = 0;
         for (const field of input.fields || []) {
@@ -788,6 +793,7 @@ export function startFake() {
             lastAnswer: empty ? null : field.answer,
             lastSource: field.source || '',
             lastJob: input.job || '',
+            ...(field.step ? { step: field.step, stepTitle: field.stepTitle || '' } : {}),
             seenCount: row_.seenCount + 1,
             lastSeenAt: now,
           });

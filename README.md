@@ -193,17 +193,35 @@ tab opens. When romva.space cannot be reached, changes wait in this Chrome
 romva.space encrypted, apart from the answers (never in their JSON, never sent
 to ChatGPT); every betaR on the Profile signs in with it.
 
-**Study** (per job site, off until enabled): while it is on, each page auto
-apply fills on that site (and each tab opened with the Apply button) sends its
-questions to romva.space: the question, the form's choices, whether it was
-required, the answer betaR gave and where it came from (not the Profile's
-details, education, uploads, passwords, agreements or EEO). They are listed
-under **Learned on <site>** on the site's page, and on romva.space under Edit
-Profile → **Job sites** (where Study and Auto-submit are also switched, for
-every site at once too). They are possible Q&A: nothing is answered
-differently until someone presses **Add to Q&A** (with an answer); then betaR
-answers that question that way on that site. **Dismiss** hides one. romva.space
-keeps nothing for a site whose Study is off.
+**Study** (per job site, **on unless switched off**, 2.6.0): each page auto
+apply fills (and each tab opened with the Apply button) sends **every
+question** on it to romva.space, with its **step** (1, 2, 3… in the order the
+application met its pages, and the step's title, e.g. Workday's "My
+Information"): the question, the form's choices, whether it was required, the
+answer betaR gave (or what the page already showed) and where it came from —
+the Profile's details, EEO and agreements too; never uploads or passwords; a
+technical question without its answer. They are listed step by step under
+**Learned on <site>** on the site's page, and on romva.space under Edit Profile
+→ **Job sites** (where Study and Auto-submit are also switched, for every site
+at once too). They are possible Q&A: nothing is answered differently until
+someone presses **Add to Q&A** (with an answer). **Dismiss** hides one.
+romva.space keeps nothing for a site whose Study is switched off. (A Defaults
+document from before 2.6.0 said "off" for every site never switched on: it is
+read as on everywhere; from 2.6.0 it carries `studyDefault: "on"`.)
+
+**Shared answers** (2.6.0): ChatGPT's answers to non-technical questions that
+are the same for every job ("Are you comfortable with on-call rotations?" →
+Yes) go straight into the **Q&A for every site**, so the next form anywhere
+fills them without asking ChatGPT. Never shared: technical questions, answers
+for one job (the company's name, "why…", essays, pay, dates, links, names,
+years of a skill) and long typed text. The same answer again saves nothing.
+
+**Order on each page** (2.6.0, as altv): files first → every answer betaR
+knows (Profile, Defaults, Q&A, rules), and the fields those answers reveal →
+**altv's engine** (`autofill/altv-fill.js`, made from `../altv/apply-fill.js`
+by `node tools/sync-altv.mjs`) for every field still empty, with this
+Profile's details → ChatGPT only for what is left. Filled by altv shows as
+"altv" in the Autofill window.
 
 **Study button** (the Autofill window on the page, 2.4.0): tick questions (pick
 or type the answer of one that has none: a long list shows the form's own
@@ -333,6 +351,8 @@ log. See altv's README.
 | `autofill/*` | JobMach's Autofill (scan, fill, profile answers, confirmation, its window) |
 | `lib/tech-question.js` | which questions are technical (never saved; ChatGPT answers them for each job) |
 | `autofill/upload-now.js` | Alt+U: the Resume, cover letter and photo put in the page's upload boxes now (altv's Alt+R) |
+| `autofill/altv-fill.js` | GENERATED: altv's fill engine (`../altv/apply-fill.js`) for the fields betaR left empty; `node tools/sync-altv.mjs` after a change in altv |
+| `tools/sync-altv.mjs` | makes `autofill/altv-fill.js` (no banner, `window.__betaRAltv`, the Profile's own details) |
 | `photo.jpg` | the photo for a "Photo" / "Headshot" upload when the Profile has none on romva.space |
 | `test/survey/` | the forms survey: real job forms read with betaR's scanner and rules (`links.mjs`, `survey.mjs`, `report.mjs`) |
 | `autofill/betar-rules.js` | betaR's answers on top of JobMach's: altv's confirmed answers and remote-job questions |

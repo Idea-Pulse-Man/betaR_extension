@@ -310,7 +310,9 @@
       return answer('No', 'currentEmployee', ['No, I am not', 'No, I have not']);
     }
     // Agreements that restrict the work (non-compete, non-solicit, post-employment restrictions): the common answer (No).
-    if (ctx.yesNoLike && /employment agreements?|post-employment restrictions?|non-?compete|non-?solicit\w*|restrictive covenants?|agreements? that (may|might|would|could) (restrict|limit|prevent)/.test(q)) {
+    // "Have you held H-1B status, or had an H-1B petition approved…?": a U.S. citizen never has (Twitch, 2026-12-01).
+    if ((ctx.yesNoLike || choice) && usCitizen && /\bh-?1b\b/.test(q) && /\b(held|hold|had|have you|petition|status|ever)\b/.test(q)) return answer('No', 'h1b', ['No, I have not']);
+    if (ctx.yesNoLike && /employment agreements?|post-employment restrictions?|non-?compet\w*|non-?solicit\w*|restrictive covenants?|agreements? that (may|might|would|could) (restrict|limit|prevent)/.test(q)) {
       return answer(text(qa.nonCompete) || 'No', 'nonCompete');
     }
     // An accommodation for the interview, asked in a text box: none needed (the persona).

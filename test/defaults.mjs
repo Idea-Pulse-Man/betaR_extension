@@ -150,10 +150,13 @@ const withQa = doc.normalizeDoc({ qa: [{ id: 'u-1', question: 'Passport?', answe
 assert.equal(JSON.stringify(doc.unflatten(doc.flatten(withQa))), JSON.stringify(withQa), 'flatten and back');
 assert.equal(doc.questionKey('  Do you have a valid Driver’s License? '), 'do you have a valid driver s license');
 // Study: a switch per site, kept in the document.
-const studying = doc.normalizeDoc({ sites: { workday: { autoSubmit: 'on', study: true }, lever: { autoSubmit: 'dry', study: 'yes' } } });
-assert.deepEqual([studying.sites.workday.study, studying.sites.lever.study, studying.sites.other.study], [true, false, false]);
-assert.match(doc.summarize(blank, studying), /Workday · Study → On/);
-assert.equal(doc.unflatten(doc.flatten(studying)).sites.workday.study, true);
+// betaR 2.6.0: on unless switched off; a document from before (no studyDefault) is on everywhere.
+const older = doc.normalizeDoc({ sites: { workday: { autoSubmit: 'on', study: true }, lever: { autoSubmit: 'dry', study: false } } });
+assert.deepEqual([older.sites.workday.study, older.sites.lever.study, older.sites.other.study, older.studyDefault], [true, true, true, 'on']);
+const studying = doc.normalizeDoc({ studyDefault: 'on', sites: { workday: { autoSubmit: 'on', study: true }, lever: { autoSubmit: 'dry', study: false }, taleo: { autoSubmit: 'dry', study: 'yes' } } });
+assert.deepEqual([studying.sites.workday.study, studying.sites.lever.study, studying.sites.taleo.study, studying.sites.other.study], [true, false, true, true]);
+assert.match(doc.summarize(blank, studying), /Lever · Study → Off/);
+assert.equal(doc.unflatten(doc.flatten(studying)).sites.lever.study, false);
 console.log('ok   the document: bounds, a site’s own answers, the first one (1.2.0’s or the Profile’s), changes, clashes, Study');
 
 // --- Study: which questions of a page are kept
@@ -171,13 +174,16 @@ const page = [
   { question: 'Which shift can you work?', kind: 'question', element: 'dropdown', options: ['Day', 'Night'], value: 'Night', source: 'chatgpt', status: 'needs' },
   { question: 'Anything else?', kind: 'question', element: 'long text', value: '', source: '', status: '' },
 ];
-const kept = studyFields(page);
-assert.deepEqual(kept.map((f) => f.question), ['Do you have a valid driver’s license?', 'Have you ever been convicted of a felony?', 'Why do you want to work here?', 'Which shift can you work?', 'Anything else?'], 'no Profile details, uploads, EEO, agreements or passwords');
-assert.deepEqual(kept[0], { question: 'Do you have a valid driver’s license?', element: 'radio group', options: ['Yes', 'No'], required: true, answer: 'Yes', source: 'This site’s answer' });
-assert.deepEqual([kept[1].source, kept[2].source, kept[3].answer, kept[3].source, kept[4].source], ['Q&A (betaR rule)', 'ChatGPT', '', 'Left empty', 'Left empty'], 'an answer the form did not take counts as empty');
+// betaR 2.6.0: every question of the page with its step (the user: "save all case of question"), never uploads or passwords.
+const kept = studyFields(page, { step: 2, stepTitle: 'My Information' });
+assert.deepEqual(kept.map((f) => f.question), ['First Name', 'Email', 'Gender', 'I agree to the privacy policy', 'Do you have a valid driver’s license?', 'Have you ever been convicted of a felony?', 'Why do you want to work here?', 'Which shift can you work?', 'Anything else?'], 'every question but uploads and passwords');
+assert.deepEqual(kept[4], { question: 'Do you have a valid driver’s license?', element: 'radio group', options: ['Yes', 'No'], required: true, answer: 'Yes', source: 'This site’s answer', step: 2, stepTitle: 'My Information' });
+assert.deepEqual([kept[0].answer, kept[0].source, kept[2].answer, kept[3].source], ['Jordan', 'Profile / common answers', 'Male', 'Agreement']);
+assert.deepEqual([kept[5].source, kept[6].source, kept[7].answer, kept[7].source, kept[8].source], ['Q&A (betaR rule)', 'ChatGPT', '', 'Left empty', 'Left empty'], 'an answer the form did not take counts as empty');
+assert.equal(studyFields(page)[0].step, 0, 'no step given: 0');
 assert.equal(sourceWords({ from: 'application' }), 'Each application');
 assert.equal(studyFields(Array.from({ length: 120 }, (_, i) => ({ question: `Question number ${i}?`, kind: 'question', element: 'text', value: 'x', source: 'chatgpt' }))).length, 80);
-console.log('ok   Study: only the questions worth an answer of their own, with the answer and where it came from');
+console.log('ok   Study: every question of the page with its step, the answer and where it came from');
 
 // --- The rules with the Q&A and a site's own answers
 globalThis.window = globalThis;
@@ -234,8 +240,32 @@ assert.equal(ask({ question: 'Do you have a passport?', ...yn }, ps).value, 'Yes
 // A technical question never takes a saved answer (the user, 2026-12-01): ChatGPT answers it for each job.
 assert.equal(ask({ question: 'How many years of Python experience do you have?', element: 'text' }, ps), null, 'a saved technical answer is not used');
 assert.equal(ask({ question: 'How many years of Python experience do you have with Django in production?', element: 'text' }, ps), null, 'a saved answer only for the same question');
-assert.equal(studyFields([{ question: 'How many years of Python experience do you have?', kind: 'question', element: 'text', value: '6', source: 'you' }]).length, 0, 'Study keeps no technical question');
+assert.deepEqual(studyFields([{ question: 'How many years of Python experience do you have?', kind: 'question', element: 'text', value: '6', source: 'you' }]).map((f) => [f.answer, f.source]), [['', 'Technical: ChatGPT each job']], 'a technical question is kept without its answer');
 assert.equal(studyFields([{ question: 'Do you have a passport?', kind: 'question', element: 'radio group', value: 'Yes', source: 'you' }]).length, 1);
+// betaR 2.6.0: ChatGPT's answers the same for every job go into the Q&A every site shares, once.
+{
+  const { sharedAnswers } = await import('../apply/study.js');
+  const asked = (question, value, extra = {}) => ({ question, kind: 'question', element: 'dropdown', options: ['Yes', 'No'], value, source: 'chatgpt', status: 'filled', ...extra });
+  const share = sharedAnswers([
+    asked('Are you comfortable with on-call rotations?', 'Yes'),
+    asked('Why do you want to join Acme?', 'Because…', { element: 'long text', options: [] }),
+    asked('Have you used Acme products before?', 'No'),
+    asked('How many years of Python experience do you have?', '5+'),
+    asked('What are your salary expectations?', '150000', { element: 'text', options: [] }),
+    asked('Do you have a passport?', 'Yes', { source: 'profile' }),
+    asked('Can you work weekends?', 'Yes', { status: 'needs' }),
+    asked('How many days of notice do you need?', '14', { element: 'text', options: [] }),
+    asked('Do you prefer working in a team?', 'Yes, I enjoy collaborating with others on most projects', { element: 'text', options: [] }),
+  ], { company: 'Acme' });
+  assert.deepEqual(share, [{ question: 'Are you comfortable with on-call rotations?', answer: 'Yes' }], 'only a ChatGPT answer that is the same for every job');
+  const once = doc.studyInto(blank, { siteId: 'lever', scope: 'all', items: share });
+  assert.equal(once.added + once.updated, 1, 'a built-in question (on-call) gets its answer');
+  const twice = doc.studyInto(once.doc, { siteId: 'greenhouse', scope: 'all', items: share });
+  assert.deepEqual([twice.added, twice.updated], [0, 0], 'the same answer again: nothing to save (no new version every page)');
+  const changed = doc.studyInto(once.doc, { siteId: 'greenhouse', scope: 'all', items: [{ question: 'Are you comfortable with on-call rotations?', answer: 'No' }] });
+  assert.equal(changed.updated, 1);
+  console.log("ok   ChatGPT's answers the same for every job are shared with every site's Q&A, once");
+}
 const techStudy = doc.studyInto(blank, { siteId: 'lever', scope: 'site', items: [{ question: 'Describe a distributed system you designed.', answer: 'Kafka…' }, { question: 'Do you have a passport?', answer: 'Yes' }] });
 assert.deepEqual([techStudy.added, techStudy.tech], [1, 1], 'the Study button keeps no technical question');
 // Wordings found in the forms survey (2026-12-01).
@@ -284,17 +314,18 @@ assert.equal(copy.profileInfo.city, 'Millbrae');
 const forJobvite = await defaults.answersForSite(P, 'jobvite');
 assert.deepEqual([forJobvite.questions.howDidYouHear, forJobvite.account.password, forJobvite.saved[0].answer], ['Company website', 'Local!Pass-12', 'Yes']);
 assert.deepEqual([await defaults.autoSubmitFor(P, 'taleo'), await defaults.autoSubmitFor(P, 'other'), await defaults.autoSubmitFor(P, 'greenhouse')], ['dry', 'on', 'dry']);
-// Study: on for Jobvite only; what is sent for another site is not kept.
+// Study: switched off everywhere but Jobvite here; what is sent for another site is not kept.
 assert.deepEqual([await defaults.studyFor(P, 'jobvite'), await defaults.studyFor(P, 'workday')], [true, false]);
-assert.deepEqual(await defaults.addLearned(P, { site: 'jobvite', job: 'Wayne — Frontend', fields: kept }), { study: true, learned: 5 });
+assert.deepEqual(await defaults.addLearned(P, { site: 'jobvite', job: 'Wayne — Frontend', fields: kept }), { study: true, learned: 9 });
 assert.deepEqual(await defaults.addLearned(P, { site: 'workday', job: 'Acme', fields: kept }), { study: false, learned: 0 });
 const learnedRows = await defaults.learned(P, 'jobvite');
-assert.equal(learnedRows.length, 5);
+assert.equal(learnedRows.length, 9);
+assert.deepEqual([learnedRows[0].step, learnedRows[0].stepTitle], [2, 'My Information'], 'kept with its step');
 assert.equal(learnedRows.find((row) => /license/.test(row.question)).lastAnswer, 'Yes');
-const dismissedRow = await defaults.setLearnedDismissed(P, learnedRows[4].id, true);
+const dismissedRow = await defaults.setLearnedDismissed(P, learnedRows[8].id, true);
 assert.equal(dismissedRow.dismissed, true);
-await defaults.deleteLearned(P, learnedRows[4].id);
-assert.equal((await defaults.learned(P)).length, 4);
+await defaults.deleteLearned(P, learnedRows[8].id);
+assert.equal((await defaults.learned(P)).length, 8);
 // Save: version 2.
 const v1 = (await defaults.view(P)).working;
 const v2 = structuredClone(v1);

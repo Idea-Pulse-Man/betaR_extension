@@ -205,7 +205,7 @@
    * forms survey, 2026-12-01) "Salary Requirements", "Requested Compensation Range", "desired annual salary".
    */
   const salaryQuestion = (q) =>
-    /\bsalary requirements?\b|\bcompensation (requirements?|range|expectations?)\b|\brequested (compensation|salary|pay)\b|\b(desired|expected|target) (annual|yearly) (salary|compensation|pay)\b|\b(base|desired|expected|target(?:ing|ed)?)\s+(base\s+)?(salary|compensation|pay)\b|\b(salary|compensation|pay)\b[^.\n]{0,40}\b(target(?:ing|ed)?|expectations?|expected|desired|seeking)\b|\bdesired salary\b|\bexpected (base )?salary\b|\bbase salary\b/i.test(
+    /\bsalary requirements?\b|\bcompensation (requirements?|range|expectations?)\b|\brequested (compensation|salary|pay)\b|\b(desired|expected|target) (annual|yearly) (salary|compensation|pay)\b|\b(base|desired|expected|target(?:ing|ed)?)\s+(base\s+)?(salary|compensation|pay)\b|\b(salary|compensation|pay)\b[^.\n]{0,40}\b(target(?:ing|ed)?|expectations?|expected|desired|seeking)\b|\bdesired salary\b|\bexpected (base )?salary\b|\bbase salary\b|\b(ote|on[- ]target earnings)\b[^.\n]{0,30}\b(expectations?|expected|desired|target|requirements?)\b|\b(expected|desired|target) (ote|on[- ]target earnings)\b/i.test(
       q,
     );
   /** "$120,000" / "120k" inside a choice. */

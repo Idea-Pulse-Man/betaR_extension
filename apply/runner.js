@@ -34,7 +34,7 @@ import { bidFor, dataFor, dropData, markApplied, markExpired, numberFor, onAppli
 import { answersFor } from './answers.js';
 import * as defaults from './defaults.js';
 import { siteForUrl, siteName } from './site-forms.js';
-import { studyFields } from './study.js';
+import { sharedAnswers, studyFields } from './study.js';
 import { pinOf, setPin } from './pins.js';
 
 const TICK_MS = 2500;
@@ -68,6 +68,7 @@ const AUTOFILL_FILES = [
   'autofill/application-autofill-extra.js',
   'autofill/application-autofill-confirm.js',
   'autofill/betar-prompt.js',
+  'autofill/altv-fill.js',
   'autofill/application-autofill.js',
 ];
 
@@ -242,21 +243,54 @@ async function keepReport(job, url) {
   job.report = [...(job.report ?? []).filter((item) => item.url !== page.url || item.fields.length !== page.fields.length), page].slice(-6);
 }
 
+/** The title of the form step a page shows (Workday's "My Information", a page's heading), or ''. */
+function stepTitleOnPage() {
+  const shown = (el) => el && el.offsetParent !== null && String(el.innerText || el.textContent || '').trim();
+  const clip = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const active = document.querySelector('[data-automation-id="progressBarActiveStep"], [aria-current="step"], .step.active, .active-step');
+  if (shown(active)) return clip(active.innerText.replace(/^current step \d+ of \d+\s*/i, ''));
+  const form = document.querySelector('form') || document.body;
+  for (const el of form.querySelectorAll('h1, h2, h3, legend')) {
+    const words = clip(el.innerText);
+    if (shown(el) && words.length >= 3 && words.length <= 80 && !/apply|application form|job description/i.test(words)) return words;
+  }
+  return '';
+}
+
 /**
- * Study: a filled page's questions go to romva.space (possible Q&A for the site's default
- * form), once per page, when Study is on for its job site. Never holds the job up.
+ * Study: a filled page's questions go to romva.space, once per page, for every site whose Study
+ * is not switched off (betaR 2.6.0, the user 2026-12-01: "save the step and questions … all case
+ * of question if you know"): every question with the step it is on (1, 2, 3… in the order this
+ * application met its pages, and the step's title), the answer betaR gave and where it came from.
+ * And ChatGPT's answers that are the same for every job go into the Q&A every site shares
+ * ("Save at once, all sites"), so the next form anywhere fills them without asking ChatGPT.
+ * Never holds the job up.
  */
 async function studyPage(job, siteId, fingerprint) {
   if (!fingerprint || (job.studied ?? []).includes(fingerprint)) return;
   job.studied = [...(job.studied ?? []), fingerprint].slice(-20);
   const owner = await tokenProfile().catch(() => null);
-  if (!owner?.id || !(await defaults.studyFor(owner.id, siteId).catch(() => false))) return;
-  const fields = studyFields(await exec(job.tabId, () => window.JobStrikeApplicationAutofill?.fields?.() ?? [], [], 5000).catch(() => []));
+  if (!owner?.id) return;
+  const raw = await exec(job.tabId, () => window.JobStrikeApplicationAutofill?.fields?.() ?? [], [], 5000).catch(() => []);
+  const step = Math.min(job.studied.length, 50);
+  const stepTitle = await exec(job.tabId, stepTitleOnPage, [], 3000).catch(() => '');
+  const share = sharedAnswers(raw, { company: job.company });
+  if (share.length) {
+    void defaults
+      .study(owner.id, { siteId, scope: 'all', items: share })
+      .then((result) => {
+        const made = (result?.added || 0) + (result?.updated || 0);
+        if (made) void note(`Shared ${made} ChatGPT answer(s) with every site's Q&A — ${label(job)}`);
+      })
+      .catch(() => undefined);
+  }
+  if (!(await defaults.studyFor(owner.id, siteId).catch(() => true))) return;
+  const fields = studyFields(raw, { step, stepTitle });
   if (!fields.length) return;
   void defaults
     .addLearned(owner.id, { site: siteId, job: label(job), fields })
     .then((result) => {
-      if (result?.learned) void note(`Study: ${result.learned} question(s) from ${siteName(siteId)} kept — ${label(job)}`);
+      if (result?.learned) void note(`Study: ${result.learned} question(s) from ${siteName(siteId)} kept (step ${step}${stepTitle ? `, ${stepTitle}` : ''}) — ${label(job)}`);
     })
     .catch(() => undefined);
 }

@@ -210,8 +210,10 @@ try {
   const learnedQ = (re) => learned.find((row) => re.test(row.question));
   check(learnedQ(/driver/i)?.lastAnswer === 'Yes' && /site/i.test(learnedQ(/driver/i)?.lastSource ?? ''), `Study kept Jobvite's license question (${learnedQ(/driver/i)?.lastAnswer}, ${learnedQ(/driver/i)?.lastSource})`);
   check(learnedQ(/on-call/i)?.lastAnswer === 'Yes' && learnedQ(/felony/i)?.lastAnswer === 'No' && learnedQ(/hear about/i)?.lastAnswer === 'Company website', `Study kept on-call, felony and how-did-you-hear (${learned.length} questions)`);
-  check(!learned.some((row) => /first name|last name|email|phone|resume/i.test(row.question)), `Study left out the Profile's details and the Resume (${learned.map((row) => row.question).join(' | ')})`);
-  check(!fake.shared.learned.some((row) => row.site !== 'jobvite'), 'Study kept nothing from sites where it is off'); 
+  // betaR 2.6.0: every question of the page (the Profile's details too), with its step; never the Resume upload.
+  check(learned.some((row) => /first name/i.test(row.question)) && !learned.some((row) => /resume/i.test(row.question) && row.element === 'file'), `Study kept every question but the upload (${learned.map((row) => row.question).join(' | ')})`);
+  check(learned.length > 0 && learned.every((row) => row.step >= 1), `each with its step (${[...new Set(learned.map((row) => `${row.step}${row.stepTitle ? ` ${row.stepTitle}` : ''}`))].join(', ')})`);
+  check(!fake.shared.learned.some((row) => row.site !== 'jobvite'), 'Study kept nothing from sites where it is switched off'); 
 
   // Job 12: Taleo in Dry run.
   check(status(112) === 'Draft' && !fake.submissions['/taleo/12/submit'], `job 12 (Taleo, Dry run) was not submitted — ${status(112)}`);
