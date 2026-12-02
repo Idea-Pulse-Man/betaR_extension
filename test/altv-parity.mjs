@@ -28,6 +28,8 @@ const ALTV = '21212121-2121-4212-8212-212121212121';
 const UPLOAD = '22222222-2222-4222-8222-222222222222';
 fake.bids.set(ALTV, { id: ALTV, number: 121, company: 'Globex', role: 'Backend Engineer', path: '/altv/21', status: 'Draft', createdAt: new Date().toISOString() });
 fake.bids.set(UPLOAD, { id: UPLOAD, number: 122, company: 'Globex', role: 'Data Analyst', path: '/upload/22', status: 'Draft', createdAt: new Date().toISOString() });
+const REDRAW = '23232323-2323-4232-8232-232323232323';
+fake.bids.set(REDRAW, { id: REDRAW, number: 123, company: 'Globex', role: 'Platform Engineer', path: '/redraw/23', status: 'Draft', createdAt: new Date().toISOString() });
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -186,7 +188,49 @@ try {
     if (picked) break;
   }
   check(/Attached: .*\.pdf/i.test(picked), `Alt+U pressed "My Computer" and handed it the Resume (${picked || 'nothing'})`);
-  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload/.test(p));
+  // ---- /redraw/23 (the user's screenshot, 2026-12-02): Education drawn again after the Resume and after
+  // the School; an SMS consent naming the phone (Yes / No); "Race and Ethnicity" with "Asian (Not Hispanic or Latino)".
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), REDRAW);
+  let rd = null;
+  for (let i = 0; i < 30 && !rd; i++) {
+    rd = (await browser.pages()).find((p) => p.url().includes('/redraw/23'));
+    if (!rd) await sleep(500);
+  }
+  const readRedraw = () =>
+    rd.evaluate(() => ({
+      school: document.getElementById('school').value,
+      degree: document.getElementById('degree').value,
+      discipline: document.getElementById('discipline').value,
+      sms: document.getElementById('sms').value,
+      race: document.getElementById('race').value,
+      hispanic: document.getElementById('hispanic').value,
+      race2: document.getElementById('race2')?.value ?? '',
+      asianGroup: document.getElementById('asian_group')?.value ?? '',
+      auth: document.getElementById('auth').value,
+      authError: document.getElementById('auth-error').textContent,
+      redrawn: Boolean(document.body.dataset.redrawn && document.body.dataset.schoolRedrawn),
+    }));
+  let redrawn = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    redrawn = await readRedraw().catch(() => null);
+    if (redrawn?.school && redrawn?.degree && redrawn?.discipline && redrawn?.sms && redrawn?.race && redrawn?.asianGroup && redrawn?.auth && !redrawn?.authError) break;
+  }
+  console.log('    redraw page:', JSON.stringify(redrawn));
+  const redrawRows = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/redraw/23'));
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.JobStrikeApplicationAutofill?.report?.() ?? [] });
+    return r?.result ?? [];
+  });
+  for (const row of redrawRows) if (row.status !== 'filled') console.log(`    ${row.q} · ${row.status} · ${row.from} · ${row.v} · ${row.why || ''}`);
+  check(redrawn?.redrawn, 'the page drew its Education boxes again (after the Resume, after the School)');
+  check(redrawn?.school === 'University of California - Berkeley' && redrawn?.degree === "Bachelor's Degree" && redrawn?.discipline === 'Computer Science', `School, Degree, Discipline filled in the redrawn boxes (${redrawn?.school} · ${redrawn?.degree} · ${redrawn?.discipline})`);
+  check(redrawn?.sms === 'Yes', `SMS consent that names the phone: Yes (${redrawn?.sms})`);
+  check(redrawn?.race === 'Asian (Not Hispanic or Latino)', `Race and Ethnicity: the Asian choice (${redrawn?.race})`);
+  check(redrawn?.auth === 'Yes' && !redrawn?.authError, `a Yes / No list that shows the choice late: Yes, and no "required" left on it (${redrawn?.auth} · ${redrawn?.authError || 'no error'})`);
+  check(redrawn?.hispanic === 'No' && redrawn?.race2 === 'Asian' && redrawn?.asianGroup === 'South Asian', `Hispanic/Latino No → race Asian → the Asian group shown then: South Asian (${redrawn?.hispanic} · ${redrawn?.race2} · ${redrawn?.asianGroup})`);
+
+  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw/.test(p));
   check(!sent.length, 'nothing submitted (both left for you)');
 } catch (error) {
   console.error(error);

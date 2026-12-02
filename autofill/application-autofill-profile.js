@@ -353,7 +353,11 @@
   function asianAnswer(options, group) {
     const set = ASIAN_GROUPS.includes(text(group)) ? text(group) : "";
     const split = options.filter((option) => /\basian\b/i.test(option) && !/^asian\b/i.test(text(option))).length >= 2;
-    if (set) return answer(set, "eeo.race", ["Asian", "Asian (Not Hispanic or Latino)"]);
+    // The group in a list's own words first ("Asian Indian"), then Asian (the user, 2026-12-02: Hispanic No →
+    // race Asian → "What is your specific ethnicity?" → the group).
+    // Never a bare "Indian": it is "American Indian or Alaska Native" too.
+    const GROUP_WORDS = { "South Asian": ["Asian Indian", "Asian - South", "Asian (South)"], "East Asian": ["Asian - East", "Asian (East)"], "Southeast Asian": ["Asian - Southeast", "Asian (Southeast)"] };
+    if (set) return answer(set, "eeo.race", [...(GROUP_WORDS[set] || []), "Asian", "Asian (Not Hispanic or Latino)"]);
     if (split) return { value: "", alternatives: [], key: "eeo.race", needs: "pick East, South or Southeast Asian (or set the Asian group on the profile)" };
     return answer("Asian", "eeo.race", ["Asian (Not Hispanic or Latino)"]);
   }

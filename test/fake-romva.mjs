@@ -375,6 +375,85 @@ JOB_PAGES['/upload/22'] = page(
   <button type="submit">Submit Application</button>
 </form>`,
 );
+// The user's screenshot (2026-12-02): the Education lists are drawn again once the Resume is attached
+// (new boxes: betaR's marks gone, "the field is gone from the page"), an SMS consent that names the
+// phone in a Yes / No list, and a required "Race and Ethnicity" list whose Asian choice is worded its own way.
+const options = (list) => `<option value="">Select…</option>${list.map((item) => `<option>${item}</option>`).join('')}`;
+const EDUCATION = `<label for="school">School *</label><select id="school" name="school" required>${options(['Stanford University', 'University of California - Berkeley', 'University of Michigan'])}</select>
+  <label for="degree">Degree *</label><select id="degree" name="degree" required>${options(["Associate's Degree", "Bachelor's Degree", "Master's Degree"])}</select>
+  <label for="discipline">Discipline *</label><select id="discipline" name="discipline" required>${options(['Biology', 'Computer Science', 'Science'])}</select>`;
+JOB_PAGES['/redraw/23'] = page(
+  'Platform Engineer at Globex',
+  `<h1>Platform Engineer</h1><form id="application" action="/redraw/23/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <h3>Education</h3><div id="education">${EDUCATION}</div>
+  <label for="sms">By selecting YES, I consent to receive recruiting SMS messages at the phone number provided. Message and data rates may apply. *</label>
+  <select id="sms" name="sms" required>${options(['Yes', 'No'])}</select>
+  <h3>Voluntary Self-Identification</h3>
+  <label for="race">Race and Ethnicity *</label><select id="race" name="race" required>${options(['Hispanic or Latino', 'White (Not Hispanic or Latino)', 'Black or African American (Not Hispanic or Latino)', 'Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)', 'Asian (Not Hispanic or Latino)', 'American Indian or Alaska Native (Not Hispanic or Latino)', 'Two or More Races (Not Hispanic or Latino)', 'Decline To Self Identify'])}</select>
+  <!-- The user's flow (2026-12-02): "Hispanic/Latino?" No → the race list → Asian → which Asian group. -->
+  <label for="hispanic">Are you Hispanic/Latino?</label><select id="hispanic" name="hispanic">${options(['Yes', 'No', 'Decline To Self Identify'])}</select>
+  <div id="race2_box"></div><div id="asian_box"></div>
+  <!-- The user's screenshot (2026-12-02): a Yes / No list that shows the choice a second late, and says
+       "This field is required" when left while empty (kept until it is checked again on the next leave). -->
+  <div class="field"><label for="auth">Are you legally authorized to work in the US? *</label>
+  <input id="auth" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="auth-list" autocomplete="off" readonly required>
+  <ul id="auth-list" role="listbox" hidden><li role="option">Yes</li><li role="option">No</li></ul>
+  <div class="error" id="auth-error"></div></div>
+  <button type="submit">Submit Application</button>
+  <script>
+    (() => {
+      const box = document.getElementById('auth');
+      const list = document.getElementById('auth-list');
+      const open = () => { list.hidden = false; box.setAttribute('aria-expanded', 'true'); };
+      box.addEventListener('focus', open);
+      box.addEventListener('click', open);
+      box.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') open(); });
+      for (const li of list.querySelectorAll('li')) {
+        li.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          list.hidden = true;
+          box.setAttribute('aria-expanded', 'false');
+          setTimeout(() => { box.value = li.textContent; }, 1000);
+        });
+      }
+      box.addEventListener('blur', () => {
+        list.hidden = true;
+        const empty = !box.value;
+        box.setAttribute('aria-invalid', empty ? 'true' : 'false');
+        document.getElementById('auth-error').textContent = empty ? 'This field is required.' : '';
+      });
+    })();
+    document.getElementById('hispanic').addEventListener('change', (event) => {
+      document.getElementById('race2_box').innerHTML = event.target.value === 'No'
+        ? '<label for="race2">Please identify your race</label><select id="race2" name="race2">${options(['White', 'Black or African American', 'Asian', 'Native Hawaiian or Other Pacific Islander', 'Two or More Races', 'Decline To Self Identify']).replace(/'/g, "\\'")}</select>'
+        : '';
+    });
+    document.getElementById('race2_box').addEventListener('change', (event) => {
+      if (event.target.id !== 'race2') return;
+      document.getElementById('asian_box').innerHTML = event.target.value === 'Asian'
+        ? '<label for="asian_group">What is your specific ethnicity?</label><select id="asian_group" name="asian_group">${options(['East Asian', 'South Asian', 'Southeast Asian', 'Decline To Self Identify']).replace(/'/g, "\\'")}</select>'
+        : '';
+    });
+    // As a site that reads the Resume: the Education boxes are drawn again (new elements) a moment after it is attached.
+    document.getElementById('resume').addEventListener('change', () => setTimeout(() => {
+      document.getElementById('education').innerHTML = ${JSON.stringify(EDUCATION)};
+      document.body.dataset.redrawn = 'yes';
+    }, 700));
+    // And once more right after a School is picked (the boxes betaR found before are gone; the School stays).
+    document.getElementById('education').addEventListener('change', (event) => {
+      if (event.target.id !== 'school' || document.body.dataset.schoolRedrawn) return;
+      document.body.dataset.schoolRedrawn = 'yes';
+      const school = event.target.value;
+      setTimeout(() => {
+        document.getElementById('education').innerHTML = ${JSON.stringify(EDUCATION)};
+        document.getElementById('school').value = school;
+      }, 20);
+    });
+  </script>
+</form>`,
+);
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
 JOB_PAGES['/sent/16'] = page(
   'Customer Success Manager, Mid-Market',

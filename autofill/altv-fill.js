@@ -328,7 +328,7 @@
           ? 'email'
           : el.type === 'tel' || /phone|mobile|\bcell\b|\btel\b/.test(own)
             ? 'phone'
-            : CURRENT_COMPANY_Q.test(own) && !/previous|former|past\b|last\b/.test(own)
+            : CURRENT_COMPANY_Q.test(own) && !/previous|former|past\b|last\b/.test(own) && !NOTICE_Q.test(own)
               ? 'company'
               : HOME_BOX.test(own) || isLocation(el)
                 ? null
@@ -600,6 +600,8 @@
     if (/preferred|middle|nick ?name/.test(d)) return undefined;
     if (/first[\s_-]*name|given[\s_-]*name|\bfname\b|firstname/.test(d)) return a.firstName;
     if (/last[\s_-]*name|family[\s_-]*name|surname|\blname\b|lastname/.test(d)) return a.lastName;
+    // "How much notice would you need to give to your current employer?": the notice period, not the company (2026-12-02).
+    if (NOTICE_Q.test(d)) return a.noticePeriod || '2 weeks';
     if (/current (company|employer)|company name|\borg\b|current organi[sz]ation/.test(d)) return a.currentCompany;
     if (/current (job )?(title|role|position)|job title/.test(d)) return a.currentTitle;
     if (/\b(full[\s_-]*)?name\b|your name|legal name/.test(d) && !/company|employer|school|university|reference|manager|user ?name|recruiter|referr|\b(their|his|her)\b/.test(d)) {
@@ -2249,6 +2251,8 @@
     location: `${HOME.city}, ${HOME.state}, ${HOME.country}`,
   });
   /** "What is your current company?": not a previous one, a reference's, or the company applied to. */
+  /** A notice-period question, even when it names the current employer ("how much notice … to your current employer?"). */
+  const NOTICE_Q = /notice period|how much notice|notice (would|do|will) you (need|have|require|give)|how (long|much time)[^?]{0,40}\bnotice\b/;
   const CURRENT_COMPANY_Q =
     /current (company|employer)|current organi[sz]ation|(present|most recent) (company|employer)|(company|employer) you (currently )?work (for|at)|where do you (currently )?work/;
 

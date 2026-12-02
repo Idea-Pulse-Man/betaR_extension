@@ -177,6 +177,13 @@ const otherQ = { id: 'c2', question: 'If (f) Other, please explain', element: 't
 globalThis.JobStrikeProfileAnswers = { answerFromProfile: (q, p, job, ctx) => R.answer(q, p, ctx) };
 assert.equal(R.answer(otherQ, { ...ruleProfile, qa: { ...ruleProfile.qa, usCitizen: 'Yes' } }, { questions: [citizenQ, otherQ] })?.leave, true, '"If (f) Other" after the U.S. citizen choice stays empty');
 delete globalThis.JobStrikeProfileAnswers;
+// Ping Identity / the user's screenshots (2026-12-02).
+assert.equal(value({ question: 'If you were to receive an offer, how much notice would you need to give to your current employer?', element: 'text' }), '2 weeks', 'the notice period, never the company');
+assert.equal(value({ question: 'Non-Disclosure Agreement', element: 'dropdown', options: ['I Agree'] }), 'I Agree');
+assert.match(String(value({ question: 'Non-Disclosure Agreement', element: 'dropdown', options: [] })), /^(Yes|I Agree)$/, 'its choices not read yet (they load when the list opens)');
+assert.equal(value({ question: 'Do you have working rights?', ...yn }), 'Yes');
+assert.equal(value({ question: 'Do you have any relatives employed by Ping Identity? If yes, provide their name below.', element: 'text' }), 'No');
+assert.notEqual(ask({ question: 'By selecting YES, I consent to receive recruiting SMS messages at the phone number provided.', element: 'dropdown', options: ['Yes', 'No'] })?.key, 'betar.phoneCountry', 'an SMS consent naming the phone is not a dial-code list');
 // Twitch / Amazon (2026-12-01).
 assert.equal(value({ question: 'Are you subject to a non-competition agreement or other agreement that would restrict your work?', ...yn }), 'No');
 assert.equal(value({ question: 'Have you held H-1B status, or had an H-1B petition approved on your behalf, in the last 6 years?', ...yn }), 'No');

@@ -47,6 +47,7 @@
       if (kind === 'many') notes.push('pick every option that applies, as a list');
       if (kind === 'tick') notes.push('a tick box: "Yes" ticks it, "No" leaves it empty');
       const out = [`- id "${q.id}" (${notes.join(', ')}): ${q.question}`];
+      if (q.help) out.push(`  (the form adds: ${q.help})`);
       if (q.about) out.push(`  (follows up: ${q.about.question}${q.about.answer ? ` → ${q.about.answer}` : ''})`);
       if (q.options?.length) out.push(`  options: ${q.options.map((o) => JSON.stringify(o)).join(' | ')}`);
       return out;

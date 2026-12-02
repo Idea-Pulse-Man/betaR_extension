@@ -844,6 +844,13 @@
     await openCombo(el);
   }
 
+  /** The site marks the field wrong ("This field is required"): aria-invalid on it, or an error line under it. */
+  function invalidShown(el) {
+    if (el.getAttribute?.("aria-invalid") === "true") return true;
+    const box = el.closest?.(".field, .select, [class*='field'], [class*='question']");
+    return Boolean(box && /\b(this field is required|is required|required field)\b/i.test(box.querySelector?.("[class*='error'], [role='alert'], [aria-live]")?.textContent || ""));
+  }
+
   /**
    * Commit a menu choice. Greenhouse ignores synthetic clicks on options; filtering to the label
    * then Enter commits (a bare Enter would take the focused "Yes"). Click still works on shims
@@ -853,7 +860,9 @@
     const label = rawText(option);
     const kept = () => showsChoice(shown(), label, wanted);
     press(option);
-    if (await until(kept, 500, 40)) return true;
+    // A slow page shows the choice late (the user, 2026-12-02: "Yes" shown, yet "the site didn't keep the
+    // choice"): more time before the other ways, which could undo it.
+    if (await until(kept, 1500, 40)) return true;
     // Workday: a click on the row's label, then Enter on the highlighted row; never typing into its search box.
     if (workdayPicker(el)) {
       const inner = option.querySelector('[data-automation-id="promptOption"]');
@@ -884,7 +893,8 @@
       if (await until(kept, 900, 40)) return true;
     }
     key(el, "Enter");
-    return Boolean(await until(kept, 400, 40));
+    if (await until(kept, 400, 40)) return true;
+    return Boolean(await until(kept, 1500, 100));
   }
 
   /**
@@ -1207,7 +1217,16 @@
     const wanted = first(value);
     const shown = () => scanApi().comboValue?.(el) || "";
     const current = shown();
-    if (current && [wanted, ...(options.alternatives || [])].some((candidate) => score(current, candidate) >= 3)) return result("skipped", "already this answer");
+    if (current && [wanted, ...(options.alternatives || [])].some((candidate) => score(current, candidate) >= 3)) {
+      // The right answer, still marked "This field is required" by a check the site made before it was in:
+      // the field is touched again so the site checks it anew.
+      if (invalidShown(el)) {
+        el.focus?.();
+        await wait(60);
+        leave(el);
+      }
+      return result("skipped", "already this answer");
+    }
     if (current && !options.replace) return result("skipped", "already filled");
     const typeable = el.tagName === "INPUT" && !el.readOnly;
     const search = question.answerStyle.startsWith("search");

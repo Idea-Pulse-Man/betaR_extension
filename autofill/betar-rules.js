@@ -257,7 +257,10 @@
     // A phone number's own country-code list (Dayforce "us +1" beside Mobile Phone Number): the United
     // States. Known by its wording or by its choices being dial codes. Not Workday's "Country Phone
     // Code" search (JobMach's own pick).
-    if (element === 'dropdown' && !onWorkday() && ((/phone|mobile|\bcell\b|dial(ing)? code|calling code/.test(q) && !/type|device|extension|e-?mail/.test(q)) || dialCodes(options))) {
+    // Never a question that only mentions the phone ("By selecting YES, I consent to receive SMS messages at
+    // the phone number provided": a Yes / No list, the user 2026-12-02): a short label, or dial codes.
+    const yesNoList = options.length > 0 && options.length <= 4 && options.every((o) => /^(yes|no)\b/i.test(String(o).trim()));
+    if (element === 'dropdown' && !onWorkday() && !yesNoList && ((/phone|mobile|\bcell\b|dial(ing)? code|calling code/.test(q) && !/type|device|extension|e-?mail|consent|\bsms\b|text message|\bagree\b|by selecting/.test(q) && q.length <= 80) || dialCodes(options))) {
       return answer('United States +1', 'phoneCountry', DIAL_US);
     }
     // State: the Profile's, by its name or its two letters, whichever the list has ("CA" ↔ "California").
@@ -328,8 +331,26 @@
       const yesOption = options.find((o) => /^yes\b/i.test(String(o).trim()));
       return answer(yesOption || 'Yes', 'meetsExpectations');
     }
+    // A list whose only choices agree ("Non-Disclosure Agreement": "I Agree"; Ping Identity, 2026-12-02): that one.
+    const AGREES = /^(yes|i (agree|acknowledge|accept|consent|understand|confirm|certify)|agree|accept|acknowledged?|confirm(ed)?|consent)\b/i;
+    if (choice && options.length >= 1 && options.length <= 2 && options.every((o) => AGREES.test(String(o).trim())) && !isMarketingOptIn(question)) {
+      return answer(options[0], 'onlyAgree', ['I Agree', 'I agree', 'Yes']);
+    }
+    // "How much notice would you need to give to your current employer?": the notice period (not the employer's name).
+    if (!yesNo && /how much notice|notice (would|do|will) you (need|have|require|give)|notice (to|required by) (your )?(current )?employer|how (long|much time)[^?]{0,40}\bnotice\b/.test(q)) {
+      const notice = text(qa.noticePeriod) || '2 weeks';
+      if (choice) {
+        const weeks = options.find((o) => /\b2\b|two/i.test(o) && /week/i.test(o)) || options.find((o) => /week/i.test(o));
+        if (weeks) return answer(weeks, 'noticePeriod');
+      }
+      return answer(notice, 'noticePeriod', ['2 weeks', 'Two weeks', '2 Weeks']);
+    }
+    // "Do you have working rights?" (Ping Identity): a U.S. citizen → Yes.
+    if ((ctx.yesNoLike || choice) && /\bworking rights\b|\bright(s)? to work\b/.test(q) && !/source|basis|proof|document/.test(q) && (usCitizen || yes(qa.workAuthorized))) {
+      return answer('Yes', 'workingRights');
+    }
     // A certification / acknowledgement / privacy notice asked as a list (not a tick box): the affirming option.
-    if ((choice || yesNo) && !isMarketingOptIn(question) && /^(i |by )?(hereby )?(certify|confirm|acknowledge|attest|agree|understand|have read)\b|^before submitting|\bplease review\b|privacy (notice|policy|statement)|applicant privacy/.test(q)) {
+    if ((choice || yesNo) && !isMarketingOptIn(question) && /^(i |by )?(hereby )?(certify|confirm|acknowledge|attest|agree|understand|have read)\b|^before submitting|\bplease review\b|privacy (notice|policy|statement)|applicant privacy|^non-?disclosure( agreement)?$|^confidentiality (agreement|statement|notice)$|^nda$/.test(q)) {
       const affirm = options.find((o) => /^(yes|i (agree|acknowledge|accept|certify|confirm|understand|have read))|\b(acknowledge|agree|accept|consent)\b/i.test(String(o)) && !/\b(not|don't|do not|decline|disagree)\b/i.test(String(o)));
       return answer(affirm || 'Yes', 'acknowledge', ['I acknowledge', 'I agree', 'Acknowledged', 'Yes, I agree']);
     }
@@ -389,7 +410,8 @@
       return fixed('legalComments', 'I am a U.S. citizen, authorized to work in the United States without sponsorship.');
     }
     // Family / friends at the company asked in a text box: No.
-    if (textBox && !ctx.yesNoLike && /\b(family members?|relatives?|friends?|spouse)\b[^?]{0,60}\b(employ|work)\w*/.test(q) && !/^if\b/.test(q)) return answer('No', 'knowsSomeone');
+    // Also "Do you have any relatives employed by Ping Identity? If yes, provide their name below." (a text box).
+    if (textBox && /\b(family members?|relatives?|friends?|spouse)\b[^?]{0,60}\b(employ|work)\w*/.test(q) && !/^if\b/.test(q)) return answer('No', 'knowsSomeone');
     // "If yes, …" right after a question this applicant answers No (relatives, charges, a referrer, a former
     // employer): it does not apply — empty, or "N/A" when required.
     const prior = formQs[formQs.indexOf(question) - 1];
