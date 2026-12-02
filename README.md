@@ -329,6 +329,16 @@ signed in, Order, Start from No., Method (one step or two), each line's AI and
 its settings, Start / Stop (saved on romva.space for this computer), and its
 log. See altv's README.
 
+**AI tabs** (2.6.1, the user 2026-12-02: "only 3 ChatGPT tabs working every
+time"): never more ChatGPT / Claude / Gemini / DeepSeek tabs than chats running
+("Resumes at once", 1–3). Before each new chat, after each one ends, and every
+minute while the maker works (or worked in the last half hour), every AI tab in
+an ordinary window that is not a running chat's is closed — tabs left from a
+restart, an answer that came too late, an older sign-in tab. Kept: the running
+chats, one tab to sign in while the maker waits for that, the tab you are
+looking at, and the form answers' chats (popup windows of their own). The log
+says "Closed N AI tab(s) with no chat running".
+
 ## Files
 
 | File | |

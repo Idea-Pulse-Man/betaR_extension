@@ -85,6 +85,15 @@ try {
   await worker.evaluate((apiUrl) => chrome.storage.local.set({ settings: { token: 'rmv_test', apiUrl } }), fake.url);
   const page = await browser.newPage();
   await page.goto(`chrome-extension://${id}/popup.html`);
+  // Left over (a restart, a lost answer, an old sign-in tab): AI tabs with no chat running. The user,
+  // 2026-12-02: "only 3 ChatGPT tabs working every time" — closed when the next chat starts.
+  const leftovers = [];
+  for (let i = 0; i < 4; i += 1) {
+    const tab = await browser.newPage();
+    await tab.goto(`https://gemini.google.com/app?left=${i}`).catch(() => undefined);
+    leftovers.push(tab);
+  }
+  await page.bringToFront();
 
   let number = 0;
   for (const parallel of [1, 2, 3]) {
@@ -111,6 +120,11 @@ try {
     const started = Date.now();
     // "Run" (the website's or the dashboard's): asks at once, without waiting for the 30-second alarm.
     await page.evaluate(() => chrome.runtime.sendMessage({ type: 'maker-run' }));
+    if (parallel === 1) {
+      for (let i = 0; i < 40 && leftovers.some((tab) => !tab.isClosed()); i += 1) await sleep(250);
+      const open = (await browser.pages()).filter((p) => /left=/.test(p.url())).length;
+      check(open === 0, `the ${leftovers.length} AI tabs with no chat running were closed when a chat started (${open} left)`);
+    }
     let windows = 0;
     while (fake.run.answered.length < count && Date.now() - started < 180_000) {
       await sleep(500);
