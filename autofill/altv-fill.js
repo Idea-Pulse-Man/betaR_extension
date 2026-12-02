@@ -326,7 +326,7 @@
       const kind =
         el.type === 'email' || (/e-?mail/.test(own) && !/\bname\b/.test(own))
           ? 'email'
-          : el.type === 'tel' || /phone|mobile|\bcell\b|\btel\b/.test(own)
+          : el.type === 'tel' || /phone(?!tic)|mobile|\bcell\b|\btel\b/.test(own)
             ? 'phone'
             : CURRENT_COMPANY_Q.test(own) && !/previous|former|past\b|last\b/.test(own) && !NOTICE_Q.test(own)
               ? 'company'
@@ -483,11 +483,15 @@
     return lines.join('\n').trim();
   }
 
+  /** "How quickly are you looking to start a new role?" — how soon, not a start date. */
+  const START_QUICKLY = /\bhow (quickly|soon|fast)\b[^?]{0,40}\bstart\b|\blooking to start\b/;
+
   /** What a big text box (or rich-text editor) labelled `own` gets from the rules: the Resume, cover letter, legal status. */
   function boxText(own, data) {
     if (/cover[\s_-]*letter/.test(own)) return data.coverLetterText || undefined;
     if (RESUME_BOX.test(own) && !NOT_RESUME_BOX.test(own)) return resumeText(data) || undefined;
     if (LEGAL_COMMENT.test(own)) return LEGAL_TEXT;
+    if (START_QUICKLY.test(own) && !/\bdate\b/.test(own)) return 'Immediately';
     // "Please specify what level of clearance you hold": Secret. "Do you hold an active clearance?": said in full.
     const clearance = clearanceAnswer(own);
     if (clearance) return clearance[0] === 'Yes' ? 'Yes, I hold an active US Government Secret clearance.' : clearance[0];
@@ -591,7 +595,9 @@
     // Before email: "Preferred Name … used on your email and HRIS profile" is a name box.
     if (PREFERRED_NAME.test(own)) return a.firstName;
     if (el.type === 'email' || (/e-?mail/.test(d) && !/\bname\b/.test(own))) return a.email;
-    if (el.type === 'tel' || /phone|mobile|\bcell\b/.test(d)) return phoneFor(el, a.phone);
+    // "What is the phonetic spelling of your name?" (Muck Rack, 2026-12-02): the name, never the phone ("phonetic").
+    if (/phonetic|pronunciation|pronounce/.test(d) && /\bname\b/.test(d)) return a.fullName;
+    if (el.type === 'tel' || /phone(?!tic)|mobile|\bcell\b/.test(d)) return phoneFor(el, a.phone);
     if (/linkedin/.test(d)) return a.linkedin; // LINKS: never left empty, even when the Profile has none
     if (/github/.test(d)) return a.github;
     if (TWITTER.test(d)) return a.twitter; // only a field that asks for the X / Twitter account
@@ -703,6 +709,10 @@
   function fixedAnswer(d) {
     const clearance = clearanceAnswer(d);
     if (clearance) return clearance;
+    // "How quickly are you looking to start a new role?" (the user, 2026-12-02): Immediately.
+    if (START_QUICKLY.test(d) && !/\bdate\b/.test(d)) {
+      return ['Immediately', 'ASAP', 'As soon as possible', 'Right away', 'Now', 'Within 2 weeks', '2 weeks', 'Less than 1 month', '0-1 month'];
+    }
     // Name suffix (Workday's "Suffix" list: Jr, Sr, II, III…): Sr. Before the name rules: "Name Suffix" holds "name".
     if (/\bsuffix\b/.test(d) && !/\bprefix\b/.test(d)) return ['Sr', 'Sr.', 'Senior'];
     // GPA: 3.8 (a list of ranges: the one holding it). A minimum GPA asked as yes / no is not this.

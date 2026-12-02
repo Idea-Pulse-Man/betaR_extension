@@ -93,6 +93,7 @@ async function guard(page) {
     const sends = request.method() !== 'GET' && (/greenhouse\.io|amazonaws|storage\.googleapis/.test(url) || !/^https?:\/\/(127\.0\.0\.1|localhost|www\.google\.com\/recaptcha|www\.recaptcha\.net)[:/]/.test(url));
     if (sends) {
       blocked.push(`${/upload|presign|s3|amazonaws/i.test(url) ? 'FileUpload ' : ''}${request.method()} ${url.slice(0, 80)}`);
+      if (process.env.WATCH) console.log(`    [blocked ${new Date().toISOString().slice(14, 19)}] ${request.method()} ${url.slice(0, 90)}`);
       return request.abort();
     }
     return request.continue();
@@ -135,6 +136,23 @@ try {
   }
   await job.setViewport({ width: 1280, height: 1000 });
   job.on('framenavigated', (frame) => { if (frame === job.mainFrame()) console.log('    [page] loaded again:', frame.url().slice(0, 90)); });
+  // WATCH='GDPR|currently live': each change of those lists' shown value, second by second.
+  if (process.env.WATCH) {
+    const started = Date.now();
+    const last = new Map();
+    const timer = setInterval(async () => {
+      const now = await job.evaluate((pattern) => [...document.querySelectorAll('.select__container')]
+        .map((box) => [(box.querySelector('label')?.textContent || '').trim().slice(0, 40), (box.querySelector('.select__value-container')?.textContent || '').trim()])
+        .filter(([label]) => new RegExp(pattern, 'i').test(label))
+        .concat([['betaR status', String(document.querySelector('#betar-application-autofill')?.shadowRoot?.querySelector('#status')?.textContent || '').replace(/\s*·\s*\d+s$/, '').slice(0, 110)]]), process.env.WATCH).catch(() => []);
+      for (const [label, shown] of now) {
+        if (last.get(label) !== shown) console.log(`    [watch ${((Date.now() - started) / 1000).toFixed(0)}s ${new Date().toISOString().slice(14, 19)}] ${label} = ${shown}`);
+        last.set(label, shown);
+      }
+    }, 1000);
+    browser.on('disconnected', () => clearInterval(timer));
+    process.on('exit', () => clearInterval(timer));
+  }
   // PAUSE_AT=15000: the tab is paused then and its call stack printed (a page stuck in a loop).
   if (process.env.PAUSE_AT) {
     console.log('    debugger attached early:', Boolean(job.__debug));
@@ -189,6 +207,27 @@ try {
   await sleep(2000);
   summary = await inTab('summary');
   const report = (await inTab('report')) || [];
+  // DEBUG_SCAN=1: what betaR's scan reads on the page now (in the content scripts' world).
+  if (process.env.DEBUG_SCAN) {
+    const scanned = await worker.evaluate(async (host) => {
+      const [tab] = await chrome.tabs.query({ url: ['*://*.greenhouse.io/*', `*://${host}/*`] });
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => {
+          const rows = (window.JobStrikeFormScan?.scan?.({ tag: false }) || []).map((q) => `${q.question} | ${q.element} | ${q.answerStyle} | now=${q.currentValue}`);
+          // Greenhouse's "Location (City)": how it looks to betaR.
+          const loc = document.getElementById('candidate-location');
+          if (loc) {
+            const rect = loc.getBoundingClientRect();
+            rows.push(`[candidate-location] visible=${window.JobStrikeFormScan?.isVisible?.(loc)} rect=${Math.round(rect.width)}x${Math.round(rect.height)} tag=${loc.getAttribute('data-betar-q') || ''} disabled=${loc.disabled} hiddenAncestor=${Boolean(loc.closest('[hidden], [aria-hidden=true]'))}`);
+          }
+          return rows;
+        },
+      });
+      return r?.result ?? [];
+    }, JOB_HOST);
+    console.log(`\nScan now:\n  ${scanned.join('\n  ')}`);
+  }
   const asked = tasks.flatMap((task) => task.questions || []);
   console.log('\nStatus:', summary?.status);
   console.log('\nFields:');
@@ -323,6 +362,46 @@ Upload attempts (all blocked here): ${uploadTries}`);
   );
   console.log('\nRadio groups on the page:');
   for (const line of radios) console.log(`  ${line}`);
+  // A field that shows an answer yet still says "This field is required" (the user, 2026-12-02: "Yes" over
+  // that error on "Are you authorized to work in the USA?"; Muck Rack's GDPR Acknowledgement).
+  const stillRequired = await job.evaluate(() =>
+    [...document.querySelectorAll('.select__container, .field-wrapper, .input-wrapper, [class*="field" i]')]
+      .filter((box) => /this field is required/i.test(box.querySelector('[class*="error" i], [role="alert"], [aria-live]')?.textContent || ''))
+      .map((box) => ({ q: (box.querySelector('label')?.textContent || '').trim().slice(0, 60), shown: (box.querySelector('.select__single-value')?.textContent || box.querySelector('input:not([type=hidden]), textarea')?.value || '').trim().slice(0, 40) }))
+      .filter((row) => row.shown),
+  );
+  check(!stillRequired.length, `no field shows an answer under "This field is required" (${stillRequired.map((row) => `${row.q} = ${row.shown}`).join(' · ') || 'none'})`);
+  // What each Greenhouse list will send (its hidden input), against what it shows.
+  const lists = await job.evaluate(() =>
+    [...document.querySelectorAll('.select__container')].map((box) => ({
+      q: (box.querySelector('label')?.textContent || '').trim().slice(0, 50),
+      shown: (box.querySelector('.select__value-container')?.textContent || '').trim(),
+      // The value the form holds (react-select's own value prop), not only what it draws.
+      sent: (() => {
+        const input = box.querySelector('input.select__input, input[role=combobox]');
+        const key = input && Object.keys(input).find((name) => name.startsWith('__reactFiber'));
+        for (let fiber = key ? input[key] : null, depth = 0; fiber && depth < 60; fiber = fiber.return, depth += 1) {
+          const props = fiber.memoizedProps;
+          if (props && 'value' in props && ('options' in props || 'onChange' in props) && typeof props.onChange === 'function' && !('type' in props)) {
+            const value = props.value;
+            if (value == null || value === '') return '(empty)';
+            return Array.isArray(value) ? value.map((item) => item?.label ?? item).join(', ') : String(value?.label ?? value?.value ?? value);
+          }
+        }
+        return '?';
+      })(),
+    })),
+  );
+  console.log('\nGreenhouse lists (shown → sent):');
+  for (const row of lists) console.log(`  ${row.q.padEnd(50)} ${row.shown.padEnd(24)} → ${row.sent}`);
+  // Shown and held must agree (the user, 2026-12-02: "Yes" shown, yet "This field is required"), and a row
+  // betaR calls filled is never an empty list (betaR 2.6.6 pressed the list's × when opening it again).
+  const empty = (text) => !text || /^select\.{0,3}$/i.test(text);
+  // A phone's country list shows its dial code (+1) and holds the country: the same answer.
+  const disagree = lists.filter((row) => row.sent !== '?' && !/^\+\d+$/.test(row.shown) && !empty(row.shown) && row.sent !== '(empty)' ? !row.sent.includes(row.shown) && !row.shown.includes(row.sent) : !empty(row.shown) !== (row.sent !== '(empty)' && row.sent !== '?'));
+  check(!disagree.filter((row) => row.sent !== '?').length, `every Greenhouse list holds what it shows (${disagree.map((row) => `${row.q}: ${row.shown} → ${row.sent}`).join(' · ') || 'all agree'})`);
+  const lostRows = lists.filter((row) => empty(row.shown) && report.some((item) => item.status === 'filled' && String(row.q).replace(/\*$/, '').trim().startsWith(String(item.q).slice(0, 30))));
+  check(!lostRows.length, `no list betaR filled is empty at the end (${lostRows.map((row) => row.q).join(' · ') || 'none'})`);
   // select2 lists (JFrog): what their drawn boxes show; and number boxes (JFrog's phone).
   const drawn = await job.evaluate(() => ({
     select2: [...document.querySelectorAll('select.select2-hidden-accessible')].map((select) => `${select.name}: ${select.nextElementSibling?.querySelector('.select2-selection__rendered')?.textContent.trim() || '?'}`),

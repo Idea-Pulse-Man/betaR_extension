@@ -961,8 +961,8 @@
       const view = input.ownerDocument.defaultView || window;
       control.dispatchEvent(new view.MouseEvent("mousedown", { bubbles: true, cancelable: true, view, button: 0 }));
       if (input.getAttribute("aria-expanded") !== "true") {
-        const toggle =
-          selectShell(input)?.querySelector('button[aria-label="Toggle flyout"], .select__indicators button') || null;
+        // The arrow, never the × beside it: × empties a list's answer (Muck Rack, GoGuardian 2026-12-02).
+        const toggle = window.JobStrikeFormFill?.flyoutButton?.(selectShell(input)) || null;
         if (toggle) window.JobStrikeFormFill.press(toggle);
       }
       if (input.getAttribute("aria-expanded") !== "true") {
@@ -1010,6 +1010,8 @@
       const question = targets[index];
       const input = questionControl(question);
       if (!input || isSearchSelect(input) || input.tagName === "SELECT") continue;
+      // A list already showing an answer isn't opened just to read its choices: opening it can empty it.
+      if (String(question.currentValue || "").trim() || onPage(question)) continue;
       const { labels, multiple } = await readMenuOptions(input);
       if (token !== choiceLoad) return;
       if (labels.length < 2) continue;

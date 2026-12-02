@@ -837,10 +837,21 @@
     return optionsFromLists(lists, el);
   }
 
+  /**
+   * A react-select's arrow button, never the × beside it: a list showing an answer has one, and × empties
+   * the answer (Muck Rack, 2026-12-02: re-picking "I acknowledge/accept" cleared it, and "Where do you
+   * currently live?" with it).
+   */
+  function flyoutButton(shell) {
+    if (!shell) return null;
+    const clears = (button) => /clear|remove|delete/i.test(`${button.getAttribute("aria-label") || ""} ${button.className || ""}`) || Boolean(button.closest("[class*='clear' i]"));
+    return shell.querySelector('button[aria-label="Toggle flyout"]') || [...shell.querySelectorAll(".select__indicators button")].find((button) => !clears(button)) || null;
+  }
+
   /** Ashby location chevron, or Greenhouse's "Toggle flyout" on the react-select indicators. */
   function comboToggle(el) {
     const shell = el.closest(".select-shell, .select__container, [data-testid='select-controller'], .select");
-    const flyout = shell?.querySelector('button[aria-label="Toggle flyout"], .select__indicators button');
+    const flyout = flyoutButton(shell);
     if (flyout) return flyout;
     const box =
       el.closest("._inputContainer_d7ago_28, [class*='inputContainer' i], .ashby-application-form-field-entry") ||
@@ -874,7 +885,7 @@
       mouseDown(control);
       if (control !== el) mouseDown(el);
       if (await until(() => menuOpen(el), 350, 40)) return true;
-      const flyout = shell.querySelector('button[aria-label="Toggle flyout"], .select__indicators button');
+      const flyout = flyoutButton(shell);
       if (flyout) {
         press(flyout);
         if (await until(() => menuOpen(el), 500, 40)) return true;
@@ -1470,5 +1481,5 @@
     }
   }
 
-  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue, invalidShown };
+  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue, invalidShown, flyoutButton };
 })();

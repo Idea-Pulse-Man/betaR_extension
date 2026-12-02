@@ -116,6 +116,9 @@ export const MORE_FIELDS = [
 export const ACCOUNT_FIELDS = [{ key: 'password', label: 'Password for job-site accounts', secret: true }];
 
 /** The confirmed answers (altv/ANSWERS.md): where a Profile has set nothing else. */
+/** The current company when neither Defaults → Personal info nor the Profile's work history has one. */
+export const DEFAULT_CURRENT_COMPANY = 'Airbnb';
+
 export const DEFAULT_ANSWERS = {
   questions: {
     workAuthorized: 'Yes',
@@ -268,7 +271,9 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
   // "Current Company: Apple — still the same mistake"): Defaults → Personal info, else the Profile's own top job
   // (romva.space's profileCompany, or its work history). Nothing known → empty (the form asks you to set it).
   const ownWork = Array.isArray(a.profileWork) ? a.profileWork.find((job) => String(job?.company ?? '').trim()) : null;
-  const currentCompany = mine('currentCompany') || String(a.profileCompany || ownWork?.company || '').trim();
+  // Still nothing: the built-in Airbnb (the user, 2026-12-02, "Current or most recent employer: Airbnb — you must
+  // write here"), like the built-in school; never the tailored Resume's company.
+  const currentCompany = mine('currentCompany') || String(a.profileCompany || ownWork?.company || '').trim() || DEFAULT_CURRENT_COMPANY;
   return {
     id: profileId || 'romva',
     full_name: fullName,

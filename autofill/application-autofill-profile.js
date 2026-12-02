@@ -548,7 +548,7 @@
     // The real current job (the Profile's), never another company a tailored Resume lists first (the user, 2026-11-30).
     if (
       (/^(current|present) (company|employer)( name)?\??$|^employer( name)?$|^company( name)?$/.test(q) ||
-        /^(where|which company|what company) (have you|did you|do you|are you)( most recently| currently)? (work(ed|ing)?|employed)( at| for)?\??$|^(most recent|current|latest|present) (employer|company)( name)?\??$|^(name of )?(your )?(current|most recent) (employer|company)\??$/.test(q)) &&
+        /^(where|which company|what company) (have you|did you|do you|are you)( most recently| currently)? (work(ed|ing)?|employed)( at| for)?\??$|^(most recent|current|latest|present)( or (most recent|current|latest|present))? (employer|company)( name)?\??$|^(name of )?(your )?(current|most recent)( or (most recent|current))? (employer|company)\??$/.test(q)) &&
       !question.section &&
       !choice
     ) {
