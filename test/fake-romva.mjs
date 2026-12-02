@@ -463,6 +463,28 @@ JOB_PAGES['/redraw/23'] = page(
   </script>
 </form>`,
 );
+// The user's screenshots (2026-12-02): Dropbox's upload box worded only "Upload File (PDF, Word or Text)" under
+// "Your CV or Résumé"; a ZIP code in 5 one-character boxes; Zuora's GDPR consent boxes; Greenhouse's
+// Employment boxes by their ids (company-name-0 …, current-role-0_1).
+JOB_PAGES['/zuora/24'] = page(
+  'Solutions Engineer at Zuora',
+  `<h1>Solutions Engineer</h1><form id="application" action="/zuora/24/submit" method="post">
+  <h3>Your CV or Résumé</h3><p>Please upload your CV / Résumé as a Word or PDF document.</p>
+  <label for="upload">Upload File (PDF, Word or Text) *</label><input id="upload" name="upload" type="file" required>
+  <div class="field"><label id="zip_label">ZIP Code</label>
+    <div class="code" aria-labelledby="zip_label">${[0, 1, 2, 3, 4].map((i) => `<input id="zip${i}" maxlength="1" inputmode="numeric" style="width:40px" aria-labelledby="zip_label">`).join('')}</div></div>
+  <div class="employment">
+    <label for="company-name-0">Company name *</label><input id="company-name-0" required>
+    <label for="title-0">Title *</label><input id="title-0" required>
+    <label for="start-date-month-0">Start date month *</label><select id="start-date-month-0" required>${options(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'])}</select>
+    <label for="start-date-year-0">Start date year *</label><input id="start-date-year-0" required>
+    <div class="checkbox__input"><input type="checkbox" id="current-role-0_1" name="current-role-0" value="1"><label for="current-role-0_1">Current role</label></div>
+  </div>
+  <div class="checkbox__input"><input type="checkbox" id="gdpr_retention_consent_given_1" name="gdpr_retention_consent_given" value="1"><label for="gdpr_retention_consent_given_1">By checking this box, I agree to allow Zuora to retain my data for future opportunities for employment for up to 365 days after the conclusion of consideration of my current application for employment.</label></div>
+  <div class="checkbox__input"><input type="checkbox" id="gdpr_demographic_data_consent_given_1" name="gdpr_demographic_data_consent_given" value="1" required><label for="gdpr_demographic_data_consent_given_1">By checking this box, I consent to Zuora collecting, storing, and processing my responses to the demographic data surveys above. *</label></div>
+  <button type="submit">Submit Application</button>
+</form>`,
+);
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
 JOB_PAGES['/sent/16'] = page(
   'Customer Success Manager, Mid-Market',

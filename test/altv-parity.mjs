@@ -30,6 +30,8 @@ fake.bids.set(ALTV, { id: ALTV, number: 121, company: 'Globex', role: 'Backend E
 fake.bids.set(UPLOAD, { id: UPLOAD, number: 122, company: 'Globex', role: 'Data Analyst', path: '/upload/22', status: 'Draft', createdAt: new Date().toISOString() });
 const REDRAW = '23232323-2323-4232-8232-232323232323';
 fake.bids.set(REDRAW, { id: REDRAW, number: 123, company: 'Globex', role: 'Platform Engineer', path: '/redraw/23', status: 'Draft', createdAt: new Date().toISOString() });
+const ZUORA = '24242424-2424-4242-8242-242424242424';
+fake.bids.set(ZUORA, { id: ZUORA, number: 124, company: 'Zuora', role: 'Solutions Engineer', path: '/zuora/24', status: 'Draft', createdAt: new Date().toISOString() });
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -241,7 +243,35 @@ try {
   check(JSON.stringify(redrawn?.emp) === JSON.stringify(['Airbnb', 'Senior Software Engineer', 'April', '2021', '', '']) && redrawn?.empCurrent === true, `Greenhouse "Employment" (no number): the Resume's current job, its start, no end, Current role ticked (${JSON.stringify(redrawn?.emp)} · ${redrawn?.empCurrent})`);
   check(redrawn?.hispanic === 'No' && redrawn?.race2 === 'Asian' && redrawn?.asianGroup === 'South Asian', `Hispanic/Latino No → race Asian → the Asian group shown then: South Asian (${redrawn?.hispanic} · ${redrawn?.race2} · ${redrawn?.asianGroup})`);
 
-  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw/.test(p));
+  // ---- /zuora/24: a generic upload box under "Your CV or Résumé", a ZIP in 5 boxes, Greenhouse Employment ids, GDPR boxes.
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), ZUORA);
+  let zu = null;
+  for (let i = 0; i < 30 && !zu; i++) {
+    zu = (await browser.pages()).find((p) => p.url().includes('/zuora/24'));
+    if (!zu) await sleep(500);
+  }
+  const readZuora = () =>
+    zu.evaluate(() => ({
+      upload: document.getElementById('upload').files?.[0]?.name || '',
+      zip: [0, 1, 2, 3, 4].map((i) => document.getElementById(`zip${i}`).value),
+      job: ['company-name-0', 'title-0', 'start-date-month-0', 'start-date-year-0'].map((id) => document.getElementById(id).value),
+      current: document.getElementById('current-role-0_1').checked,
+      retention: document.getElementById('gdpr_retention_consent_given_1').checked,
+      demographic: document.getElementById('gdpr_demographic_data_consent_given_1').checked,
+    }));
+  let zuora = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    zuora = await readZuora().catch(() => null);
+    if (zuora?.upload && zuora?.job?.[3] && zuora?.demographic && zuora?.zip?.[4]) break;
+  }
+  console.log('    zuora page:', JSON.stringify(zuora));
+  check(/\.pdf$/i.test(zuora?.upload || ''), `"Upload File (PDF, Word or Text)" under "Your CV or Résumé" got the Resume (${zuora?.upload || 'nothing'})`);
+  check(zuora?.zip?.join('') === '94030' && zuora.zip.every((c) => c.length === 1), `a ZIP code in 5 boxes: one digit each (${JSON.stringify(zuora?.zip)})`);
+  check(JSON.stringify(zuora?.job) === JSON.stringify(['Airbnb', 'Senior Software Engineer', 'April', '2021']) && zuora?.current === true, `Greenhouse Employment by its ids: the Resume's job, its start, Current role (${JSON.stringify(zuora?.job)} · ${zuora?.current})`);
+  check(zuora?.retention === true && zuora?.demographic === true, `the GDPR consent boxes ticked (keep my data: ${zuora?.retention} · demographic data: ${zuora?.demographic})`);
+
+  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw|zuora/.test(p));
   check(!sent.length, 'nothing submitted (both left for you)');
 } catch (error) {
   console.error(error);

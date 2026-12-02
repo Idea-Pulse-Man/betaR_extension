@@ -1125,6 +1125,15 @@
     ) {
       return "resume";
     }
+    // A box worded only as an upload ("Upload File (PDF, Word or Text)" under "Your CV or Résumé": Dropbox, the
+    // user 2026-12-02): the Resume when its section or help says so, or when it is the page's first upload box
+    // (altv: the first box gets the Resume). Never a transcript, a sample, a certificate or an ID.
+    const other = /transcript|portfolio|writing sample|work sample|certificat|licen[cs]e|passport|\bid\b|identification|reference|recommendation|additional|supporting|other (document|file)s?/i;
+    if (/upload|attach|\bfile\b|document|choose|browse|drop/i.test(q) && !other.test(q)) {
+      if (/r[eé]́?sum[eé]́?|\bcv\b|curriculum/i.test(`${question.section || ""} ${question.help || ""}`)) return "resume";
+      const firstBox = state.questions.find((item) => item.element === "file" && !/cover/i.test(item.question || "") && !PHOTO_BOX.test(item.question || "") && !other.test(item.question || ""));
+      if (firstBox === question) return "resume";
+    }
     return "";
   };
   /** Resume DB has this job's tailored DOCX for this upload field. */

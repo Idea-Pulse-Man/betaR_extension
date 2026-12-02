@@ -71,7 +71,7 @@
     const details = [
       text(p.full_name),
       text(more.suffix) && `name suffix: ${text(more.suffix)}`,
-      `current company / current employer: ${text(p.current_company) || 'see the Resume'}${text(p.current_company) ? ', whatever the Resume lists first' : ''}${text(p.current_title) ? ` (current title: ${text(p.current_title)})` : ''}`,
+      `current company / current employer: ${text(p.current_company) ? `${text(p.current_company)}, whatever the Resume lists first` : 'not given here: leave a current company / current employer question empty, never take it from the Resume'}${text(p.current_title) ? ` (current title: ${text(p.current_title)})` : ''}`,
       `lives in ${place} (current location)`,
       text(p.address) && `mailing / home address: ${[text(p.address), text(p.city), [text(p.state), text(p.postal_code)].filter(Boolean).join(' ')].filter(Boolean).join(', ')} (street: ${text(p.address)}; ZIP: ${text(p.postal_code)})`,
       text(p.work_emails?.[0]) && `email: ${text(p.work_emails[0])}`,

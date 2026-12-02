@@ -189,9 +189,45 @@
     return separate ? local : `+1 ${local}`;
   }
 
+  /**
+   * A row of one-character boxes for one answer (a ZIP code or a code in 5 boxes: Dropbox, the user 2026-12-02):
+   * 2–10 text boxes side by side in one container, each taking one character (maxlength 1) or narrow, as
+   * many as the answer has characters. [] when the box is not one of them.
+   */
+  function charBoxes(el, text) {
+    const sel = "input:not([type]), input[type=text], input[type=tel], input[type=number], input[type=password]";
+    for (let node = el.parentElement, depth = 0; node && depth < 4; node = node.parentElement, depth += 1) {
+      const boxes = [...node.querySelectorAll(sel)].filter((box) => !box.disabled && box.type !== "hidden");
+      if (boxes.length < 2) continue;
+      if (boxes.length > 10) return [];
+      // Narrow boxes count only without labels of their own (never "Years" and "Months" side by side).
+      const ownLabel = (box) => Boolean((box.id && box.ownerDocument.querySelector(`label[for="${CSS.escape(box.id)}"]`)) || box.closest("label"));
+      const tiny = boxes.every((box) => box.maxLength === 1) || boxes.every((box) => (box.getBoundingClientRect?.().width || 999) < 90 && !ownLabel(box));
+      return tiny && boxes.length === text.length && boxes.includes(el) ? boxes : [];
+    }
+    return [];
+  }
+
   async function fillText(el, value, options) {
     const current = String(el.value || "").trim();
     let text = Array.isArray(value) ? value.join(", ") : String(value);
+    const row = text.length >= 2 && text.length <= 10 ? charBoxes(el, text) : [];
+    if (row.length) {
+      // One character a box, in order; the row is filled once, from whichever of its boxes is filled first.
+      if (row.every((box, i) => String(box.value) === text[i])) return result("skipped", "already this answer");
+      if (row.some((box) => String(box.value).trim()) && !options.replace) return result("skipped", "already filled");
+      for (let i = 0; i < row.length; i += 1) {
+        const box = row[i];
+        box.focus?.();
+        setValue(box, text[i]);
+        typed(box, text[i]);
+        changed(box);
+        await wait(20);
+      }
+      leave(row[row.length - 1]);
+      await wait(30);
+      return row.every((box, i) => String(box.value) === text[i]) ? result("filled") : result("needs", "the site didn't keep the text");
+    }
     const type = (el.getAttribute("type") || "").toLowerCase();
     if (type === "date") {
       text = isoDate(text);

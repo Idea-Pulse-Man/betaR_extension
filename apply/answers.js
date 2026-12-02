@@ -264,7 +264,11 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
   const email = mine('email') || String(a.email ?? '').trim();
   const phone = mine('phone') || String(a.phone ?? '').trim();
   const website = mine('website') || set.links.website || String(a.website ?? '');
-  const currentCompany = mine('currentCompany') || String(a.profileCompany || a.currentCompany || '').trim();
+  // The real current job, never the company a tailored Resume lists first (the user, 2026-11-30 and again 12-02:
+  // "Current Company: Apple — still the same mistake"): Defaults → Personal info, else the Profile's own top job
+  // (romva.space's profileCompany, or its work history). Nothing known → empty (the form asks you to set it).
+  const ownWork = Array.isArray(a.profileWork) ? a.profileWork.find((job) => String(job?.company ?? '').trim()) : null;
+  const currentCompany = mine('currentCompany') || String(a.profileCompany || ownWork?.company || '').trim();
   return {
     id: profileId || 'romva',
     full_name: fullName,

@@ -554,6 +554,8 @@
     ) {
       const value = text(profile.currentCompany) || text(profile.current_company);
       if (value) return answer(value, "currentCompany");
+      // Not known: you set it once (never the tailored Resume's first company, never ChatGPT's guess).
+      return { value: "", alternatives: [], key: "currentCompany", needs: "set Current company on the Defaults tab (Personal info), or add your current job on romva.space (Edit Profile → Work experience)" };
     }
     // The whole name goes in a text box only ("Legal Name: I have a preferred name" is a checkbox).
     if (
@@ -877,13 +879,14 @@
 
     const section = String(question.section || "");
     const q = String(question.question || "").toLowerCase().replace(/\s+/g, " ").trim();
+    // "Current company": never from the tailored Resume (its first company is not the real one: the user,
+    // 2026-12-02) — the Profile's own (application-autofill-profile.js) answers it.
     if (
       !section &&
       (/^current company$|^current employer$|^employer$/.test(q) ||
         /^(where|which company) (have you|did you|do you)( most recently| currently)? work(ed)?\??$|^(most recent|current|latest) (employer|company)( name)?\??$/.test(q))
     ) {
-      const value = history.experienceCompany(history.experiences[0]);
-      return value ? { value, alternatives: [], key: "resume.currentCompany" } : null;
+      return null;
     }
     // "Work Experience 2"; and a section with no number (Greenhouse's "Employment", the user 2026-12-02): the
     // first job on the Resume (its company, title, start month / year, "Current role").

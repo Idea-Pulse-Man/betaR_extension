@@ -178,6 +178,19 @@ globalThis.JobStrikeProfileAnswers = { answerFromProfile: (q, p, job, ctx) => R.
 assert.equal(R.answer(otherQ, { ...ruleProfile, qa: { ...ruleProfile.qa, usCitizen: 'Yes' } }, { questions: [citizenQ, otherQ] })?.leave, true, '"If (f) Other" after the U.S. citizen choice stays empty');
 delete globalThis.JobStrikeProfileAnswers;
 // Ping Identity / the user's screenshots (2026-12-02).
+{
+  // Current Company never from the tailored Resume (the user: "Apple — still the same mistake").
+  const resumeOnly = profileFor({ fullName: 'J T', currentCompany: 'Apple' }, normalizeAnswers({}), 'p1');
+  assert.equal(resumeOnly.current_company, '', "the application's (tailored Resume's) company is not the current company");
+  const own = profileFor({ fullName: 'J T', currentCompany: 'Apple', profileWork: [{ company: 'Airbnb', title: 'Senior Software Engineer' }] }, normalizeAnswers({}), 'p1');
+  assert.equal(own.current_company, 'Airbnb', "the Profile's own top job");
+  const fromBackend = profileFor({ fullName: 'J T', currentCompany: 'Apple', profileCompany: 'Airbnb' }, normalizeAnswers({}), 'p1');
+  assert.equal(fromBackend.current_company, 'Airbnb');
+  await import('../lib/salary.js');
+  await import('../autofill/application-autofill-profile.js');
+  const missing = window.JobStrikeProfileAnswers?.answerFromProfile?.({ kind: 'question', question: 'Current Company', element: 'text', answerStyle: '', options: [], required: true }, resumeOnly, {}, { questions: [] });
+  assert.ok(missing?.needs && !missing.value, 'not known: Needs you (set it on the Defaults tab)');
+}
 assert.equal(value({ question: 'What country are you currently based?', element: 'dropdown', options: ['Europe', 'North America', 'South America', 'Asia'] }), 'North America', 'a list of regions: North America');
 assert.equal(value({ question: 'What country are you currently based?', element: 'dropdown', options: ['Canada', 'United States', 'Mexico'] }), 'United States', 'a list of countries: United States');
 assert.equal(value({ question: 'If you were to receive an offer, how much notice would you need to give to your current employer?', element: 'text' }), '2 weeks', 'the notice period, never the company');
@@ -293,7 +306,7 @@ assert.equal(value({ question: 'Do you know anyone who currently works at Yelp?'
 // Current company: the real one (the user, 2026-11-30), not the tailored Resume's first company.
 assert.equal(profileFor({ currentCompany: 'Apple', profileCompany: 'Airbnb' }, normalizeAnswers({}), 'p1').current_company, 'Airbnb', "the Profile's own job, not the Resume's");
 assert.equal(profileFor({ currentCompany: 'Apple' }, { ...normalizeAnswers({}), personal: { currentCompany: 'Airbnb' } }, 'p1').current_company, 'Airbnb', 'set on the Defaults tab');
-assert.equal(profileFor({ currentCompany: 'Apple' }, normalizeAnswers({}), 'p1').current_company, 'Apple', 'an older romva.space: what it sends');
+assert.equal(profileFor({ currentCompany: 'Apple' }, normalizeAnswers({}), 'p1').current_company, '', 'never the tailored Resume\'s company (2026-12-02): nothing known → empty');
 {
   globalThis.window ??= globalThis;
   await import('../autofill/application-autofill-profile.js');

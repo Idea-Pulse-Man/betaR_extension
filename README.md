@@ -323,6 +323,23 @@ them apart.
     unticked (the Profile answers the question beside them).
   - ChatGPT's answer that cannot be read ("had no list of answers") is asked
     once more by itself, in a new chat, with a reminder of the JSON.
+- 2.6.4 (2026-12-02):
+  - **Current company** is never the tailored Resume's first company ("Current
+    Company: Apple — still the same mistake"): Defaults → Personal info →
+    Current company, else the Profile's own top job (romva.space Edit Profile →
+    Work experience). Neither set → the row says **Needs you: set Current
+    company…** (and ChatGPT is told to leave it empty). The Employment block
+    still follows the Resume, as asked.
+  - Greenhouse's Employment boxes by their ids (company-name-0, title-0,
+    start-date-month-0 …, current-role-0_1): the Resume's job (Zuora).
+  - Zuora's GDPR boxes ("allow Zuora to retain my data for future
+    opportunities", "consent to … processing my responses to the demographic
+    data surveys") are ticked: a consent to keep or process the applicant's
+    data is not marketing.
+  - An upload worded only "Upload File (PDF, Word or Text)" gets the Resume when
+    its section says CV / Résumé or it is the first upload box (Dropbox).
+  - A code in one-character boxes (Dropbox's 5-box ZIP code) gets one character
+    per box, not the whole value in each.
 
 ## From altv (2.5.0)
 

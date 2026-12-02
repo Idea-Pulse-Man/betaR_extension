@@ -195,7 +195,10 @@
     const q = norm(`${question?.question || ''} ${(question?.options || []).join(' ')}`);
     return (
       /newsletter|marketing|promotional|job alerts?|talent (community|network|pool)|future (job )?(opportunities|openings|roles)|keep me (informed|updated|in mind)|career (news|updates)|news and updates|similar (jobs|roles|opportunities)/.test(q) &&
-      !/terms|privacy (policy|notice)|conditions|data (processing|protection)|text messages?|\bsms\b|about (my|this|your) application/.test(q)
+      !/terms|privacy (policy|notice)|conditions|data (processing|protection)|text messages?|\bsms\b|about (my|this|your) application/.test(q) &&
+      // A consent to keep or process the applicant's data (Zuora's GDPR boxes: "allow Zuora to retain my data for
+      // future opportunities", the user 2026-12-02: "you must agree and check this type"): not marketing.
+      !/\bretain\w*\b|\bretention\b|\bstor(e|ing)\b[^.]{0,30}\b(my|personal) (data|information)|\b(collect|collecting|process|processing)\b[^.]{0,40}\b(my|personal) (data|information|responses)|\bmy (personal )?data\b/.test(q)
     );
   }
 

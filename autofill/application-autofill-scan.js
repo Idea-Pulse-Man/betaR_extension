@@ -732,6 +732,10 @@
     if (breezy) return breezy.section;
     const match = String(control.getAttribute("id") || "").match(/^(school|degree|discipline|start-(?:month|year)|end-(?:month|year))--(\d+)$/i);
     if (match) return `Education ${Number(match[2]) + 1}`;
+    // Greenhouse's Employment block (Zuora, 2026-12-02): company-name-0, title-0, start-date-month-0,
+    // start-date-year-0, end-date-month-0, end-date-year-0, current-role-0_1.
+    const job = String(control.getAttribute("id") || control.getAttribute("name") || "").match(/^(company-name|title|start-date-(?:month|year)|end-date-(?:month|year)|current-role)-(\d+)(?:_\d+)?$/i);
+    if (job) return `Employment ${Number(job[2]) + 1}`;
 
     // Workday My Experience: "Work Experience 1" / "Education 2" panel headers.
     const panelHeading = (text) => {
