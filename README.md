@@ -253,6 +253,20 @@ them apart.
 - Left empty on purpose (the confirmed answers): a home phone beside a mobile,
   "Legal name (if different)", address line 2, other citizenships or languages,
   a follow-up "If yes…" after a No, puzzles and "verify you are human" checks.
+- 2.5.1 — after filling, betaR reads the page **twice** (1.5 s, then 5 s later)
+  and fills again what the site emptied (Greenhouse's Degree / School after the
+  Resume upload) or showed late (SpaceX's race appears after Hispanic = No). A
+  list that "didn't keep the choice", "didn't open" or (once) had "no choice
+  matches" is tried again; an EEO list still without a match gets its decline
+  option.
+- 2.5.1 rules (SpaceX, Litify, 2026-12-01): "Do you live and work in one of these
+  states: AZ, CA, …?" → Yes when the Profile's state is listed; SAT / ACT / GRE
+  scores → "Did not take/Do not recall"; a graduate / doctorate GPA with a
+  Bachelor's → "Not applicable"; "<Company> Employment History" → "I have never
+  worked for…"; "Please specify" / "If (f) Other, please explain" after a plain
+  choice → empty; "authorized to work" lists in sentences → "…for any employer".
+- Without ChatGPT signed in (the panel says so), a question no rule answers
+  stays empty: sign in to ChatGPT in that browser.
 
 ## From altv (2.5.0)
 

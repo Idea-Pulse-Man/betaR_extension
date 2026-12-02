@@ -156,6 +156,29 @@ assert.ok(ask({ question: 'Time zone', element: 'dropdown' }).alternatives.inclu
 assert.equal(value({ question: 'Are you able to work during EST business hours?', ...yn }), 'Yes');
 assert.equal(value({ question: 'How many hours of overlap can you have with a US team?', element: 'dropdown', options: ['Less than 2 hours', '2-4 hours', '4 hours or more'] }), '4 hours or more');
 assert.equal(value({ question: 'Can you work from where you live?', ...yn }), 'Yes');
+// A list of states the company hires in (screenshot 2026-12-01): California in it → Yes; not in it → No.
+const hireStates = "At this time, we're only able to hire employees working from the following states: AZ, CA, CO, GA, IL, KS, KY, MA, MI, MO, NC, NY, OR, TX, WA or WV. Do you live and work in one of these states?";
+assert.equal(value({ question: hireStates, element: 'dropdown', options: ['Yes', 'No'] }), 'Yes', 'CA is in the list');
+assert.equal(value({ question: hireStates.replace('CA, ', ''), element: 'dropdown', options: ['Yes', 'No'] }), 'No', 'CA is not in the list');
+assert.equal(value({ question: 'We hire in Arizona, California and Texas. Do you reside in one of these states?', ...yn }), 'Yes');
+assert.equal(value({ question: 'We can only hire in New York, Texas or West Virginia. Are you located in one of these states?', ...yn }), 'No');
+assert.notEqual(ask({ question: 'Are you willing to relocate to one of these states: AZ, CA, TX?', ...yn })?.key, 'betar.stateList', 'relocating is another question');
+assert.notEqual(ask({ question: 'Do you live in or near Seattle?', ...yn })?.key, 'betar.stateList', '"in or" is not a list of states');
+// SpaceX (2026-12-01): test scores, a graduate GPA, its employment history, "please specify" after a plain choice.
+const dd = (question, options, extra = {}) => ask({ question, element: 'dropdown', options, ...extra });
+assert.equal(dd('ACT Score', ['Did not take/Do not recall', '36 out of 36', '35 out of 36']).value, 'Did not take/Do not recall');
+assert.equal(dd('SAT Score', []).value, 'Did not take/Do not recall', 'a list not read yet: the usual wording');
+assert.equal(dd('GPA (Graduate)', ['Not applicable/Do not recall', '3.8 out of 4.0']).value, 'Not applicable/Do not recall');
+assert.equal(dd('GPA (Doctorate)', ['Not applicable/Do not recall', '3.8 out of 4.0']).value, 'Not applicable/Do not recall');
+assert.notEqual(dd('GPA (Undergraduate)', ['Not applicable/Do not recall', '3.8 out of 4.0'])?.key, 'betar.gpaNotApplicable', 'the undergraduate GPA is the real one');
+assert.equal(dd('SpaceX & SpaceXAI Employment History', ['I have never worked for SpaceX, SpaceXAI/SI, xAI, X, or Twitter', 'I am a former SpaceX, SpaceXAI/SI, xAI, X, or Twitter employee']).value, 'I have never worked for SpaceX, SpaceXAI/SI, xAI, X, or Twitter');
+const citizenQ = { id: 'c1', question: 'Citizenship Status', element: 'dropdown', options: ['(a) U.S. citizen or national of the United States', '(b) U.S. lawful permanent resident', '(f) Other (please explain)'] };
+const otherQ = { id: 'c2', question: 'If (f) Other, please explain', element: 'text', kind: 'question', required: false, options: [] };
+globalThis.JobStrikeProfileAnswers = { answerFromProfile: (q, p, job, ctx) => R.answer(q, p, ctx) };
+assert.equal(R.answer(otherQ, { ...ruleProfile, qa: { ...ruleProfile.qa, usCitizen: 'Yes' } }, { questions: [citizenQ, otherQ] })?.leave, true, '"If (f) Other" after the U.S. citizen choice stays empty');
+delete globalThis.JobStrikeProfileAnswers;
+// Twitch / Amazon (2026-12-01).
+assert.equal(dd('In which country/region do you have citizenship?', ['Canada', 'United States'], {})?.value, 'United States');
 assert.equal(value({ question: 'When are you available to work? (shift preference)', element: 'text' }), "I'm flexible");
 assert.match(value({ question: 'When can you start?', element: 'text' }), /^\d\d\/\d\d\/\d{4}$/);
 assert.match(value({ question: 'Available start date', element: 'date' }), /^\d{4}-\d\d-\d\d$/);

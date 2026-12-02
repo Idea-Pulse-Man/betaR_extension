@@ -435,10 +435,14 @@
     if (/sponsor|work visa|visa status|immigration (case|petition)/.test(q) && !/specify|which|what type|type of visa/.test(q)) return answer(qa.needsSponsorship, "needsSponsorship");
     // Also "authorized to lawfully work", "legally eligible to work", "permitted to work" (2026-11-30).
     if (
-      /(legally |lawfully )?(authori[sz]ed|eligible|permitted|allowed|entitled) to (legally |lawfully )?(work|be employed)|right to work|work authori[sz]ation|(legally|lawfully) (able|permitted) to work/.test(q) &&
+      /(legally |lawfully )?(authori[sz]ed|eligible|permitted|allowed|entitled) to (legally |lawfully )?(work|be employed|(begin|start|commence|accept) (employment|work))|right to work|work authori[sz]ation|(legally|lawfully) (able|permitted) to work/.test(q) &&
       (style === "Yes or No" || choice)
     ) {
-      return answer(qa.workAuthorized, "workAuthorized");
+      // A list in sentences (SpaceX: "I am authorized to work in the United States for any employer"): that one.
+      const anyEmployer = yes(qa.workAuthorized) && !yes(qa.needsSponsorship)
+        ? ["I am authorized to work in the United States for any employer", "Authorized to work for any employer", "Yes, I am authorized to work in the United States", "Yes, I am authorized"]
+        : [];
+      return answer(qa.workAuthorized, "workAuthorized", anyEmployer);
     }
     // "If offered employment, would you be able to provide employment eligibility…?" / E-Verify. Not the citizenship-status list.
     if (/e-?verify|provide employment eligibility|employment eligibility to work/.test(q) && (style === "Yes or No" || choice)) {

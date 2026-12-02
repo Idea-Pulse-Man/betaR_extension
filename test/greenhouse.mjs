@@ -39,7 +39,10 @@ const resumeText = RESUME_EDU
   ? JSON.stringify({ roleTitles: ['Senior Software Engineer', 'Software Engineer'], companies: ['Airbnb', 'PayPal'], bullets: [['Led the payments platform.'], ['Built the risk service.']], summary: 'Engineer.', skills: ['Go', 'TypeScript'], education: RESUME_EDU })
   : undefined;
 // The Profile's own education (Edit Profile → Education), as romva.space's GET /api/profiles/:id has it.
-fake.profile.education = [{ id: 'e1', university: 'University of Michigan', degree: 'Bachelor of Science', major: 'Computer Science', location: 'Ann Arbor, MI', startDate: '2012-04-01', endDate: '2016-04-01' }];
+// PROFILE_EDU='[]' tries the built-in default (UC Berkeley, Bachelor's), or another Profile's education.
+fake.profile.education = process.env.PROFILE_EDU
+  ? JSON.parse(process.env.PROFILE_EDU)
+  : [{ id: 'e1', university: 'University of Michigan', degree: 'Bachelor of Science', major: 'Computer Science', location: 'Ann Arbor, MI', startDate: '2012-04-01', endDate: '2016-04-01' }];
 fake.bids.set(BID, { id: BID, number: 114, company: 'Greenhouse Test Co', role: 'Software Engineer', url: JOB, status: 'Draft', createdAt: new Date().toISOString(), resumeText });
 
 const browser = await puppeteer.launch({
@@ -266,7 +269,7 @@ Upload attempts (all blocked here): ${uploadTries}`);
   // Every question at the end (those revealed by an answer too), and what each radio group shows picked.
   const finalRows = (await inTab('report')) || [];
   console.log('\nAt the end:');
-  for (const row of finalRows) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 60).padEnd(60)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(Array.isArray(row.v) ? row.v.join(', ') : row.v ?? '').slice(0, 40)}`);
+  for (const row of finalRows) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 60).padEnd(60)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(Array.isArray(row.v) ? row.v.join(', ') : row.v ?? '').slice(0, 40)}${row.why ? ` (${row.why})` : ''}`);
   const radios = await job.evaluate(() =>
     [...document.querySelectorAll('fieldset')]
       .map((set) => {

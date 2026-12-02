@@ -1832,7 +1832,7 @@
     }
     if (question.kind === "eeo" && (!answer || answer.source === "chatgpt")) {
       // No Profile answer for it (a form's own voluntary question): its "I don't wish to answer" option, never left blank.
-      const decline = (question.options || []).find((option) => /decline|prefer not|(do not|don't|dont) (wish|want)|not to (say|answer|disclose|self[- ]?identify)|choose not/i.test(String(option)));
+      const decline = declineOption(question);
       if (!decline) return { status: "skipped", reason: "set EEO answers on the profile" };
       return window.JobStrikeFormFill.fill(question, decline, { docs: collectDocuments(), replace: Boolean(extra.replace), alternatives: [], questions: state.questions });
     }
@@ -1853,6 +1853,11 @@
       searches: Array.isArray(answer?.searches) ? answer.searches : undefined,
       questions: state.questions,
     });
+  }
+
+  /** A voluntary question's "I don't wish to answer" / "Decline To Self Identify" option, or "". */
+  function declineOption(question) {
+    return (question.options || []).find((option) => /decline|prefer not|(do not|don't|dont) (wish|want)|not to (say|answer|disclose|self[- ]?identify)|choose not/i.test(String(option))) || "";
   }
 
   /**
@@ -1977,16 +1982,41 @@
       }
       // A moment later, read the filled fields again: a site that was still starting up (or that
       // redraws after a choice) can clear them. Anything cleared is filled once more.
-      const filled = todo.filter((question) => question.element !== "file" && state.results[question.id]?.status === "filled");
-      if (filled.length) {
+      // Twice: 1.5 s after (a redraw after a choice) and again 5 s later (Greenhouse empties a list or two
+      // after the Resume upload finishes, or after its Degree / School lists load). A list that "didn't
+      // keep the choice" or "didn't open" (still loading) is tried again too.
+      // A list where "no choice matches" (its options read while another list was still closing — Litify's
+      // Gender, 2026-12-01) is read once more; an EEO list still without a match gets its decline option.
+      const retryable = (question, firstCheck) => {
+        const result = state.results[question.id];
+        if (result?.status !== "needs" || !answerFor(question)) return false;
+        return /didn't keep the (choice|text)|list didn't open/.test(result.reason || "") || (firstCheck && /^no choice matches/.test(result.reason || ""));
+      };
+      counts.putBack = 0;
+      for (const delay of RECHECK_DELAYS) {
+        const firstCheck = delay === RECHECK_DELAYS[0];
+        const filled = todo.filter((question) => question.element !== "file" && (state.results[question.id]?.status === "filled" || retryable(question, firstCheck)));
+        if (!filled.length) break;
         throwIfCancelled();
         setStatus("Checking the page kept every answer", true);
-        await sleep(RECHECK_MS);
+        await sleep(delay);
         throwIfCancelled();
-        counts.putBack = 0;
         for (const question of filled) {
           throwIfCancelled();
-          const again = await fillAnswer(question, answerFor(question), { replace: Boolean(state.alwaysReplace?.has(question.id)) });
+          const wasNeeds = state.results[question.id]?.status === "needs";
+          let again = await fillAnswer(question, answerFor(question), { replace: Boolean(state.alwaysReplace?.has(question.id)) });
+          if (wasNeeds && again.status === "needs" && /^no choice matches/.test(again.reason || "") && question.kind === "eeo") {
+            const decline = declineOption(question);
+            if (decline) again = await window.JobStrikeFormFill.fill(question, decline, { docs: collectDocuments(), replace: false, alternatives: [], questions: state.questions });
+          }
+          if (wasNeeds) {
+            if (again.status === "filled" || again.reason === "already this answer") {
+              state.results[question.id] = again.status === "filled" ? again : { status: "filled", reason: again.reason };
+              counts.needs -= 1;
+              counts.filled += 1;
+            }
+            continue;
+          }
           if (again.status === "filled") {
             counts.putBack += 1;
             state.putBack += 1;
@@ -2297,6 +2327,8 @@
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   /** How long after filling the fields are read again. */
   const RECHECK_MS = 1500;
+  /** When applyAnswers reads its filled fields again (ms after the fill, then after that check). */
+  const RECHECK_DELAYS = [RECHECK_MS, 5000];
 
   /** What the page helper (application-autofill-page.js) says: "loading" until React has taken the form over. */
   const pageState = () => document.documentElement.getAttribute("data-jobstrike-page") || "";

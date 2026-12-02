@@ -143,6 +143,33 @@
     return false;
   }
 
+  /**
+   * The U.S. states a question names, as two-letter codes: full names ("Arizona, California") and lists of
+   * codes ("AZ, CA, CO … WA or WV"). A lone two-letter word ("in", "or", "me") is not a state: codes count only
+   * in a list of two or more.
+   */
+  function statesNamed(text) {
+    const q = ` ${norm(text)} `;
+    const found = new Set();
+    for (const [name, code] of Object.entries(STATES)) {
+      if (new RegExp(`(?<!(west|new|north|south) )\\b${name}\\b`).test(q)) found.add(code);
+    }
+    const codes = new Set(Object.values(STATES).map((c) => c.toLowerCase()));
+    for (const run of q.match(/\b[a-z]{2}(?:\s*(?:,|\/|\bor\b|\band\b)\s*(?:(?:or|and)\s+)?[a-z]{2}\b)+/g) || []) {
+      const items = run.split(/\s*(?:,|\/|\bor\b|\band\b)\s*/).map((s) => s.trim()).filter(Boolean);
+      if (items.length >= 2 && items.every((s) => codes.has(s))) for (const s of items) found.add(s.toUpperCase());
+    }
+    return [...found];
+  }
+
+  /** The Profile's state as a two-letter code ("California" or "CA" → "CA"). */
+  function homeStateCode(profile) {
+    const state = norm(profile?.state);
+    if (!state) return '';
+    if (state.length === 2) return state.toUpperCase();
+    return STATES[state] || '';
+  }
+
   /** Today, in the same three forms as startDate(). */
   function todayDate(now = new Date()) {
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -265,6 +292,13 @@
     }
     // County (Millbrae → San Mateo County): the Profile's, when it has one.
     if (textBox && /\bcounty\b/.test(q) && !/country/.test(q) && text(profile.county)) return answer(profile.county, 'county');
+    // "We can only hire in AZ, CA, CO … WA or WV. Do you live and work in one of these states?": the Profile's
+    // state in the list → Yes, else No. Not "willing to relocate to", not "outside of these states".
+    if (ctx.yesNoLike && /\b(live|living|lives|reside|residing|resident|located|based|work|working)\b/.test(q) && !/relocat|willing|outside|other than|\bnot (in|located|based)\b/.test(q)) {
+      const home = homeStateCode(profile);
+      const named = statesNamed(question.question);
+      if (home && named.length >= 2) return answer(named.includes(home) ? 'Yes' : 'No', 'stateList', named.includes(home) ? ['Yes, I do', 'Yes, I live in one of these states'] : ['No, I do not']);
+    }
     // "Are you a California resident or applying from California?": the Profile's state → Yes; another state → No.
     if (ctx.yesNoLike && /\bresident\b|\bapplying from\b|\blive in\b|\bliving in\b/.test(q) && text(profile.state)) {
       const named = Object.keys(STATES).filter((name) => new RegExp(`\\b${name}\\b`).test(q));
@@ -360,6 +394,41 @@
     if (textBox && /^(if (yes|so)\b|if you (answered|selected|said) yes)/.test(q) && prior && !context.followUpOf) {
       const before = answerFor(prior, profile, { ...context, followUpOf: true });
       if (before && !before.leave && /^no\b/i.test(text(Array.isArray(before.value) ? before.value[0] : before.value))) return question.required ? answer('N/A', 'notApplicable') : LEAVE;
+    }
+    // "Please specify" / "If (f) Other, please explain" right after a list this applicant answers with a plain
+    // choice ("Indeed", "(a) U.S. citizen…"), not "Other": it does not apply — empty, or "N/A" when required
+    // (SpaceX, 2026-12-01). After "Other" it falls through (the country lists' "please specify").
+    if (textBox && prior && !context.followUpOf && /^(please )?specify\b|^if (\(?[a-z]\)? )?other\b|^if (event|referral|other)\b|^if you (selected|chose|picked|answered) ["“']?(other|event)/.test(q)) {
+      const found = window.JobStrikeProfileAnswers?.answerFromProfile?.(prior, profile, context.job || {}, { ...context, followUpOf: true });
+      // What the list will really show: the answer, else the first alternative it has ("Other" in a country
+      // list without the United States).
+      const wanted = found && !found.leave ? [Array.isArray(found.value) ? found.value[0] : found.value, ...(found.alternatives || [])].map(text).filter(Boolean) : [];
+      const listed = (prior.options || []).map(String);
+      const before = listed.length ? wanted.find((w) => listed.some((o) => norm(o) === norm(w) || norm(o).startsWith(norm(w)))) || '' : wanted[0] || '';
+      if (before && !/\bother\b|\bevent\b|specify|referr/i.test(before)) return question.required ? answer('N/A', 'notApplicable') : LEAVE;
+    }
+    // SAT / ACT / GRE / GMAT scores: none on the Profile → "Did not take / Do not recall", never a made-up score.
+    if (/\b(sat|act|gre|gmat|lsat|mcat)\b[^?]{0,25}\b(score|result)s?\b|\b(score|result)s?\b[^?]{0,10}\b(sat|act|gre|gmat)\b/.test(q)) {
+      if (choice) {
+        const none = options.find((o) => /did not take|didn't take|not taken|have not taken|haven't taken|do not recall|don't recall|not applicable|\bn\/a\b|^none\b|prefer not/i.test(o));
+        if (none) return answer(none, 'testScore');
+        return answer('Did not take/Do not recall', 'testScore', ['Did not take', 'Do not recall', 'Not applicable', 'N/A', 'None']);
+      }
+      if (textBox || element === 'number') return question.required ? answer('N/A', 'testScore') : LEAVE;
+    }
+    // A graduate / doctorate GPA when the highest degree is a Bachelor's: not applicable (SpaceX's "GPA
+    // (Graduate)": "Select 'Not applicable/Do not recall' if you do not have…").
+    if (/\bgpa\b|grade point average/.test(q) && /graduate|master'?s?|doctora\w*|ph\.?d|mba|law school|medical school/.test(q) && !/undergraduate/.test(q) && !/master|doctor|ph\.?d|mba|\bm\.?s\b|\bm\.?a\b/.test(norm(profile.education?.degree))) {
+      if (choice) {
+        const none = options.find((o) => /not applicable|\bn\/a\b|do not have|don't have|did not attend|do not recall|^none\b/i.test(o));
+        return answer(none || 'Not applicable/Do not recall', 'gpaNotApplicable', ['Not applicable', 'N/A', 'Do not recall']);
+      }
+      if (textBox || element === 'number') return question.required ? answer('N/A', 'gpaNotApplicable') : LEAVE;
+    }
+    // "<Company> Employment History": the "I have never worked for …" option (the applicant never worked there).
+    if (choice && /employment history|previous(ly)? (worked|employed)|former employee|worked (for|at) (us|this company)|work history with/.test(q)) {
+      const never = options.find((o) => /\bnever (worked|been employed)\b|\bhave not (worked|been employed)\b|\bhaven't (worked|been employed)\b|^no,? (i have not|never)/i.test(o));
+      if (never) return answer(never, 'neverWorkedHere');
     }
     // Located in a named place that is not home ("Chicagoland area", "one of the following states: Alabama, …"): No.
     if (ctx.yesNoLike && /\b(located|based|live|living|reside|residing)\b[^?]{0,30}\b(in|within|near)\b/.test(q) && !/relocat|willing|united states|\bu\.?s\.?a?\b|americas?|north america/.test(q) && text(profile.state)) {
@@ -678,7 +747,7 @@
       return fixed('rightToWork', 'Citizen', ['Citizen or permanent resident', 'U.S. Citizen', 'US Citizen', 'Citizen of the United States']);
     }
     if (/dual citizenship|other citizenships?|second citizenship|additional citizenship/.test(q)) return LEAVE;
-    if (/country of citizenship|citizenship country|nationality|countr(y|ies) of (your )?citizenship|which countr(y|ies) are you a citizen/.test(q) && !yesNo && usCitizen) {
+    if (/country of citizenship|citizenship country|nationality|countr(y|ies) of (your )?citizenship|which countr(y|ies) are you a citizen|(in )?(which|what) countr(y|ies)(\/regions?)? (do|are) you (have|hold) (a )?citizenship|(which|what) countr(y|ies)(\/regions?)? (of|is your) citizenship/.test(q) && !yesNo && usCitizen) {
       return fixed('citizenship', 'United States', ['United States of America', 'USA', 'US', 'U.S.', 'U.S. Citizen', 'American', 'Other']);
     }
     if (/cuba|iran|north korea|syria|crimea|sanctioned (country|countries)|\bofac\b|export control|embargoed/.test(q) && (yesNo || choice)) {
