@@ -388,6 +388,15 @@ JOB_PAGES['/redraw/23'] = page(
   <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
   <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
   <h3>Education</h3><div id="education">${EDUCATION}</div>
+  <!-- Greenhouse's "Employment" block (the user's screenshot, 2026-12-02): no number in its heading. -->
+  <h3>Employment</h3>
+  <label for="emp_company">Company name *</label><input id="emp_company" name="emp_company" required>
+  <label for="emp_title">Title *</label><input id="emp_title" name="emp_title" required>
+  <label for="emp_start_month">Start date month *</label><select id="emp_start_month" name="emp_start_month" required>${options(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'])}</select>
+  <label for="emp_start_year">Start date year *</label><input id="emp_start_year" name="emp_start_year" required>
+  <label for="emp_end_month">End date month</label><select id="emp_end_month" name="emp_end_month">${options(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'])}</select>
+  <label for="emp_end_year">End date year</label><input id="emp_end_year" name="emp_end_year">
+  <div class="checkbox"><input type="checkbox" id="emp_current" name="emp_current"><label for="emp_current">Current role</label></div>
   <label for="sms">By selecting YES, I consent to receive recruiting SMS messages at the phone number provided. Message and data rates may apply. *</label>
   <select id="sms" name="sms" required>${options(['Yes', 'No'])}</select>
   <h3>Voluntary Self-Identification</h3>

@@ -207,6 +207,8 @@ try {
       race2: document.getElementById('race2')?.value ?? '',
       asianGroup: document.getElementById('asian_group')?.value ?? '',
       auth: document.getElementById('auth').value,
+      emp: ['emp_company', 'emp_title', 'emp_start_month', 'emp_start_year', 'emp_end_month', 'emp_end_year'].map((id) => document.getElementById(id).value),
+      empCurrent: document.getElementById('emp_current').checked,
       authError: document.getElementById('auth-error').textContent,
       redrawn: Boolean(document.body.dataset.redrawn && document.body.dataset.schoolRedrawn),
     }));
@@ -214,7 +216,7 @@ try {
   for (let i = 0; i < 60; i++) {
     await sleep(1000);
     redrawn = await readRedraw().catch(() => null);
-    if (redrawn?.school && redrawn?.degree && redrawn?.discipline && redrawn?.sms && redrawn?.race && redrawn?.asianGroup && redrawn?.auth && !redrawn?.authError) break;
+    if (redrawn?.school && redrawn?.degree && redrawn?.discipline && redrawn?.sms && redrawn?.race && redrawn?.asianGroup && redrawn?.auth && !redrawn?.authError && redrawn?.emp?.[3]) break;
   }
   console.log('    redraw page:', JSON.stringify(redrawn));
   const redrawRows = await worker.evaluate(async () => {
@@ -222,12 +224,21 @@ try {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.JobStrikeApplicationAutofill?.report?.() ?? [] });
     return r?.result ?? [];
   });
+  if (process.env.DEBUG_SCAN) {
+    const scanned = await worker.evaluate(async () => {
+      const tab = (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/redraw/23'));
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => (window.JobStrikeFormScan?.scan?.({ tag: false }) || []).map((q) => `${q.question} | ${q.kind} | ${q.element} | section=${q.section || ''}`) });
+      return r?.result ?? [];
+    });
+    for (const line of scanned) console.log(`    scan: ${line}`);
+  }
   for (const row of redrawRows) if (row.status !== 'filled') console.log(`    ${row.q} · ${row.status} · ${row.from} · ${row.v} · ${row.why || ''}`);
   check(redrawn?.redrawn, 'the page drew its Education boxes again (after the Resume, after the School)');
   check(redrawn?.school === 'University of California - Berkeley' && redrawn?.degree === "Bachelor's Degree" && redrawn?.discipline === 'Computer Science', `School, Degree, Discipline filled in the redrawn boxes (${redrawn?.school} · ${redrawn?.degree} · ${redrawn?.discipline})`);
   check(redrawn?.sms === 'Yes', `SMS consent that names the phone: Yes (${redrawn?.sms})`);
   check(redrawn?.race === 'Asian (Not Hispanic or Latino)', `Race and Ethnicity: the Asian choice (${redrawn?.race})`);
   check(redrawn?.auth === 'Yes' && !redrawn?.authError, `a Yes / No list that shows the choice late: Yes, and no "required" left on it (${redrawn?.auth} · ${redrawn?.authError || 'no error'})`);
+  check(JSON.stringify(redrawn?.emp) === JSON.stringify(['Airbnb', 'Senior Software Engineer', 'April', '2021', '', '']) && redrawn?.empCurrent === true, `Greenhouse "Employment" (no number): the Resume's current job, its start, no end, Current role ticked (${JSON.stringify(redrawn?.emp)} · ${redrawn?.empCurrent})`);
   check(redrawn?.hispanic === 'No' && redrawn?.race2 === 'Asian' && redrawn?.asianGroup === 'South Asian', `Hispanic/Latino No → race Asian → the Asian group shown then: South Asian (${redrawn?.hispanic} · ${redrawn?.race2} · ${redrawn?.asianGroup})`);
 
   const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw/.test(p));

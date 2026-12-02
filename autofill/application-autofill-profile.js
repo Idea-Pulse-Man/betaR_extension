@@ -885,7 +885,11 @@
       const value = history.experienceCompany(history.experiences[0]);
       return value ? { value, alternatives: [], key: "resume.currentCompany" } : null;
     }
-    const expMatch = section.match(/(?:work experience|employment(?: history)?|experience|position|job|employer)\s*(\d+)/i);
+    // "Work Experience 2"; and a section with no number (Greenhouse's "Employment", the user 2026-12-02): the
+    // first job on the Resume (its company, title, start month / year, "Current role").
+    const expMatch =
+      section.match(/(?:work experience|employment(?: history)?|experience|position|job|employer)\s*(\d+)/i) ||
+      (/^(work experience|employment( history)?|work history|professional experience|experience)$/i.test(section.trim()) ? [section, "1"] : null);
     const eduMatch = section.match(/education\s*(\d+)/i);
 
     if (expMatch) {

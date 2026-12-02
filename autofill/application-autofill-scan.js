@@ -738,6 +738,11 @@
       const value = String(text || "").replace(/\s+/g, " ").trim();
       return /^(work experience|education)\s*\d+\b/i.test(value) ? value : "";
     };
+    // Greenhouse's "Employment" block (the user, 2026-12-02): a heading with no number. It counts only when it is
+    // the nearest heading before the field (a later "Voluntary Self-Identification" ends it).
+    const plainJobHeading = (el) => /^h[1-6]$/i.test(el.tagName || "") || el.getAttribute?.("role") === "heading" || el.tagName === "LEGEND";
+    const JOB_SECTION = /^(employment|employment history|work experience|work history|professional experience)$/i;
+    let otherHeadingSeen = false;
     let node = control;
     for (let depth = 0; depth < 14 && node; depth += 1, node = node.parentElement) {
       // Only a heading before the field, the nearest first: on a flat form, a "Work Experience 1" further
@@ -747,6 +752,11 @@
         if (child.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING) continue;
         const fromChild = panelHeading(ownText(child)) || panelHeading(textOf(child.querySelector?.("h4, h5, [role='heading']")));
         if (fromChild) return fromChild;
+        if (!otherHeadingSeen && plainJobHeading(child)) {
+          const words = String(textOf(child) || "").replace(/\s+/g, " ").trim();
+          if (JOB_SECTION.test(words)) return "Employment";
+          otherHeadingSeen = true;
+        }
       }
       const prev = node.previousElementSibling;
       if (prev) {
@@ -840,9 +850,11 @@
             (question.element !== "radio group" || /\b(sms|text messages?|privacy|terms|agree|consent)\b/i.test(kindText))) ||
           (question.element === "text" && SIGNATURE.test(tidyText.text));
         const eeo = agreement ? "" : eeoOf(tidyText.text);
+        // One tick box with no question over it ("Current role" in Greenhouse's Employment block): its own words.
+        const lone = !tidyText.text && /checkbox/.test(question.element) && (question.options || []).length === 1 ? String(question.options[0]).trim() : "";
         questions.push({
           id,
-          question: tidyText.text || "Question",
+          question: tidyText.text || lone || "Question",
           required: Boolean(required && !tidyText.optional),
           element: question.element,
           answerStyle: question.answerStyle,

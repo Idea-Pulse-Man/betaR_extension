@@ -178,6 +178,8 @@ globalThis.JobStrikeProfileAnswers = { answerFromProfile: (q, p, job, ctx) => R.
 assert.equal(R.answer(otherQ, { ...ruleProfile, qa: { ...ruleProfile.qa, usCitizen: 'Yes' } }, { questions: [citizenQ, otherQ] })?.leave, true, '"If (f) Other" after the U.S. citizen choice stays empty');
 delete globalThis.JobStrikeProfileAnswers;
 // Ping Identity / the user's screenshots (2026-12-02).
+assert.equal(value({ question: 'What country are you currently based?', element: 'dropdown', options: ['Europe', 'North America', 'South America', 'Asia'] }), 'North America', 'a list of regions: North America');
+assert.equal(value({ question: 'What country are you currently based?', element: 'dropdown', options: ['Canada', 'United States', 'Mexico'] }), 'United States', 'a list of countries: United States');
 assert.equal(value({ question: 'If you were to receive an offer, how much notice would you need to give to your current employer?', element: 'text' }), '2 weeks', 'the notice period, never the company');
 assert.equal(value({ question: 'Non-Disclosure Agreement', element: 'dropdown', options: ['I Agree'] }), 'I Agree');
 assert.match(String(value({ question: 'Non-Disclosure Agreement', element: 'dropdown', options: [] })), /^(Yes|I Agree)$/, 'its choices not read yet (they load when the list opens)');
@@ -467,7 +469,20 @@ const rid = store.session.answerTasks.tasks[second.id].requestId;
 await ai.onChatMessage({ type: 'chatgpt-error', requestId: rid, error: 'ChatGPT is not signed in', unavailable: true }, {});
 assert.equal((await ai.getTask(second.id)).status, 'failed');
 assert.equal(store.local.chatgptProblem, 'ChatGPT is not signed in');
-console.log('ok   ChatGPT queue: asked, answered, failed when signed out');
+// An answer that cannot be read (Menlo Security, 2026-12-02: "ChatGPT's answer had no list of answers"):
+// asked once more by itself, in a new chat; a second unreadable one fails.
+const third = await ai.enqueue({ applicationId: 9, prompt: 'Once more', questions: [{ id: 'q3', question: 'Why Menlo?' }] });
+await new Promise((r) => setTimeout(r, 50));
+const firstAsk = store.session.answerTasks.tasks[third.id].requestId;
+await ai.onChatMessage({ type: 'chatgpt-answer', requestId: firstAsk, answer: 'Sure! Here is what I would say about Menlo.' }, { tab: { windowId: 8 } });
+await new Promise((r) => setTimeout(r, 50));
+const again = store.session.answerTasks.tasks[third.id];
+assert.equal((await ai.getTask(third.id)).status, 'generating', 'asked once more, not failed');
+assert.ok(again.requestId && again.requestId !== firstAsk && again.retried, 'a new chat');
+assert.match(again.prompt, /Reply with the JSON only/);
+await ai.onChatMessage({ type: 'chatgpt-answer', requestId: again.requestId, answer: 'Still no JSON.' }, { tab: { windowId: 9 } });
+assert.equal((await ai.getTask(third.id)).status, 'failed', 'a second unreadable answer fails');
+console.log('ok   ChatGPT queue: asked, answered, failed when signed out, an unreadable answer asked once more');
 
 // betaR 2.6.0: autofill/altv-fill.js is altv's apply-fill.js as tools/sync-altv.mjs makes it (when altv is beside betaR).
 {

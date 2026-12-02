@@ -462,11 +462,28 @@ export async function onChatMessage(message, sender) {
     await finish(task, { status: 'completed', answers });
     await note(`${aiName(task)} answered ${answers.answers.length} of ${task.questions.length} question(s)`);
   } catch (error) {
-    await finish(task, { status: 'failed', error: error.message });
     // What ChatGPT said (its start), to see why it could not be read.
     const all = String(message.answer ?? '').replace(/\s+/g, ' ').trim();
     const said = all.length > 900 ? `${all.slice(0, 300)} … ${all.slice(-600)}` : all;
     await note(`${error.message} ChatGPT said (${all.length} characters; ${message.how || 'how not known'}): ${said || '(nothing)'}`, 'error');
+    // Asked once more by itself, in a new chat (the user, 2026-12-02: "why you can't answer, just ask GPT"
+    // — Menlo Security: "ChatGPT's answer had no list of answers").
+    if (!task.retried) {
+      const windowId = task.windowId;
+      task.windowId = null;
+      if (windowId) await chrome.windows.remove(windowId).catch(() => undefined);
+      Object.assign(task, {
+        status: 'queued',
+        retried: true,
+        requestId: null,
+        prompt: `${task.prompt}\n\nReply with the JSON only, in one code block: {"answers":[{"id":"<id>","answer":"<text, or a list of option texts>"}]}, one entry for every question above.`,
+      });
+      await store();
+      await note(`${aiName(task)}'s answer could not be read: asking once more.`, 'warn');
+      void pump();
+      return true;
+    }
+    await finish(task, { status: 'failed', error: error.message });
   }
   return true;
 }

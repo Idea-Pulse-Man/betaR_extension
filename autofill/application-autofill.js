@@ -1820,6 +1820,9 @@
     if (question.kind === "agreement" && window.BetarRules?.isMarketingOptIn?.(question) && !extra.replace) {
       return { status: "skipped", reason: "a newsletter / marketing box: left unticked" };
     }
+    if (question.kind === "agreement" && !extra.replace && answer?.source !== "you" && DECLINE_BOX.test(`${question.question} ${(question.options || []).join(" ")}`)) {
+      return { status: "skipped", reason: "a box declining a voluntary question: left unticked (the Profile answers it)" };
+    }
     if (question.kind === "agreement") {
       const prepared = answer?.value != null && answerText(answer).trim() ? answer : agreementAnswer(question);
       return window.JobStrikeFormFill.fill(question, prepared.value, {
@@ -1945,6 +1948,9 @@
   }
 
   /** Agree / confirm / accept / acknowledge rows get a prepared Yes (never ChatGPT). */
+  /** A box that declines or opts out of a voluntary question ("I decline to self-identify…", "I prefer not to answer"). */
+  const DECLINE_BOX = /\b(decline to (self[- ]?)?identify|decline to (answer|disclose|state)|prefer not to (answer|say|disclose|self[- ]?identify)|do(n't| not) wish to (answer|disclose|self[- ]?identify)|choose not to (answer|disclose|self[- ]?identify))\b/i;
+
   function takeAgreementAnswers() {
     let count = 0;
     for (const question of state.questions) {
@@ -1952,6 +1958,9 @@
       if (state.prefilled.has(question.id)) continue;
       // betaR: newsletters, marketing, job alerts are left unticked (altv's confirmed answer: No).
       if (window.BetarRules?.isMarketingOptIn?.(question)) continue;
+      // "I decline to self-identify for protected veteran status" (Menlo, 2026-12-02): not an agreement — the
+      // Profile's own answer is given beside it, so the box declining it stays unticked.
+      if (DECLINE_BOX.test(`${question.question} ${(question.options || []).join(" ")}`)) continue;
       const found = agreementAnswer(question);
       const existing = answerFor(question);
       if (existing && existing.source === "you") continue;
