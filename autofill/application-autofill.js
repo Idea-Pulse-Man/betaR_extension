@@ -1226,7 +1226,9 @@
         parts.push(
           jobHasFile(question)
             ? "Attaches the job's tailored DOCX"
-            : "Attach it yourself",
+            : !state.match?.application && fileKind(question)
+              ? "Pick the job above: its Resume is attached then"
+              : "Attach it yourself",
         );
       }
     }
@@ -1908,6 +1910,19 @@
    * such as "Francisco", a time zone from the computer's clock. Chosen again once per question on this
    * tab; a change you make after that is kept.
    */
+  /**
+   * The page marks this field wrong though it shows a value ("This field is required" under Muck Rack's "GDPR
+   * Acknowledgement: I acknowledge/accept", the user 2026-12-02): not "already filled", so betaR fills it.
+   */
+  function pageRejects(question) {
+    const check = window.JobStrikeFormFill?.invalidShown;
+    if (!check || !question?.id) return false;
+    for (const doc of collectDocuments()) {
+      for (const node of doc.querySelectorAll(`[data-betar-q="${CSS.escape(question.id)}"]`)) if (check(node)) return true;
+    }
+    return false;
+  }
+
   function siteFilledWrong(question) {
     const shown = String(question.currentValue || "").trim();
     if (!shown || question.element === "file" || question.element === "password" || question.kind !== "question") return false;
@@ -1996,12 +2011,42 @@
    */
   async function fillAgainIfRedrawn(question, extra = {}) {
     const answer = answerFor(question);
-    const result = await fillAnswer(question, answer, extra);
+    let result = await fillAnswer(question, answer, extra);
+    if (result.status === "needs" && /^no choice matches/.test(result.reason || "") && result.choices?.length && !question.extra) {
+      result = (await answerFromChoices(question, result.choices, extra)) || result;
+    }
     if (result.status !== "needs" || question.extra || !answer || !/field is gone from the page|list didn't open/.test(result.reason || "")) return { question, result };
     rescanKeeping();
     const fresh = currentOf(question);
     await sleep(300);
     return { question: fresh, result: await fillAnswer(fresh, answerFor(fresh) || answer, extra) };
+  }
+
+  /**
+   * The answer fit none of the list's choices (the user, 2026-12-02: "if it is wrong, and if it has select
+   * option, get the value, and answer about there"): the list's choices become the question's, and betaR's
+   * rules and the Profile answer again from them ("Are you legally authorized … without sponsorship?" read
+   * before its Yes / No loaded got a country). Still nothing that fits: the row keeps the choices, so ChatGPT
+   * (and you) pick from the real ones. Null when nothing new was filled.
+   */
+  async function answerFromChoices(question, choices, extra = {}) {
+    const known = (question.options || []).map(String);
+    const fresh = choices.filter((choice) => !known.includes(choice));
+    if (!fresh.length && known.length) return null;
+    const before = answerText(answerFor(question));
+    question.options = choices;
+    question.choicesRead = true;
+    if (window.JobStrikeFormScan?.isYesNoList?.(choices)) question.answerStyle = "Yes or No";
+    else if (!/search/.test(question.answerStyle || "")) question.answerStyle = question.multiple ? "one or more option labels" : "one option label";
+    takeProfileAnswers();
+    const now = answerFor(question);
+    if (!now || answerText(now) === before) {
+      // The old answer fits none of the choices: dropped, so ChatGPT is asked with the choices.
+      if (now && now.source === "profile") state.answers = state.answers.filter((item) => item !== now);
+      return null;
+    }
+    const result = await fillAnswer(question, now, extra);
+    return result.status === "needs" && /^no choice matches/.test(result.reason || "") ? null : result;
   }
 
   async function applyAnswers(options = {}) {
@@ -2875,8 +2920,10 @@
       line("Profile", profile);
       if (!match.ok) note("Its tailored resume isn't built yet, so ChatGPT can't answer.");
       else if (state.matchSource === "title_company") note("Matched by job title + company. Change it if this is the wrong application.");
+    } else if (match.reason === "lookup_failed") {
+      note(`Couldn't look this job up on romva.space (${match.error}). Pick the job, or press Autofill again: its Resume is attached then.`);
     } else {
-      note("No romva.space application matches this page.");
+      note("No romva.space application matches this page. Pick the job to attach its Resume.");
     }
     $("pickJob").textContent = app ? "Change" : "Pick the job";
     // Autofill | Mark as Applied | Remove — Mark only while Unapplied.
@@ -3399,7 +3446,8 @@
   /** Cap hung Resume DB lookups so Cancel / Autofill aren't stuck forever. */
   async function matchApi(path, runGen) {
     throwIfCancelled(runGen);
-    const MATCH_MS = 12000;
+    // romva.space sends every application to look the page up: a long list can take a while the first time.
+    const MATCH_MS = 25000;
     let timer = 0;
     try {
       return await Promise.race([
@@ -3671,7 +3719,7 @@
     if (state.selectedId) state.selectedId = move(state.selectedId) || "";
     state.questions = [...fresh, ...extras];
     for (const question of added) {
-      if (question.element !== "file" && String(question.currentValue || "").trim() && !otherPhoneCode(question)) {
+      if (question.element !== "file" && String(question.currentValue || "").trim() && !otherPhoneCode(question) && !pageRejects(question)) {
         state.prefilled.add(question.id);
         state.results[question.id] = { status: "skipped", reason: "already filled" };
       }
@@ -4347,7 +4395,7 @@
     for (const question of state.questions) {
       if (question.element === "file" || !String(question.currentValue || "").trim()) continue;
       if (signUp && (question.element === "password" || question.answerStyle === "email")) continue;
-      if (otherPhoneCode(question) || siteGuessedPlace(question) || siteFilledWrong(question)) continue;
+      if (otherPhoneCode(question) || siteGuessedPlace(question) || siteFilledWrong(question) || pageRejects(question)) continue;
       const before = ours.get(question.question);
       const stillOurs = before && [answerText(before), ...(before.alternatives || [])].some((text) => window.JobStrikeFormFill.score(question.currentValue, text) >= 3);
       if (stillOurs) {
@@ -4390,7 +4438,7 @@
           for (const question of state.questions) {
             if (question.element === "file" || state.prefilled.has(question.id) || !String(question.currentValue || "").trim()) continue;
             if (state.results[question.id]?.status === "filled" || answerFor(question)?.source === "you") continue;
-            if (otherPhoneCode(question) || siteGuessedPlace(question) || siteFilledWrong(question)) continue;
+            if (otherPhoneCode(question) || siteGuessedPlace(question) || siteFilledWrong(question) || pageRejects(question)) continue;
             state.prefilled.add(question.id);
             state.results[question.id] = { status: "skipped", reason: "already filled" };
           }
@@ -4422,11 +4470,15 @@
       (optionalOpen ? ` ${optionalOpen} optional question${optionalOpen === 1 ? " is" : "s are"} left (links, names, contact details): tick ${optionalOpen === 1 ? "it" : "them"} to ask ChatGPT.` : "") +
       (puzzles ? ` ${puzzles} puzzle${puzzles === 1 ? "" : "s"} (a hash or code test) left empty.` : "");
     const noProfile = state.source ? "" : " No profile to fill from: paste the Romva token in the betaR dashboard.";
+    // The Resume box still empty (no job picked, so no Resume): said, not hidden behind "all required filled".
+    const resumeLeft = state.questions.some((question) => question.element === "file" && fileKind(question) === "resume" && !onPage(question));
+    const resumeNote = resumeLeft ? (matched?.ok ? " The Resume is left: attach it on the page." : " The Resume is left: pick the job above, then Autofill, and its Resume goes in.") : "";
     if (!left.length || (!matched?.ok && !left.some((question) => question.required))) {
       stopProgress();
       renderList();
       void saveAnswersForJob();
-      setStatus(`${fillSummary()}.${importNote()} All ${required} required field${required === 1 ? " is" : "s are"} filled.${optionalNote}${noProfile} Review, then submit on the site.`);
+      const allFilled = resumeLeft ? "" : ` All ${required} required field${required === 1 ? " is" : "s are"} filled.`;
+      setStatus(`${fillSummary()}.${importNote()}${allFilled}${resumeNote}${optionalNote}${noProfile} Review, then submit on the site.`);
       void putBackEmptiedLater();
       return;
     }
@@ -4435,7 +4487,7 @@
       renderList();
       setStatus(matched?.reason === "no_resume_json"
         ? `${fillSummary()}.${importNote()} This job's tailored resume isn't built yet, so ChatGPT can't answer the ${left.length} question${left.length === 1 ? "" : "s"} left.${noProfile}`
-        : `${fillSummary()}.${importNote()} Pick the job above to have ChatGPT answer the ${left.length} question${left.length === 1 ? "" : "s"} left.${noProfile}`);
+        : `${fillSummary()}.${importNote()} Pick the job above to have ChatGPT answer the ${left.length} question${left.length === 1 ? "" : "s"} left${resumeLeft ? " and attach its Resume (the Resume is left)" : ""}.${noProfile}`);
       return;
     }
     await askChatGpt(withFollowUps(left), { lead: `${fillSummary()}.` });
@@ -4501,9 +4553,13 @@
         if (state.cancelled || error?.name === "AbortError" || /cancelled/i.test(String(error?.message || ""))) {
           throw error;
         }
-        // Timeout / lookup failure: continue without a match so the user can Pick the job.
-        matched = { ok: false, reason: "no_match" };
-        setStatus(`${error?.message || "Couldn't find this job"} — pick the job above, then Autofill.`);
+        // Timeout / lookup failure: continue without a match so the user can Pick the job. The card says
+        // why (the user, 2026-12-02: no card, the Resume left "Attach it yourself" with no reason given).
+        matched = { ok: false, reason: "lookup_failed", error: String(error?.message || "romva.space did not answer") };
+        state.match = matched;
+        state.application = null;
+        renderJob();
+        setStatus(`${matched.error} — pick the job above, then Autofill.`);
       }
       throwIfCancelled(runGen);
       // Matched (or rematched) an already-applied Resume DB row — do not fill.
@@ -5082,6 +5138,8 @@
         filledPage: state.filledPages.has(fingerprint),
         hasQuestions: hasQuestions(1),
         status: String(typeof $ === "function" ? $("status")?.textContent || "" : ""),
+        // The job card's text ("" while it is hidden).
+        jobCard: typeof $ === "function" && $("job") && !$("job").hidden ? String($("job").textContent || "").replace(/\s+/g, " ").trim() : "",
       };
     },
     /**

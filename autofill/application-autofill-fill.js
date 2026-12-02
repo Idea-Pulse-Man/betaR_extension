@@ -135,6 +135,14 @@
   }
 
   const result = (status, reason = "") => ({ status, reason });
+  /**
+   * "No choice matches": with the list's own choices, so betaR can answer again from them (the user,
+   * 2026-12-02: "if it has select option, get the value, and answer about there").
+   */
+  const noMatch = (wanted, list) => ({
+    ...result("needs", `no choice matches "${wanted}"`),
+    choices: [...new Set((list || []).map((item) => String(typeof item === "string" ? item : rawText(item)).trim()).filter(Boolean))].slice(0, 120),
+  });
   const empty = (value) => value == null || (Array.isArray(value) ? value.every((item) => !String(item).trim()) : !String(value).trim());
   const first = (value) => (Array.isArray(value) ? String(value[0] ?? "") : String(value ?? ""));
 
@@ -339,7 +347,7 @@
     // A real choice already showing is kept (as the scan reports it), except Breezy's untouched pay period.
     const untouchedDefault = (select.matches("select[ng-model$='salary.period']") && select.classList.contains("ng-pristine")) || firstUnpicked;
     if (current && !options.replace && choices.includes(current) && !untouchedDefault) return result("skipped", "already filled");
-    if (!option) return result("needs", `no choice matches "${first(value)}"`);
+    if (!option) return noMatch(first(value), choices);
     setValue(select, option.value);
     option.selected = true;
     typed(select, option.value);
@@ -398,7 +406,7 @@
     } else {
       for (const answer of single ? wanted.slice(0, 1) : wanted) {
         const index = matchIndex(labels, answer, wanted.length === 1 ? settings.alternatives : []);
-        if (index < 0) return result("needs", `no choice matches "${answer}"`);
+        if (index < 0) return noMatch(answer, labels);
         picks.add(index);
       }
     }
@@ -777,7 +785,7 @@
       const index = matchIndex(labels, wanted, alternatives);
       if (index < 0) {
         closeAnt(el);
-        return result("needs", `no choice matches "${wanted}"`);
+        return noMatch(wanted, labels);
       }
       const label = labels[index];
       const row = await antRowFor(el, label, index, labels.length);
@@ -1244,7 +1252,7 @@
       const index = matchIndex(choices.map(rawText), wanted, alternatives);
       if (index < 0) {
         key(el, "Escape");
-        return result("needs", `no choice matches "${wanted}"`);
+        return noMatch(wanted, choices);
       }
       const label = rawText(choices[index]);
       const ok = await pickOption(el, choices[index], wanted, () => picked().find((shown) => score(shown, label) >= 3) || "");
@@ -1271,6 +1279,16 @@
         el.focus?.();
         await wait(60);
         leave(el);
+        await wait(300);
+        // Still "This field is required" over the right choice (Muck Rack's "GDPR Acknowledgement: I
+        // acknowledge/accept", the user 2026-12-02): the site never took it. The choice is picked again.
+        if (invalidShown(el) && (await openCombo(el))) {
+          const choices = await waitForChoices(el);
+          const index = choices ? matchIndex(choices.map(rawText), wanted, options.alternatives || []) : -1;
+          if (index >= 0) await pickOption(el, choices[index], wanted, shown);
+          if (menuOptions(el).length) key(el, "Escape");
+          leave(el);
+        }
       }
       return result("skipped", "already this answer");
     }
@@ -1313,7 +1331,9 @@
         }, 3000, 120);
         if (all) {
           const index = matchIndex(all.map(rawText), wanted, options.alternatives || []);
-          if (index >= 0) found = { choices: all, index, text: "" };
+          // None fits: the list's own choices go back with "no choice matches", so betaR answers from them
+          // (a Yes / No list asked for a country, 2026-12-02).
+          found = index >= 0 ? { choices: all, index, text: "" } : { choices: all, index: -1, text: "" };
         }
       }
       const giveUp = () => {
@@ -1332,7 +1352,7 @@
       }
       if (found.index < 0) {
         giveUp();
-        return result("needs", `no choice matches "${wanted}"`);
+        return noMatch(wanted, found.choices);
       }
       const ok = await pickOption(el, found.choices[found.index], wanted, shown);
       if (menuOptions(el).length) key(el, "Escape");
@@ -1367,7 +1387,7 @@
     const index = matchIndex(choices.map(rawText), wanted, options.alternatives);
     if (index < 0) {
       key(el, "Escape");
-      return result("needs", `no choice matches "${wanted}"`);
+      return noMatch(wanted, choices);
     }
     const ok = await pickOption(el, choices[index], wanted, shown);
     if (menuOptions(el).length) key(el, "Escape");
@@ -1450,5 +1470,5 @@
     }
   }
 
-  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue };
+  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue, invalidShown };
 })();

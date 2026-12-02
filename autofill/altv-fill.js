@@ -846,7 +846,8 @@
       return ['No', 'No, I was not referred'];
     }
     // "Electronic Signature" / "Data Protection Act" lists (the user, 2026-12-02): "I consent" / "I agree".
-    if (/^(electronic|e-?|digital) ?signature\b|^signature\b|^data protection( act)?\b|^(gdpr|data processing) consent\b/.test(d) && !/\bdate\b/.test(d)) {
+    // Muck Rack's "GDPR Acknowledgement:" (I acknowledge/accept) too.
+    if (/^(electronic|e-?|digital) ?signature\b|^signature\b|^data protection( act)?\b|^gdpr\b|^data processing consent\b|^(privacy|data privacy)( notice| policy| statement)? (acknowledge?ment|consent)\b/.test(d) && !/\bdate\b/.test(d)) {
       return ['I consent', 'I agree', 'I Agree', 'I accept', 'I acknowledge', 'I confirm', 'Yes'];
     }
     const fixed = fixedAnswer(d);

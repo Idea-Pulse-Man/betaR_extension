@@ -360,6 +360,20 @@ them apart.
   - "Electronic Signature" list → **I consent**, even before its choices are
     read; a signature text box → the full name. "Data Protection Act" → **I
     agree** (altv 3.7.4 too).
+- 2.6.6 (2026-12-02):
+  - **An answer that fits no choice** ("no choice matches"): the list's own
+    choices are read and betaR answers again from them (rules, Profile), else
+    ChatGPT is asked with the real choices. "Are you legally authorized to work
+    in the country where this position is located, without … sponsorship?" is
+    never answered with a country (it was, when its Yes / No wasn't read yet).
+  - **The job lookup fails** (romva.space slow or busy): the card says so, with
+    **Pick the job**, and the Resume rows say "Pick the job above: its Resume
+    is attached then". The status no longer says "all required fields are
+    filled" while the Resume is empty. The lookup waits 25 s (was 12 s).
+  - "GDPR Acknowledgement: I acknowledge/accept" (Muck Rack) showing its only
+    choice with "This field is required": the choice is picked again. A field
+    the page marks required or invalid is never "already filled". "GDPR …" lists
+    get the agreeing choice even before it is read (altv 3.7.5 too).
 
 ## From altv (2.5.0)
 

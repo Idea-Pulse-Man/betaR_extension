@@ -285,7 +285,7 @@ try {
   const readSkillsoft = () =>
     ss.evaluate(() => {
       const shown = (id) => document.getElementById(id).selectedOptions[0]?.textContent || '';
-      return { name: document.getElementById('first_name').value, employee: shown('employee'), before: shown('before'), veteran: shown('veteran_status'), gender: shown('gender'), hispanic: shown('hispanic'), emptied: Boolean(window.__emptied) };
+      return { name: document.getElementById('first_name').value, employee: shown('employee'), before: shown('before'), veteran: shown('veteran_status'), gender: shown('gender'), hispanic: shown('hispanic'), emptied: Boolean(window.__emptied), auth: document.getElementById('lazy_auth').value, region: document.getElementById('lazy_region').value, gdpr: document.getElementById('gdpr_ack').value, gdprPicked: Boolean(window.__gdprPicked), gdprError: document.getElementById('gdpr_ack-error').textContent };
     });
   let skill = null;
   for (let i = 0; i < 60; i++) {
@@ -299,6 +299,16 @@ try {
   check(skill?.employee === 'No' && skill?.before === 'No', `plain lists that show "Yes" before anyone picks: No for "current employee" / "worked here before" (${skill?.employee} · ${skill?.before})`);
   check(skill?.gender === 'Male' && skill?.veteran === 'I am not a protected veteran', `Gender / Veteran lists that show their first choice unpicked: the Profile's answers (${skill?.gender} · ${skill?.veteran})`);
   check(skill?.emptied && skill?.hispanic === 'No', `a list read as "already filled", then emptied by the page: filled again (${skill?.hispanic} · emptied ${skill?.emptied})`);
+  check(skill?.auth === 'Yes', `"Are you legally authorized … in the country where this position is located, without … sponsorship?" with its choices unread: Yes, not a country (${skill?.auth || 'empty'})`);
+  check(skill?.gdpr === 'I acknowledge/accept' && skill?.gdprPicked && !skill?.gdprError, `"GDPR Acknowledgement" showing its only choice with "This field is required": the choice is picked again (${skill?.gdpr} · picked ${skill?.gdprPicked} · ${skill?.gdprError || 'no error'})`);
+  const skillRows = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/skillsoft/25'));
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.JobStrikeApplicationAutofill?.report?.() ?? [] });
+    return r?.result ?? [];
+  });
+  const regionRow = skillRows.find((row) => /currently based/i.test(row.q)) || {};
+  // betaR itself, not altv's pass afterwards: "United States" fit none, the list's choices were read, North America.
+  check(skill?.region === 'North America' && regionRow.from === 'profile', `an answer that fits no choice is given again from the list's own choices: North America, by betaR (${skill?.region || 'empty'} · ${regionRow.from || '?'} · ${regionRow.key || ''})`);
 
   // ---- /jfrog/26?gh_jid=26: its own form (not a Greenhouse embed), a number box for the phone, select2 lists.
   await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), JFROG);
@@ -332,6 +342,35 @@ try {
   check(/^\d{10}$/.test(frog?.phone || ''), `the phone in a number box: its 10 digits (${frog?.phone || 'empty'})`);
   check(frog?.race === 'Asian' && frog?.gender === 'Male', `select2 lists: the Profile's choices, shown in their boxes (${frog?.race} · ${frog?.gender})`);
   check(frogRows.some((row) => row.q === 'race') && !frogRows.some((row) => /^(asian|male|please select)$/i.test(String(row.q))), `a select2 box is never read as a question named after its choice (${frogRows.map((row) => row.q).join(' | ')})`);
+
+  // ---- The job lookup fails (romva.space busy; the user's screenshot 2026-12-02: no job card, the Resume
+  // row "Attach it yourself" with no reason): the card says so with "Pick the job", and so does the status.
+  fake.control.failLookup = true;
+  const lone = await browser.newPage();
+  // Another host (localhost): no job picked for this site earlier in the test.
+  await lone.goto(`${fake.url.replace('127.0.0.1', 'localhost')}/zuora/24`);
+  await sleep(2500);
+  await worker.evaluate(async () => {
+    const tabs = (await chrome.tabs.query({ url: '*://localhost/*' })).filter((t) => t.url.endsWith('/zuora/24'));
+    const tab = tabs.sort((a, b) => a.id - b.id)[tabs.length - 1];
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { void window.JobStrikeApplicationAutofill?.run?.(); return true; } });
+  });
+  let lookup = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    lookup = await worker.evaluate(async () => {
+      const tabs = (await chrome.tabs.query({ url: '*://localhost/*' })).filter((t) => t.url.endsWith('/zuora/24'));
+      const tab = tabs.sort((a, b) => a.id - b.id)[tabs.length - 1];
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.JobStrikeApplicationAutofill?.summary?.() ?? null });
+      return r?.result ?? null;
+    });
+    if (lookup && !lookup.running && !lookup.filling && /review/i.test(lookup.status)) break;
+  }
+  fake.control.failLookup = false;
+  console.log('    lookup failed:', JSON.stringify({ card: lookup?.jobCard, status: lookup?.status }));
+  check(/couldn't look this job up/i.test(lookup?.jobCard || '') && /pick the job/i.test(lookup?.jobCard || ''), `the job lookup failed: the card says so, with Pick the job (${lookup?.jobCard || 'no card'})`);
+  check(/pick the job above/i.test(lookup?.status || '') && /the resume is left/i.test(lookup?.status || '') && !/all \d+ required fields? (is|are) filled/i.test(lookup?.status || ''), `the status names the Resume left, never "all required filled" (${lookup?.status || ''})`);
+  await lone.close();
 
   const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw|zuora|skillsoft|jfrog/.test(p));
   check(!sent.length, 'nothing submitted (both left for you)');

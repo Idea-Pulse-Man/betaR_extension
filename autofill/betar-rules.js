@@ -346,7 +346,8 @@
     }
     // "Electronic Signature" / "Data Protection Act" lists (the user, 2026-12-02: "I consent", "I agree"), even
     // before their choices are read: the agreeing one. A signature box to type in: the full name.
-    const SIGNATURE_Q = /^(electronic|e-?|digital) ?signature\b|^signature\b|^data protection( act)?\b|^(gdpr|data processing) consent\b/;
+    // Muck Rack's "GDPR Acknowledgement:" (I acknowledge/accept) too.
+    const SIGNATURE_Q = /^(electronic|e-?|digital) ?signature\b|^signature\b|^data protection( act)?\b|^gdpr\b|^data processing consent\b|^(privacy|data privacy)( notice| policy| statement)? (acknowledge?ment|consent)\b|^acknowledge?ment\s*:?$/;
     if (SIGNATURE_Q.test(q) && !/\bdate\b/.test(q) && !isMarketingOptIn(question)) {
       if (choice && !yesNo && !options.length) return answer('I consent', 'signatureConsent', ['I agree', 'I Agree', 'I accept', 'I acknowledge', 'I confirm', 'Yes']);
       const fullName = String(profile?.full_name || '').trim();
@@ -634,7 +635,10 @@
       return answer('No', 'travel', ['No, I am not able to travel', 'No, I am not', 'No, I cannot']);
     }
     // The country you live / will work in: the Profile's (United States).
-    if (/\bcountry\b/.test(q) && /(based|located|live|living|reside|residence|resident|work(ing)? from|be working|currently in|where are you)/.test(q) && !/citizen|nationalit|passport|birth|born|visa|issued/.test(q) && !ctx.yesNoLike) {
+    // Never a yes / no question whose list isn't read yet ("Are you legally authorized to work in the country where
+    // this position is located, without … sponsorship?", the user 2026-12-02: "United States" matched no choice).
+    const yesNoWording = /^(are|do|did|does|have|has|will|would|can|could|is)\b/.test(q) || /authori[sz]|eligib|sponsor|\bpermit\b|\blegal(ly)?\b|right to work|willing|able to/.test(q);
+    if (/\bcountry\b/.test(q) && /(based|located|live|living|reside|residence|resident|work(ing)? from|be working|currently in|where are you)/.test(q) && !/citizen|nationalit|passport|birth|born|visa|issued/.test(q) && !ctx.yesNoLike && !yesNoWording) {
       const country = text(profile.country) && !/^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i.test(text(profile.country)) ? text(profile.country) : 'United States';
       // A list of regions, not countries ("What country are you currently based?": North America, Europe, Asia…;
       // the user, 2026-12-02): the United States' region. Never in a list that has the United States itself.

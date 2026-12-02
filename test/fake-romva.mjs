@@ -499,8 +499,41 @@ JOB_PAGES['/skillsoft/25'] = page(
   <label for="veteran_status">Veteran Status</label><select id="veteran_status" name="veteran_status">${plain(["I don't wish to answer", 'I identify as one or more of the classifications of a protected veteran', 'I am not a protected veteran'])}</select>
   <label for="gender">Gender</label><select id="gender" name="gender">${plain(['Decline To Self Identify', 'Female', 'Male'])}</select>
   <label for="hispanic">Are you Hispanic/Latino?</label><select id="hispanic" name="hispanic"><option value="">Select…</option><option>Yes</option><option selected>No</option><option>Decline To Self Identify</option></select>
+  <!-- Lists whose choices appear only once opened (the user, 2026-12-02: the work question got a country). -->
+  <div class="field"><label id="lazy_auth_label">Are you legally authorized to work in the country where this position is located, without the need for employer-sponsored work authorization? *</label>
+  <input id="lazy_auth" class="lazy" data-choices="Yes|No" role="combobox" aria-labelledby="lazy_auth_label" aria-expanded="false" aria-controls="lazy_auth-list" autocomplete="off" readonly required placeholder="Select...">
+  <ul id="lazy_auth-list" role="listbox" hidden></ul></div>
+  <div class="field"><label id="lazy_region_label">Which country are you currently based in? *</label>
+  <input id="lazy_region" class="lazy" data-choices="Europe|Asia|North America|South America|Africa|Oceania" role="combobox" aria-labelledby="lazy_region_label" aria-expanded="false" aria-controls="lazy_region-list" autocomplete="off" readonly required placeholder="Select...">
+  <ul id="lazy_region-list" role="listbox" hidden></ul></div>
+  <!-- Muck Rack (the user, 2026-12-02): the only choice shows, yet "This field is required" stays until it is picked. -->
+  <div class="field"><label id="gdpr_ack_label">GDPR Acknowledgement: *</label>
+  <input id="gdpr_ack" class="lazy" data-choices="I acknowledge/accept" role="combobox" aria-labelledby="gdpr_ack_label" aria-expanded="false" aria-controls="gdpr_ack-list" aria-invalid="true" autocomplete="off" readonly required value="I acknowledge/accept">
+  <ul id="gdpr_ack-list" role="listbox" hidden></ul>
+  <div class="error" id="gdpr_ack-error">This field is required.</div></div>
   <button type="submit">Submit Application</button>
 </form>
+<script>
+  // Its error goes only when the choice is picked.
+  document.getElementById('gdpr_ack').addEventListener('change', (event) => {
+    event.target.setAttribute('aria-invalid', 'false');
+    document.getElementById('gdpr_ack-error').textContent = '';
+    window.__gdprPicked = true;
+  });
+  for (const box of document.querySelectorAll('input.lazy')) {
+    const list = document.getElementById(box.id + '-list');
+    const open = () => {
+      if (!list.children.length) list.innerHTML = box.dataset.choices.split('|').map((choice) => '<li role="option">' + choice + '</li>').join('');
+      for (const li of list.querySelectorAll('li')) li.onmousedown = (e) => { e.preventDefault(); box.value = li.textContent; list.hidden = true; box.setAttribute('aria-expanded', 'false'); box.dispatchEvent(new Event('change', { bubbles: true })); };
+      list.hidden = false;
+      box.setAttribute('aria-expanded', 'true');
+    };
+    box.addEventListener('focus', open);
+    box.addEventListener('click', open);
+    box.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') open(); if (e.key === 'Escape') { list.hidden = true; box.setAttribute('aria-expanded', 'false'); } });
+    box.addEventListener('blur', () => { list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+  }
+</script>
 <script>
   // The page empties Hispanic/Latino well after the first answer goes in (it draws its survey again), when
   // betaR's own passes (and altv's) are over.
@@ -760,6 +793,8 @@ const WD_DONE = (company) =>
   page(`Application Submitted — ${company}`, '<h1>Application Submitted</h1><p>You have successfully applied. We will review your application.</p>');
 
 export function startFake() {
+  /** control.failLookup: romva.space's job list fails (the page's job can't be looked up). */
+  const control = { failLookup: false };
   const bids = new Map(
     [
       ['11111111-1111-4111-8111-111111111111', 101, 'Acme Robotics', 'Software Engineer', '/jobs/1'],
@@ -853,6 +888,7 @@ export function startFake() {
           .map((b) => ({ bidId: b.id, number: b.number, company: b.company, role: b.role, jobUrl: urlOf(b) }));
         return json(res, 200, { jobs });
       }
+      if (control.failLookup && (path === '/api/auto-make/apply/all' || path === '/api/bids')) return json(res, 500, { error: { message: 'romva.space is busy' } });
       if (path === '/api/auto-make/apply/all') {
         return json(res, 200, { jobs: [...bids.values()].map((b) => ({ bidId: b.id, number: b.number, company: b.company, role: b.role, jobUrl: urlOf(b), status: b.status, createdAt: b.createdAt })) });
       }
@@ -1093,7 +1129,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
+      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, control, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
     });
   });
 }

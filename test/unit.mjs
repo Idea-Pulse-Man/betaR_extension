@@ -196,10 +196,16 @@ assert.equal(value({ question: 'What country are you currently based?', element:
 assert.equal(value({ question: 'If you were to receive an offer, how much notice would you need to give to your current employer?', element: 'text' }), '2 weeks', 'the notice period, never the company');
 assert.equal(value({ question: 'Non-Disclosure Agreement', element: 'dropdown', options: ['I Agree'] }), 'I Agree');
 assert.match(String(value({ question: 'Non-Disclosure Agreement', element: 'dropdown', options: [] })), /^(Yes|I Agree)$/, 'its choices not read yet (they load when the list opens)');
+// The user's screenshot (2026-12-02): a work question that names "the country where this position is located",
+// its Yes / No not read yet, is never answered with a country.
+assert.notEqual(value({ question: 'Are you legally authorized to work in the country where this position is located, without the need for employer-sponsored work authorization?', element: 'dropdown', answerStyle: 'one option label', options: [] }), 'United States');
+assert.equal(value({ question: 'Which country are you currently based in?', element: 'dropdown', options: ['Europe', 'Asia', 'North America', 'Africa'] }), 'North America');
 // The user's screenshots (2026-12-02): "Electronic Signature" → I consent; "Data Protection Act" → I agree.
 assert.equal(value({ question: 'Electronic Signature', element: 'dropdown', options: ['I consent'] }), 'I consent');
 assert.equal(value({ question: 'Electronic Signature', element: 'dropdown', options: [] }), 'I consent', 'its choices not read yet');
 assert.equal(value({ question: 'Data Protection Act', element: 'dropdown', options: ['I agree'] }), 'I agree');
+assert.equal(value({ question: 'GDPR Acknowledgement:', element: 'dropdown', options: ['I acknowledge/accept'] }), 'I acknowledge/accept', 'Muck Rack: the only choice agrees');
+assert.equal(value({ question: 'GDPR Acknowledgement:', element: 'dropdown', options: [] }), 'I consent', 'its choice not read yet: agreeing (alternatives hold "I acknowledge", "I accept")');
 assert.equal(value({ question: 'Electronic Signature', element: 'text' }), 'Jordan Tester', 'a signature box: the full name');
 assert.notEqual(value({ question: 'Electronic Signature Date', element: 'text' }), 'Jordan Tester', 'the date beside it is a date');
 assert.equal(value({ question: 'Do you have working rights?', ...yn }), 'Yes');
