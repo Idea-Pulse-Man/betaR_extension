@@ -344,6 +344,14 @@
     if (choice && options.length >= 1 && options.length <= 2 && options.every((o) => AGREES.test(String(o).trim())) && !isMarketingOptIn(question)) {
       return answer(options[0], 'onlyAgree', ['I Agree', 'I agree', 'Yes']);
     }
+    // "Electronic Signature" / "Data Protection Act" lists (the user, 2026-12-02: "I consent", "I agree"), even
+    // before their choices are read: the agreeing one. A signature box to type in: the full name.
+    const SIGNATURE_Q = /^(electronic|e-?|digital) ?signature\b|^signature\b|^data protection( act)?\b|^(gdpr|data processing) consent\b/;
+    if (SIGNATURE_Q.test(q) && !/\bdate\b/.test(q) && !isMarketingOptIn(question)) {
+      if (choice && !yesNo && !options.length) return answer('I consent', 'signatureConsent', ['I agree', 'I Agree', 'I accept', 'I acknowledge', 'I confirm', 'Yes']);
+      const fullName = String(profile?.full_name || '').trim();
+      if (textBox && fullName && !/^data protection|consent/.test(q)) return answer(fullName, 'signatureName');
+    }
     // "How much notice would you need to give to your current employer?": the notice period (not the employer's name).
     if (!yesNo && /how much notice|notice (would|do|will) you (need|have|require|give)|notice (to|required by) (your )?(current )?employer|how (long|much time)[^?]{0,40}\bnotice\b/.test(q)) {
       const notice = text(qa.noticePeriod) || '2 weeks';

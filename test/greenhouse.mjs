@@ -26,6 +26,8 @@ const puppeteer = require(process.env.PUPPETEER_CORE || path.resolve(extension, 
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SHOTS = process.env.SHOTS || tmpdir();
 const JOB = process.argv[2] || 'https://job-boards.greenhouse.io/stripe/jobs/8172510';
+/** A company's own page (JFrog's join.jfrog.com) is found by its host. */
+const JOB_HOST = new URL(JOB).hostname;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const FAIL_GPT = Boolean(process.env.FAIL_GPT);
 /** FAKE_CHATGPT=plain|fenced: a stand-in chatgpt.com page; betaR's real chatgpt.js asks it and reads its reply. */
@@ -69,11 +71,26 @@ const check = (ok, what) => {
 /** Greenhouse's calls that would send something to the company (submitting, uploading files) are blocked. */
 const blocked = [];
 async function guard(page) {
+  // PAUSE_AT: the debugger is on from the start, so a page stuck in a loop can still be paused.
+  if (process.env.PAUSE_AT && !page.__debug) {
+    page.__debug = await page.createCDPSession();
+    await page.__debug.send('Debugger.enable');
+    page.__debug.on('Debugger.paused', (event) => {
+      console.log('PAUSED in:\n' + event.callFrames.slice(0, 15).map((frame) => `  ${frame.functionName || '(anon)'} ${frame.url.split('/').pop()}:${frame.location.lineNumber + 1}`).join('\n'));
+      page.__debug.send('Debugger.resume').catch(() => undefined);
+    });
+  }
+  // A page's alert / confirm stops it (nothing else runs there): logged and closed.
+  page.on('dialog', async (dialog) => {
+    console.log(`    [page] ${dialog.type()} dialog: ${dialog.message().slice(0, 160)}`);
+    await dialog.dismiss().catch(() => undefined);
+  });
   await page.setRequestInterception(true);
   page.on('request', (request) => {
     const url = request.url();
     // Greenhouse: anything sent (POST/PUT) to Greenhouse or to file storage — the application, the uploads.
-    const sends = request.method() !== 'GET' && /greenhouse\.io|amazonaws|storage\.googleapis/.test(url);
+    // A company's own form (JFrog): anything it sends to its own site too. Only the stand-in servers here get sent to.
+    const sends = request.method() !== 'GET' && (/greenhouse\.io|amazonaws|storage\.googleapis/.test(url) || !/^https?:\/\/(127\.0\.0\.1|localhost|www\.google\.com\/recaptcha|www\.recaptcha\.net)[:/]/.test(url));
     if (sends) {
       blocked.push(`${/upload|presign|s3|amazonaws/i.test(url) ? 'FileUpload ' : ''}${request.method()} ${url.slice(0, 80)}`);
       return request.abort();
@@ -113,11 +130,35 @@ try {
   check(opened?.ok === true, `Apply opened the Greenhouse job (${JSON.stringify(opened)})`);
   let job = null;
   for (let i = 0; i < 30 && !job; i++) {
-    job = (await browser.pages()).find((p) => p.url().includes('greenhouse.io'));
+    job = (await browser.pages()).find((p) => p.url().includes('greenhouse.io') || p.url().includes(JOB_HOST));
     if (!job) await sleep(500);
   }
   await job.setViewport({ width: 1280, height: 1000 });
   job.on('framenavigated', (frame) => { if (frame === job.mainFrame()) console.log('    [page] loaded again:', frame.url().slice(0, 90)); });
+  // PAUSE_AT=15000: the tab is paused then and its call stack printed (a page stuck in a loop).
+  if (process.env.PAUSE_AT) {
+    console.log('    debugger attached early:', Boolean(job.__debug));
+    await sleep(Number(process.env.PAUSE_AT));
+    await job.__debug?.send('Debugger.pause').catch((error) => console.log('pause:', error.message.slice(0, 60)));
+    await sleep(3000);
+  }
+  // PROFILE_CPU=1: where the tab's time goes for 20 s while betaR works (a page that stops answering).
+  if (process.env.PROFILE_CPU) {
+    const cdp = await job.createCDPSession();
+    await cdp.send('Profiler.enable');
+    await sleep(Number(process.env.PROFILE_AFTER || 8000));
+    await cdp.send('Profiler.start');
+    await sleep(20000);
+    const { profile } = await cdp.send('Profiler.stop');
+    const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+    const self = new Map();
+    profile.samples.forEach((sample, k) => {
+      const frame = byId.get(sample).callFrame;
+      const key = `${frame.functionName || '(anon)'} ${frame.url.split('/').pop()}:${frame.lineNumber + 1}`;
+      self.set(key, (self.get(key) || 0) + (profile.timeDeltas[k] || 0));
+    });
+    console.log('CPU (self time, 20 s):\n' + [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([key, us]) => `  ${(us / 1000).toFixed(0)}ms ${key}`).join('\n'));
+  }
   // Chrome's warnings on the page (the extensions page shows betaR's own as errors).
   const warnings = [];
   job.on('console', (message) => {
@@ -129,12 +170,12 @@ try {
 
   /** The Autofill's summary() or report() in the job tab (the content scripts' world). */
   const inTab = (what) =>
-    worker.evaluate(async (name) => {
-      const [tab] = await chrome.tabs.query({ url: '*://*.greenhouse.io/*' });
+    worker.evaluate(async (name, host) => {
+      const [tab] = await chrome.tabs.query({ url: ['*://*.greenhouse.io/*', `*://${host}/*`] });
       if (!tab) return null;
       const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [name], func: (n) => window.JobStrikeApplicationAutofill?.[n]?.() ?? null });
       return result?.result ?? null;
-    }, what);
+    }, what, JOB_HOST);
 
   // Wait for the fill and the ChatGPT question.
   let tasks = [];
@@ -213,7 +254,7 @@ try {
     const kept = await job.evaluate(() => [...document.querySelectorAll('textarea, input[type="text"]')].map((el) => el.value).filter((v) => /^(Stand-in answer|Fake ChatGPT)/.test(v)).length);
     check(kept === textAnswers, `the answers are still there 50 s later (${kept} of ${textAnswers})`);
   }
-  await job.screenshot({ path: path.join(SHOTS, 'betar-greenhouse-filled.png'), fullPage: true });
+  await job.screenshot({ path: path.join(SHOTS, 'betar-greenhouse-filled.png'), fullPage: !process.env.NO_FULL_SHOT }).catch((error) => console.log('    (no screenshot:', error.message.slice(0, 60) + ')'));
   console.log('Screenshot:', path.join(SHOTS, 'betar-greenhouse-filled.png'));
 
   const value = (re) => report.find((row) => re.test(row.q));
@@ -225,7 +266,7 @@ try {
   check(!asked.some((q) => /^x$|referred/i.test(q.question)), 'no X handle or referrer sent to ChatGPT');
   check(!asked.some((q) => /without (using )?ai/i.test(q.question)), 'no "without using AI" in what ChatGPT is sent');
   check(!asked.some((q) => /linkedin|github|website|portfolio|e-?mail|phone/i.test(q.question)), 'no links or contact details sent to ChatGPT');
-  const optionalOnForm = report.filter((row) => !row.required && row.status !== 'filled' && !/linkedin|github|website|portfolio|url|link|pronoun|referred|\bname\b/i.test(row.q) && !/^x$/i.test(row.q));
+  const optionalOnForm = report.filter((row) => !row.required && !['filled', 'skipped'].includes(row.status) && !/linkedin|github|website|portfolio|url|link|pronoun|referred|\bname\b/i.test(row.q) && !/^x$/i.test(row.q));
   if (optionalOnForm.length || asked.some((q) => !q.required)) check(asked.some((q) => !q.required) || !optionalOnForm.length, `optional questions sent to ChatGPT too (${asked.filter((q) => !q.required).length})`);
   const noAiEssay = report.find((row) => /convince us|wasn't generated by ai/i.test(row.q));
   if (noAiEssay) check(noAiEssay.status !== 'filled' || noAiEssay.from === 'chatgpt', `"convince us it wasn't generated by AI" is not a Yes/No (${noAiEssay.v || 'empty'} from ${noAiEssay.from || '-'})`);
@@ -282,6 +323,14 @@ Upload attempts (all blocked here): ${uploadTries}`);
   );
   console.log('\nRadio groups on the page:');
   for (const line of radios) console.log(`  ${line}`);
+  // select2 lists (JFrog): what their drawn boxes show; and number boxes (JFrog's phone).
+  const drawn = await job.evaluate(() => ({
+    select2: [...document.querySelectorAll('select.select2-hidden-accessible')].map((select) => `${select.name}: ${select.nextElementSibling?.querySelector('.select2-selection__rendered')?.textContent.trim() || '?'}`),
+    numbers: [...document.querySelectorAll('input[type=number]')].map((input) => `${input.name}: ${input.value}`),
+  }));
+  if (drawn.select2.length || drawn.numbers.length) console.log('\nShown on the page:', JSON.stringify(drawn));
+  if (drawn.select2.length) check(drawn.select2.every((line) => !/: (\?|please select)$/i.test(line)), `select2 lists show the choice (${drawn.select2.join(' · ')})`);
+  if (drawn.numbers.some((line) => /^phone:/i.test(line))) check(drawn.numbers.some((line) => /^phone: \d{10}$/.test(line)), `a phone in a number box: its 10 digits (${drawn.numbers.join(' · ')})`);
   const noneRadio = radios.filter((line) => /\(none picked\)/.test(line) && !/referred/i.test(line));
   check(!noneRadio.length, `every radio group has a choice on the page (${noneRadio.length ? noneRadio.join(' | ') : 'all'})`);
   // The Profile's own education (fake-romva PROFILE_DETAIL: Michigan, April 2012 – April 2016), when the form asks.

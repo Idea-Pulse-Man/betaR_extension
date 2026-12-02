@@ -20,6 +20,25 @@
   /** File-type help under a drop zone (Workday "Autofill with Resume"), not the field's name. */
   const FILE_FORMAT_HELP = /upload either\b|file types?\b|\b\d+\s*MB\s*max\b|\.(pdf|docx?|txt|html)\b.*\.(pdf|docx?|txt|html)\b/i;
   const PLACEHOLDER_OPTION = /^(select|choose|please select|--|-+\s*no answer|no answer$|none selected)/i;
+
+  /**
+   * A plain list with no empty first choice shows its first choice before anyone picks (Skillsoft,
+   * 2026-12-02: Gender "Decline To Self Identify", "Are you a current employee of Skillsoft?" Yes). That
+   * isn't an answer: the list counts as empty until a choice is picked (a change: you, betaR or altv) or
+   * the page itself marks one as chosen (selected in its HTML).
+   */
+  const pickedLists = new WeakSet();
+  const notePicked = (event) => {
+    const target = event.composedPath?.()[0] || event.target;
+    if (target?.tagName === "SELECT") pickedLists.add(target);
+  };
+  document.addEventListener("change", notePicked, true);
+  document.addEventListener("input", notePicked, true);
+  function untouchedFirst(select) {
+    if (select?.tagName !== "SELECT" || select.multiple || select.selectedIndex !== 0 || select.options.length < 2) return false;
+    if (pickedLists.has(select)) return false;
+    return ![...select.options].some((option) => option.defaultSelected);
+  }
   const LABELISH = "label, legend, [class*='label' i], [class*='question' i], [id$='-label'], [id$='_label'], h3, h4, h5";
   /** What a label's own words leave out: the controls, options and screen-reader extras inside it. */
   const NOT_LABEL_TEXT = "input, textarea, select, button, fieldset, [role='radiogroup'], [role='group'], [role='listbox'], [role='option'], [role='combobox'], [role='radio'], [role='checkbox'], ul, ol, svg, style, script, [data-testid='screen-reader-only'], .visually-hidden, [aria-live]";
@@ -219,6 +238,10 @@
 
   function ignored(el, profile) {
     if (el.closest("#betar-application-autofill, #jobmach-application-autofill, #jobstrike-application-autofill")) return true;
+    // select2 (JFrog, 2026-12-02): the list is the hidden <select> just before its drawn box, read and filled
+    // as a plain list. The drawn box is labelled by the choice it shows ("Asian"), never the question.
+    const select2 = el.closest?.(".select2-container");
+    if (select2 && select2.previousElementSibling?.tagName === "SELECT") return true;
     // Workable / jobs.workable.com site chrome: Hotjar Feedback tab ("How was your experience…?"),
     // not the job application. Its <form class="hj-survey-…"> must never be filled.
     if (el.closest("[class*='hj-survey' i]") || /feedback\s*[-–—]\s*show survey/i.test(el.getAttribute("aria-label") || "")) {
@@ -255,7 +278,9 @@
     if (HONEYPOT_WORDING.test(said)) return true;
     const name = `${el.getAttribute("name") || ""} ${el.getAttribute("id") || ""}`;
     if (IGNORED_NAME.test(name.trim()) || name.split(/\s+/).some((part) => IGNORED_NAME.test(part))) return true;
-    if (el.getAttribute("aria-hidden") === "true" && type !== "file") return true;
+    // A select2 list's own <select> is hidden from screen readers (its drawn box is skipped instead, above).
+    const select2List = tag === "SELECT" && el.classList?.contains("select2-hidden-accessible");
+    if (el.getAttribute("aria-hidden") === "true" && type !== "file" && !select2List) return true;
     // ITI flag/search list belongs to the phone field. Greenhouse's react-select dial
     // (.phone-input__country #country) stays visible so Autofill can set "United States +1".
     if (el.closest(".iti__country-container, .iti__dropdown-content, [data-testid='phone_number-code']")) return true;
@@ -666,9 +691,20 @@
   /** Company careers pages that host Greenhouse's board in #grnhse_iframe (cross-origin). */
   function hasGreenhouseEmbed(doc) {
     if (!doc?.querySelector) return false;
-    if (doc.querySelector("#grnhse_iframe, #grnhse_app, iframe[src*='greenhouse.io/embed']")) return true;
+    if (doc.querySelector("#grnhse_iframe, iframe[src*='greenhouse.io/embed']")) return true;
     const href = doc.location?.href || "";
-    return /[?&]gh_jid=\d+/i.test(href) || /greenhouse\.io\/embed\/job_app/i.test(href);
+    const hinted = Boolean(doc.querySelector("#grnhse_app")) || /[?&]gh_jid=\d+/i.test(href) || /greenhouse\.io\/embed\/job_app/i.test(href);
+    // Only a hint (gh_jid in the address, the board's empty holder): a page with its own application form
+    // (JFrog, the user 2026-12-02: its own form sent to Greenhouse, "?gh_jid=…" in the address) is the
+    // application itself, read and filled here.
+    return hinted && !ownApplicationForm(doc);
+  }
+
+  /** The page holds an application form of its own: a Resume upload and an email box. */
+  function ownApplicationForm(doc) {
+    const root = doc.body || doc.documentElement;
+    if (!root?.querySelector) return false;
+    return Boolean(root.querySelector("input[type='file']") && root.querySelector("input[type='email'], input[name*='email' i], input[autocomplete='email']"));
   }
 
   function looksLikeApplicationDoc(doc) {
@@ -1035,7 +1071,7 @@
               currentValue:
                 tagName === "SELECT"
                   ? // Breezy's pay period starts on "Hourly" by itself: not an answer.
-                    PLACEHOLDER_OPTION.test(textOf(el.selectedOptions?.[0])) || (el.matches("select[ng-model$='salary.period']") && el.classList.contains("ng-pristine"))
+                    PLACEHOLDER_OPTION.test(textOf(el.selectedOptions?.[0])) || (el.matches("select[ng-model$='salary.period']") && el.classList.contains("ng-pristine")) || untouchedFirst(el)
                     ? ""
                     : textOf(el.selectedOptions?.[0])
                   : comboValue(el),
@@ -1432,6 +1468,7 @@
     comboValue,
     comboValues,
     isMultiCombo,
+    untouchedFirst,
     isVisible,
     workdayJobApiUrl,
     workdayStepLabel,

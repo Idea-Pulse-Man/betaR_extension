@@ -1863,6 +1863,8 @@
       alternatives: answer?.alternatives || [],
       age: typeof answer?.age === "number" ? answer.age : undefined,
       searches: Array.isArray(answer?.searches) ? answer.searches : undefined,
+      // The Profile's phone, whatever box it goes in (JFrog's phone is a number box).
+      phone: answer?.key === "phone" || undefined,
       questions: state.questions,
     });
   }
@@ -2165,12 +2167,22 @@
     if (profile && window.BetarRules?.answer?.(question, profile, { questions: state.questions, job: state.source?.job })?.leave) return false;
     return true;
   }
+  /**
+   * The Profile's own details (phone, email, names, links, address): when the site didn't take them they are
+   * left for you, never made up by ChatGPT (JFrog, 2026-12-02: the phone's number box was sent to ChatGPT).
+   */
+  const OWN_KEYS = /^(phone|email|firstName|lastName|fullName|preferredName|middleName|linkedin|github|website|twitter|portfolio|address|city|zip|zipCode|postalCode)$/i;
+  const ownDetail = (question) => {
+    const found = answerFor(question);
+    return found?.source === "profile" && OWN_KEYS.test(String(found.key || ""));
+  };
   /** Questions ChatGPT answers by itself (like altv): every required one and the optional ones it may answer, never puzzles. */
   function leftToAsk(list = state.questions) {
     return list.filter(
       (question) =>
         askableKind(question) &&
         !isPuzzle(question) &&
+        !ownDetail(question) &&
         (question.required || optionalToAsk(question)) &&
         !onPage(question) &&
         answerFor(question)?.source !== "you",
@@ -3664,7 +3676,18 @@
         state.results[question.id] = { status: "skipped", reason: "already filled" };
       }
     }
-    return added;
+    // "Already filled" that shows nothing now (Skillsoft, the user 2026-12-02: Gender and Hispanic/Latino
+    // read as filled, then the page emptied them — the rows said "Already filled" over "Select…"): no longer
+    // trusted. They count as new, so the Profile's answer goes in (pickUpRevealed) like any other field.
+    const lost = fresh.filter((question) => {
+      if (added.includes(question) || question.element === "file" || String(question.currentValue || "").trim()) return false;
+      return state.prefilled.has(question.id) || state.results[question.id]?.reason === "already filled";
+    });
+    for (const question of lost) {
+      state.prefilled.delete(question.id);
+      delete state.results[question.id];
+    }
+    return [...added, ...lost];
   }
 
   /**
@@ -3806,6 +3829,33 @@
     void saveAnswersForJob();
     const blank = asked > answered.length ? ` ChatGPT left ${asked - answered.length} blank.` : "";
     setStatus(`${fillSummary()}.${blank} Review the rows, then submit on the site.`);
+    void putBackEmptiedLater();
+  }
+
+  /**
+   * Looks again 3, 8, 15 and 30 s after Autofill is done (Skillsoft, the user 2026-12-02: the page emptied
+   * Gender and Hispanic/Latino after betaR had finished): rows that were "already filled" and now show
+   * nothing, or questions that appeared since, get the Profile's answer. Nothing you filled or typed is
+   * changed, and each emptied row is put back once at most (a box you empty on purpose stays empty after).
+   */
+  async function putBackEmptiedLater() {
+    const gen = state.runGen;
+    state.putBackKeys ??= new Set();
+    let waited = 0;
+    for (const at of [3000, 8000, 15000, 30000]) {
+      await sleep(at - waited);
+      waited = at;
+      if (retired || gen !== state.runGen) return;
+      if (state.running || state.filling || state.waiting) continue;
+      const keyOfRow = (question) => `${question.question}|${question.element}`;
+      const before = new Set(state.questions.filter((question) => onPage(question) && !state.putBackKeys.has(keyOfRow(question))).map(keyOfRow));
+      const picked = await pickUpRevealed({ ask: false });
+      const put = picked.filter((question) => state.results[question.id]?.status === "filled" && before.has(keyOfRow(question)));
+      put.forEach((question) => state.putBackKeys.add(keyOfRow(question)));
+      if (!picked.length) continue;
+      renderList();
+      if (put.length) setStatus(`${fillSummary()}. ${put.length} field${put.length === 1 ? "" : "s"} the page emptied after Autofill ${put.length === 1 ? "was" : "were"} filled again. Review the rows, then submit on the site.`);
+    }
   }
 
   /**
@@ -4377,6 +4427,7 @@
       renderList();
       void saveAnswersForJob();
       setStatus(`${fillSummary()}.${importNote()} All ${required} required field${required === 1 ? " is" : "s are"} filled.${optionalNote}${noProfile} Review, then submit on the site.`);
+      void putBackEmptiedLater();
       return;
     }
     if (!matched?.ok) {

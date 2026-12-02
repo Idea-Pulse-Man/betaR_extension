@@ -485,6 +485,57 @@ JOB_PAGES['/zuora/24'] = page(
   <button type="submit">Submit Application</button>
 </form>`,
 );
+// Skillsoft (the user, 2026-12-02): plain lists with no "Select…" choice show their first choice before
+// anyone picks (Gender "Decline To Self Identify", "current employee?" Yes): not an answer. And a list that
+// shows an answer when betaR reads the page, then is emptied by the page (the rows said "Already filled"
+// over "Select…"): filled from the Profile after all.
+const plain = (list) => list.map((item, i) => `<option value="${list.length - i}">${item}</option>`).join('');
+JOB_PAGES['/skillsoft/25'] = page(
+  'Solutions Partner at Skillsoft',
+  `<h1>Solutions Partner</h1><form id="application" action="/skillsoft/25/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="employee">Are you a current employee Skillsoft? *</label><select id="employee" name="employee" required>${plain(['Yes', 'No'])}</select>
+  <label for="before">Have you previously worked at Skillsoft as an employee, intern, or contractor? *</label><select id="before" name="before" required>${plain(['Yes', 'No'])}</select>
+  <label for="veteran_status">Veteran Status</label><select id="veteran_status" name="veteran_status">${plain(["I don't wish to answer", 'I identify as one or more of the classifications of a protected veteran', 'I am not a protected veteran'])}</select>
+  <label for="gender">Gender</label><select id="gender" name="gender">${plain(['Decline To Self Identify', 'Female', 'Male'])}</select>
+  <label for="hispanic">Are you Hispanic/Latino?</label><select id="hispanic" name="hispanic"><option value="">Select…</option><option>Yes</option><option selected>No</option><option>Decline To Self Identify</option></select>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+  // The page empties Hispanic/Latino well after the first answer goes in (it draws its survey again), when
+  // betaR's own passes (and altv's) are over.
+  let reset = false;
+  document.getElementById('application').addEventListener('change', (event) => {
+    if (reset || event.target.id === 'hispanic') return;
+    reset = true;
+    setTimeout(() => { document.getElementById('hispanic').selectedIndex = 0; window.__emptied = true; }, Number(window.__emptyAfter || 12000));
+  });
+</script>`,
+);
+// JFrog (the user, 2026-12-02: "you don't get any field"): its own form sent to Greenhouse, "?gh_jid=…" in the
+// address (betaR took the page for a Greenhouse embed and read nothing); the phone a number box; the EEO lists
+// drawn by select2 (a hidden <select> + a box labelled by the choice it shows).
+const select2 = (name, label, list) => `<div class="form-group"><label for="${name}">${label}</label>
+  <select class="form-control select2-hidden-accessible" name="${name}" id="${name}" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;clip:rect(0 0 0 0);overflow:hidden;border:0;padding:0"><option value="">Please select</option>${list.map((item, i) => `<option value="${i + 1}">${item}</option>`).join('')}</select>
+  <span class="select2 select2-container"><span class="selection"><span class="select2-selection" role="combobox" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-labelledby="select2-${name}-container"><span class="select2-selection__rendered" id="select2-${name}-container" role="textbox" aria-readonly="true">Please select</span></span></span></span></div>`;
+JOB_PAGES['/jfrog/26'] = page(
+  'Professional Services DevOps Architect at JFrog',
+  `<h1>Professional Services DevOps Architect</h1><form id="job-form-2" class="job-form-2" action="/jfrog/26/submit" method="post" novalidate>
+  <label for="first_name">First Name*</label><input name="first_name" placeholder="Enter your first name" type="text" required>
+  <label for="email">Email*</label><input name="email" placeholder="Enter your email" type="email" required>
+  <label for="phone">Phone*</label><input name="phone" placeholder="Your phone number" type="number" required>
+  <label for="job_resume">Upload your CV</label><input type="file" id="job_resume" name="resume" required style="display:none">
+  ${select2('race', 'race', ['Decline To Self Identify', 'White', 'Asian'])}
+  ${select2('gender', 'gender', ['Decline To Self Identify', 'Female', 'Male'])}
+  <button type="submit">Submit</button>
+</form>
+<script>
+  // select2 draws the chosen choice in its box when the list changes.
+  for (const select of document.querySelectorAll('select.select2-hidden-accessible')) {
+    select.addEventListener('change', () => { document.getElementById('select2-' + select.id + '-container').textContent = select.selectedOptions[0].textContent; });
+  }
+</script>`,
+);
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
 JOB_PAGES['/sent/16'] = page(
   'Customer Success Manager, Mid-Market',

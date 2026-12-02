@@ -340,6 +340,26 @@ them apart.
     its section says CV / Résumé or it is the first upload box (Dropbox).
   - A code in one-character boxes (Dropbox's 5-box ZIP code) gets one character
     per box, not the whole value in each.
+- 2.6.5 (2026-12-02):
+  - **"Already filled" over an empty field** (Skillsoft: Gender and
+    Hispanic/Latino said "Already filled" but showed "Select…"): a row read as
+    filled that the page empties later is filled from the Profile. betaR looks
+    again 3, 8, 15 and 30 s after Autofill ends; each emptied row is put back
+    once.
+  - A plain list with no "Select…" choice shows its first choice before anyone
+    picks (Skillsoft: "Are you a current employee?" **Yes**, Gender "Decline To
+    Self Identify"). That is not an answer: betaR picks the Profile's.
+  - **JFrog**: "?gh_jid=…" in the address no longer means "Greenhouse form is
+    one step away" when the page has its own form (a Resume upload and an email
+    box). The form is read and filled there.
+  - select2 lists (JFrog's race / gender / veteran): the hidden list is filled;
+    its drawn box is never read as a question named after its choice.
+  - A phone in a number box: its 10 digits (2133492206). The Profile's own
+    details (phone, email, names, links) are never sent to ChatGPT when the site
+    rejects them: the row says Needs you.
+  - "Electronic Signature" list → **I consent**, even before its choices are
+    read; a signature text box → the full name. "Data Protection Act" → **I
+    agree** (altv 3.7.4 too).
 
 ## From altv (2.5.0)
 

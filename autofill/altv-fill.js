@@ -845,6 +845,10 @@
     if (/\b(were|are|have) you (been )?(being )?referred\b|\breferred by (an? |any )?(current |existing )?(employee|staff|team member|friend|someone)|employee referral\b/.test(d) && !/\bname\b|e-?mail|who referred/.test(d)) {
       return ['No', 'No, I was not referred'];
     }
+    // "Electronic Signature" / "Data Protection Act" lists (the user, 2026-12-02): "I consent" / "I agree".
+    if (/^(electronic|e-?|digital) ?signature\b|^signature\b|^data protection( act)?\b|^(gdpr|data processing) consent\b/.test(d) && !/\bdate\b/.test(d)) {
+      return ['I consent', 'I agree', 'I Agree', 'I accept', 'I acknowledge', 'I confirm', 'Yes'];
+    }
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
     // A U.S. citizen (fixedAnswer): always authorised to work. "What is the source of your right to work?"

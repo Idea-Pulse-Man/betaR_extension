@@ -32,6 +32,10 @@ const REDRAW = '23232323-2323-4232-8232-232323232323';
 fake.bids.set(REDRAW, { id: REDRAW, number: 123, company: 'Globex', role: 'Platform Engineer', path: '/redraw/23', status: 'Draft', createdAt: new Date().toISOString() });
 const ZUORA = '24242424-2424-4242-8242-242424242424';
 fake.bids.set(ZUORA, { id: ZUORA, number: 124, company: 'Zuora', role: 'Solutions Engineer', path: '/zuora/24', status: 'Draft', createdAt: new Date().toISOString() });
+const JFROG = '26262626-2626-4262-8262-262626262626';
+fake.bids.set(JFROG, { id: JFROG, number: 126, company: 'JFrog', role: 'Professional Services DevOps Architect', path: '/jfrog/26?gh_jid=26', status: 'Draft', createdAt: new Date().toISOString() });
+const SKILLSOFT = '25252525-2525-4252-8252-252525252525';
+fake.bids.set(SKILLSOFT, { id: SKILLSOFT, number: 125, company: 'Skillsoft', role: 'Solutions Partner', path: '/skillsoft/25', status: 'Draft', createdAt: new Date().toISOString() });
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -271,7 +275,65 @@ try {
   check(JSON.stringify(zuora?.job) === JSON.stringify(['Airbnb', 'Senior Software Engineer', 'April', '2021']) && zuora?.current === true, `Greenhouse Employment by its ids: the Resume's job, its start, Current role (${JSON.stringify(zuora?.job)} · ${zuora?.current})`);
   check(zuora?.retention === true && zuora?.demographic === true, `the GDPR consent boxes ticked (keep my data: ${zuora?.retention} · demographic data: ${zuora?.demographic})`);
 
-  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw|zuora/.test(p));
+  // ---- /skillsoft/25: plain lists showing their first choice unpicked; a list the page empties after it was read.
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), SKILLSOFT);
+  let ss = null;
+  for (let i = 0; i < 30 && !ss; i++) {
+    ss = (await browser.pages()).find((p) => p.url().includes('/skillsoft/25'));
+    if (!ss) await sleep(500);
+  }
+  const readSkillsoft = () =>
+    ss.evaluate(() => {
+      const shown = (id) => document.getElementById(id).selectedOptions[0]?.textContent || '';
+      return { name: document.getElementById('first_name').value, employee: shown('employee'), before: shown('before'), veteran: shown('veteran_status'), gender: shown('gender'), hispanic: shown('hispanic'), emptied: Boolean(window.__emptied) };
+    });
+  let skill = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    skill = await readSkillsoft().catch(() => null);
+    if (skill?.emptied && skill?.gender === 'Male' && skill?.hispanic === 'No' && skill?.employee === 'No') break;
+  }
+  await sleep(1500);
+  skill = (await readSkillsoft().catch(() => null)) || skill;
+  console.log('    skillsoft page:', JSON.stringify(skill));
+  check(skill?.employee === 'No' && skill?.before === 'No', `plain lists that show "Yes" before anyone picks: No for "current employee" / "worked here before" (${skill?.employee} · ${skill?.before})`);
+  check(skill?.gender === 'Male' && skill?.veteran === 'I am not a protected veteran', `Gender / Veteran lists that show their first choice unpicked: the Profile's answers (${skill?.gender} · ${skill?.veteran})`);
+  check(skill?.emptied && skill?.hispanic === 'No', `a list read as "already filled", then emptied by the page: filled again (${skill?.hispanic} · emptied ${skill?.emptied})`);
+
+  // ---- /jfrog/26?gh_jid=26: its own form (not a Greenhouse embed), a number box for the phone, select2 lists.
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), JFROG);
+  let jf = null;
+  for (let i = 0; i < 30 && !jf; i++) {
+    jf = (await browser.pages()).find((p) => p.url().includes('/jfrog/26'));
+    if (!jf) await sleep(500);
+  }
+  const readJfrog = () =>
+    jf.evaluate(() => ({
+      name: document.querySelector('[name=first_name]').value,
+      phone: document.querySelector('[name=phone]').value,
+      resume: document.getElementById('job_resume').files?.[0]?.name || '',
+      race: document.getElementById('select2-race-container').textContent,
+      gender: document.getElementById('select2-gender-container').textContent,
+    }));
+  let frog = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    frog = await readJfrog().catch(() => null);
+    if (frog?.name && frog?.phone && frog?.gender !== 'Please select' && frog?.race !== 'Please select') break;
+  }
+  await sleep(1500);
+  const frogRows = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/jfrog/26'));
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.JobStrikeApplicationAutofill?.report?.() ?? [] });
+    return r?.result ?? [];
+  });
+  console.log('    jfrog page:', JSON.stringify(frog), '· rows:', frogRows.map((row) => row.q).join(' | '));
+  check(frog?.name === 'Jordan' && /\.pdf$/i.test(frog?.resume || ''), `"?gh_jid=" in the address with the form on the page: read and filled (${frog?.name || 'nothing'} · ${frog?.resume || 'no Resume'})`);
+  check(/^\d{10}$/.test(frog?.phone || ''), `the phone in a number box: its 10 digits (${frog?.phone || 'empty'})`);
+  check(frog?.race === 'Asian' && frog?.gender === 'Male', `select2 lists: the Profile's choices, shown in their boxes (${frog?.race} · ${frog?.gender})`);
+  check(frogRows.some((row) => row.q === 'race') && !frogRows.some((row) => /^(asian|male|please select)$/i.test(String(row.q))), `a select2 box is never read as a question named after its choice (${frogRows.map((row) => row.q).join(' | ')})`);
+
+  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload|redraw|zuora|skillsoft|jfrog/.test(p));
   check(!sent.length, 'nothing submitted (both left for you)');
 } catch (error) {
   console.error(error);

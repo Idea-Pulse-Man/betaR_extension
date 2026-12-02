@@ -233,12 +233,13 @@
       text = isoDate(text);
       if (!text) return result("needs", `"${first(value)}" isn't a date`);
     }
+    const phone = options.answerStyle === "phone" || options.phone;
     if (type === "number") {
-      const digits = text.replace(/[^\d.-]/g, "");
+      // A phone in a number box (JFrog, 2026-12-02): its digits only, without the +1 ("2133492206").
+      let digits = phone ? text.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "") : text.replace(/[^\d.-]/g, "");
       if (!digits) return result("needs", `"${text}" isn't a number`);
       text = digits;
-    }
-    if (options.answerStyle === "phone" || options.phone) text = ripplingPhone(el, atsPhone(text, options.questions) || text);
+    } else if (phone) text = ripplingPhone(el, atsPhone(text, options.questions) || text);
     const max = el.maxLength > 0 && el.maxLength < 100000 ? el.maxLength : null;
     if (max) text = text.slice(0, max);
     if (current && !options.replace) return result("skipped", current === text ? "already this answer" : "already filled");
@@ -324,9 +325,19 @@
     const index = matchIndex(choices.map((option) => rawText(option)), first(value), options.alternatives);
     const option = index >= 0 ? choices[index] : null;
     const current = select.selectedOptions?.[0];
-    if (option && current === option) return result("skipped", "already this answer");
+    // The list's own first choice, never picked (Skillsoft): not an answer, so it is replaced.
+    const firstUnpicked = Boolean(scanApi().untouchedFirst?.(select));
+    if (option && current === option) {
+      // Already showing the answer only because it comes first: picked now, so the page has it too.
+      if (firstUnpicked) {
+        typed(select, option.value);
+        changed(select);
+        leave(select);
+      }
+      return result("skipped", "already this answer");
+    }
     // A real choice already showing is kept (as the scan reports it), except Breezy's untouched pay period.
-    const untouchedDefault = select.matches("select[ng-model$='salary.period']") && select.classList.contains("ng-pristine");
+    const untouchedDefault = (select.matches("select[ng-model$='salary.period']") && select.classList.contains("ng-pristine")) || firstUnpicked;
     if (current && !options.replace && choices.includes(current) && !untouchedDefault) return result("skipped", "already filled");
     if (!option) return result("needs", `no choice matches "${first(value)}"`);
     setValue(select, option.value);
