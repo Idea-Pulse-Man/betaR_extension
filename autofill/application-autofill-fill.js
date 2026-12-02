@@ -219,6 +219,51 @@
     return result("needs", "the site didn't keep the text");
   }
 
+  const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  /**
+   * A rich-text editor (altv's putRich): everything in it selected, then the text put in as the
+   * editor's own typing does (insertHTML, line by line; plain-text editors insertText), so the
+   * editor keeps it. A box already holding text is kept unless `replace`.
+   */
+  async function fillRich(key, value, options = {}) {
+    let doc = key.ownerDocument;
+    let body = key;
+    if (key.tagName === "IFRAME") {
+      try {
+        doc = key.contentDocument;
+        body = doc?.body || null;
+      } catch {
+        body = null;
+      }
+    }
+    if (!body || !doc) return result("needs", "the text editor could not be reached");
+    const text = Array.isArray(value) ? value.join(", ") : String(value);
+    const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
+    const current = flat(body.innerText);
+    if (current && !options.replace) return result("skipped", current === flat(text) ? "already this answer" : "already filled");
+    const view = doc.defaultView || window;
+    body.focus?.();
+    const selection = doc.getSelection();
+    const range = doc.createRange();
+    range.selectNodeContents(body);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    let ok = false;
+    try {
+      ok = key.getAttribute?.("contenteditable") === "plaintext-only" ? doc.execCommand("insertText", false, text) : doc.execCommand("insertHTML", false, text.split("\n").map(escapeHtml).join("<br>"));
+    } catch {
+      ok = false;
+    }
+    if (!ok || !flat(body.innerText)) body.innerHTML = text.split("\n").map(escapeHtml).join("<br>");
+    body.dispatchEvent(new view.InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    body.dispatchEvent(new view.Event("change", { bubbles: true }));
+    body.blur?.();
+    await wait(60);
+    const now = flat(body.innerText);
+    return now && now.includes(flat(text).slice(0, 40)) ? result("filled") : result("needs", "the text editor didn't keep the text");
+  }
+
   /**
    * A sign-up password: always replaced (Chrome's saved-password text may show in the box without
    * the page knowing), typed key by key like a person, then checked again once the page settles
@@ -1295,6 +1340,9 @@
           const year = inputs.find((node) => /year/i.test(`${node.getAttribute("data-input") || ""} ${node.getAttribute("data-testid") || ""}`));
           if (month && day && year) return await fillDateParts(month, day, year, value);
           const input = inputs.find((node) => node.tagName === "INPUT" || node.tagName === "TEXTAREA");
+          // A rich-text editor (contenteditable, or an editor in its own frame): altv's putRich.
+          const editor = !input && nodes.find((node) => node.tagName === "IFRAME" || node.isContentEditable);
+          if (editor) return await fillRich(editor, value, options);
           if (input?.closest?.("[data-testid='location']")) return await fillPlace(input, value, options);
           const textOptions =
             question.answerStyle === "phone"

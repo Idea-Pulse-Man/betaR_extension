@@ -27,6 +27,7 @@ import { api, within } from './romva.js';
 import { localAnswers } from './answers.js';
 import { applyPicks, cleanAnswer, docFromLocal, effectiveAnswers, normalizeDoc, questionKey, reviewClash, studyInto, summarize } from './defaults-doc.js';
 import { personalFromProfile, SITE_IDS } from './site-forms.js';
+import { isTechQuestion } from './study.js';
 
 const KEY = 'sharedDefaults';
 /** A copy older than this is loaded again (and before each auto-apply job). */
@@ -304,10 +305,10 @@ export async function study(profileId, { siteId, scope, items }) {
     const copy = await readCopy(profileId);
     const now = workingDoc(copy, await localAnswers(profileId));
     const made = studyInto(now, { siteId, scope, items });
-    if (!made.added && !made.updated) return { added: 0, updated: 0, saved: 'sent', error: '' };
+    if (!made.added && !made.updated) return { added: 0, updated: 0, tech: made.tech, saved: 'sent', error: '' };
     const after = await saveNow(profileId, made.doc, now, made.summary);
     const saved = after.conflict ? 'clash' : after.pending ? 'waiting' : 'sent';
-    return { added: made.added, updated: made.updated, saved, error: after.error || '' };
+    return { added: made.added, updated: made.updated, tech: made.tech, saved, error: after.error || '' };
   });
   if (scope === 'all' && (result.added || result.updated)) {
     const keys = new Set((items ?? []).map((item) => questionKey(item?.question)).filter(Boolean));
@@ -370,7 +371,8 @@ export function addSaved(profileId, { question, answer, site = '' }) {
   return locked(profileId, async () => {
     const copy = await readCopy(profileId);
     const entry = { question: text(question).slice(0, 600), answer: cleanAnswer(answer), site: text(site).slice(0, 40) };
-    if (!entry.question) return copy;
+    // A technical question is never saved (the user, 2026-12-01): ChatGPT answers it for each job.
+    if (!entry.question || isTechQuestion(entry.question)) return copy;
     const same = (item) => questionKey(item.question) === questionKey(entry.question);
     try {
       const row = await api(path(profileId, '/apply-defaults/saved'), { method: 'POST', body: { ...entry, computer: await computerName() } });

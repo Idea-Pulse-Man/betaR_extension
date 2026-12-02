@@ -28,6 +28,12 @@ export const SITES = [
   { id: 'jobvite', name: 'Jobvite', hosts: ['jobvite.com'], note: 'jobs.jobvite.com · one page' },
   { id: 'taleo', name: 'Taleo', hosts: ['taleo.net'], note: 'taleo.net · an account · many pages' },
   { id: 'successfactors', name: 'SuccessFactors', hosts: ['successfactors.com', 'successfactors.eu', 'sapsf.com', 'sapsf.eu'], note: 'successfactors.com · an account' },
+  // From the forms survey (2026-12-01): job sites common in romva's applications whose forms were read.
+  { id: 'rippling', name: 'Rippling', hosts: ['rippling.com', 'rippling-ats.com'], note: 'ats.rippling.com · one page' },
+  { id: 'jazzhr', name: 'JazzHR', hosts: ['applytojob.com', 'jazzhr.com', 'jazz.co'], note: '<company>.applytojob.com · one page' },
+  { id: 'breezy', name: 'Breezy', hosts: ['breezy.hr'], note: '<company>.breezy.hr · one page' },
+  { id: 'dayforce', name: 'Dayforce', hosts: ['dayforcehcm.com'], note: 'jobs.dayforcehcm.com · an account or a guest form · Ant Design lists' },
+  { id: 'paylocity', name: 'Paylocity', hosts: ['paylocity.com'], note: 'recruiting.paylocity.com · one long page' },
   { id: 'other', name: 'Other sites', hosts: [], note: 'any other form: the common answers first, then ChatGPT' },
 ];
 
@@ -70,6 +76,8 @@ export const PERSONAL_FIELDS = [
   { key: 'linkedin', label: 'LinkedIn' },
   { key: 'github', label: 'GitHub', optional: true },
   { key: 'website', label: 'Portfolio / website', optional: true },
+  { key: 'twitter', label: 'X / Twitter', optional: true, hint: 'Only a field that asks for X / Twitter gets it' },
+  { key: 'facebook', label: 'Facebook', optional: true, hint: 'Only a field that asks for Facebook gets it' },
   { key: 'currentCompany', label: 'Current company', optional: true, hint: "Empty: the Profile's current job on romva.space (never another company from a tailored Resume)" },
 ];
 
@@ -137,8 +145,8 @@ export const DEFAULT_QA = [
   { id: 'appliedBefore', question: 'Have you applied to this company before?', answer: 'No', options: YES_NO, yesNo: true, match: String.raw`(have|did) you (ever )?(previously )?appl(y|ied) (to|for|with|at)|applied (here|to (this|our) company|with us)( before| previously)?|previously applied` },
   { id: 'terminated', question: 'Have you ever been dismissed or asked to resign from a job?', answer: '', options: YES_NO, yesNo: true, match: String.raw`(have|were) you (ever )?(been )?(terminated|dismissed|fired|discharged|let go|asked to resign)` },
   { id: 'conflictOfInterest', question: 'Do you have a conflict of interest or an outside business activity?', answer: '', options: YES_NO, yesNo: true, match: String.raw`conflicts? of interest|outside (business|employment) (activit|interest)` },
-  { id: 'essentialFunctions', question: 'Can you perform the essential functions of the job, with or without reasonable accommodation?', answer: '', options: YES_NO, yesNo: true, match: String.raw`essential (job )?functions|with or without (a )?(reasonable )?accommodation` },
-  { id: 'militaryService', question: 'Have you served in the U.S. military?', answer: '', options: YES_NO, yesNo: true, match: String.raw`(served|serving|service) in the (u\.?s\.? )?(armed forces|military)|military service|currently serving` },
+  { id: 'essentialFunctions', question: 'Can you perform the essential functions of the job, with or without reasonable accommodation?', answer: 'Yes', options: YES_NO, yesNo: true, match: String.raw`essential (job )?functions|with or without (a )?(reasonable )?accommodation` },
+  { id: 'militaryService', question: 'Have you served in the U.S. military?', answer: 'No', options: YES_NO, yesNo: true, match: String.raw`(served|serving|service) in the (u\.?s\.? )?(armed forces|military)|military service|currently serving` },
   { id: 'militarySpouse', question: 'Are you a military spouse or dependent?', answer: '', options: YES_NO, yesNo: true, match: String.raw`military (spouse|dependent|family member)|spouse of (a|an) (service member|military)` },
   { id: 'governmentOfficial', question: 'Are you (or a relative) a government official or employee?', answer: '', options: YES_NO, yesNo: true, match: String.raw`government (official|employee|entity)|public official|foreign official|politically exposed` },
   { id: 'nda', question: 'Are you willing to sign a non-disclosure (confidentiality) agreement?', answer: '', options: YES_NO, yesNo: true, match: String.raw`non[- ]?disclosure|confidentiality agreement|\bnda\b` },
@@ -321,6 +329,130 @@ export const FORMS = {
     { title: '1 · Account', rows: [p('Email', 'email'), PASSWORD] },
     { title: '2 · Candidate profile', rows: [p('First Name', 'firstName'), p('Last Name', 'lastName'), p('Cell Phone', 'phone'), p('City', 'city'), RESUME] },
     { title: '3 · Questions', rows: [...auth(), c('Desired salary', 'questions.desiredSalary', SALARY_NOTE)] },
+  ],
+  // The five below were written from the forms survey (2026-12-01: 22 Rippling, 3 JazzHR, 3 Breezy, 1 Paylocity form read).
+  rippling: [
+    {
+      title: 'Application',
+      rows: [
+        RESUME,
+        app('Cover letter', 'Each application: its cover letter PDF'),
+        p('First name', 'firstName'),
+        p('Last name', 'lastName'),
+        p('Email', 'email'),
+        p('Phone number', 'phone'),
+        p('Location', 'location'),
+        app('Current company', "The Profile's real current job (never a tailored Resume's first company)"),
+        app('Pronouns', "From the Profile's gender (He/Him/His)"),
+        q('Check yes or no to indicate your agreement to receive text messages', 'sms'),
+        gpt('Any other question'),
+      ],
+    },
+    { title: 'Voluntary self-identification', rows: [c('Gender', 'eeo.gender'), c('Are you Hispanic/Latino?', 'eeo.hispanicLatino'), c('Please identify your race', 'eeo.race'), c('Veteran status', 'eeo.veteran')] },
+    { title: 'Not questions', rows: [app('All departments / All job types / All locations / Display language', 'The job board’s own filters: left alone')] },
+  ],
+  jazzhr: [
+    {
+      title: 'Application',
+      rows: [
+        p('First Name', 'firstName'),
+        p('Last Name', 'lastName'),
+        p('Email Address', 'email'),
+        p('Phone', 'phone'),
+        p('Address', 'address'),
+        p('City', 'city'),
+        p('State/Province', 'state'),
+        p('Postal', 'zipCode'),
+        RESUME,
+        p('LinkedIn Profile URL', 'linkedin'),
+        p('Website, Blog or Portfolio', 'website'),
+      ],
+    },
+    {
+      title: 'Questions',
+      rows: [
+        app("What's your citizenship / employment eligibility?", 'The U.S. citizen option'),
+        c('Desired salary', 'questions.desiredSalary', SALARY_NOTE),
+        c('Are you 18 years of age or older?', 'questions.over18'),
+        app('Earliest start date?', 'Tomorrow (the next Monday from Thursday to Sunday)'),
+        gpt('In 150 characters or fewer, tell us what makes you unique', 'ChatGPT, within the length asked'),
+      ],
+    },
+  ],
+  breezy: [
+    {
+      title: 'Application',
+      rows: [
+        RESUME,
+        app('Full Name', "The Profile's full name"),
+        p('Email Address', 'email'),
+        p('Phone Number', 'phone'),
+        app('By providing your phone number you agree to receive information… (SMS)', 'Ticked'),
+        p('Address', 'address'),
+        app('Cover Letter (a text box)', 'Each application: its cover letter text'),
+      ],
+    },
+    {
+      title: 'Questions',
+      rows: [
+        ...auth(),
+        app('Desired Salary · currency · period', 'The salary (posted range’s middle, else the common answer), USD, yearly'),
+        c('How did you learn about this job opening?', 'questions.howDidYouHear'),
+        app('We operate on Eastern Standard Time (EST) hours…', 'Yes (US business hours)'),
+        app('If offered the position, can you provide documentation that you are eligible to work?', 'Yes'),
+        gpt('Experience summary and any other question'),
+      ],
+    },
+  ],
+  dayforce: [
+    { title: '1 · Sign in or apply as a guest', rows: [p('Email', 'email'), PASSWORD] },
+    {
+      title: '2 · Personal Information',
+      rows: [
+        p('First Name', 'firstName'),
+        p('Last Name', 'lastName'),
+        app('Mobile Phone Number (code: us +1)', 'The Profile’s phone without +1, its code list set to us +1'),
+        app('Home Phone Number', 'Left empty (the Profile’s phone is a mobile)'),
+        app('Preferred Contact Method', 'Email'),
+        p('Country', 'country'),
+        p('State/Province', 'state'),
+        c('How did you hear about this job?', 'questions.howDidYouHear', 'Indeed (Jobright when the list has it)'),
+      ],
+    },
+    { title: '3 · Questions', rows: [...auth(), gpt('Any other question')] },
+  ],
+  paylocity: [
+    {
+      title: 'Application',
+      rows: [
+        RESUME,
+        p('First Name', 'firstName'),
+        p('Last Name', 'lastName'),
+        app('Middle Name', "The Profile's, else left empty"),
+        p('Preferred First Name', 'preferredName'),
+        p('Email Address', 'email'),
+        p('Mobile Number', 'phone'),
+        q('We may use SMS during the hiring process. Do you give us permission?', 'sms'),
+        p('Address Line 1', 'address'),
+        app('Address Line 2', 'Left empty'),
+        p('City', 'city'),
+        app('County', "The Profile's county, else ChatGPT"),
+        p('State', 'state'),
+        p('Zip Code', 'zipCode'),
+      ],
+    },
+    {
+      title: 'Questions',
+      rows: [
+        app('Available to Start', 'Tomorrow (the next Monday from Thursday to Sunday)'),
+        p('LinkedIn Profile URL', 'linkedin'),
+        c('Desired Salary', 'questions.desiredSalary', SALARY_NOTE),
+        c('How did you hear about us?', 'questions.howDidYouHear'),
+        app('Referred By', 'Left empty (nobody referred you)'),
+        c('Have you worked with us before?', 'questions.previouslyEmployed'),
+        gpt('Any other question'),
+      ],
+    },
   ],
   other: [
     {

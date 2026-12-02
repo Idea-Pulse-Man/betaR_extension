@@ -200,9 +200,12 @@
     if (!match) return "";
     return String(Math.round(Number(match[1]) * (match[2] ? 1000 : 1)));
   };
-  /** A salary question: "base salary", "expected base salary", "salary are you targeting". */
+  /**
+   * A salary question: "base salary", "expected base salary", "salary are you targeting"; also (the
+   * forms survey, 2026-12-01) "Salary Requirements", "Requested Compensation Range", "desired annual salary".
+   */
   const salaryQuestion = (q) =>
-    /\b(base|desired|expected|target(?:ing|ed)?)\s+(base\s+)?(salary|compensation|pay)\b|\b(salary|compensation|pay)\b[^.\n]{0,40}\b(target(?:ing|ed)?|expectations?|expected|desired|seeking)\b|\bdesired salary\b|\bexpected (base )?salary\b|\bbase salary\b/i.test(
+    /\bsalary requirements?\b|\bcompensation (requirements?|range|expectations?)\b|\brequested (compensation|salary|pay)\b|\b(desired|expected|target) (annual|yearly) (salary|compensation|pay)\b|\b(base|desired|expected|target(?:ing|ed)?)\s+(base\s+)?(salary|compensation|pay)\b|\b(salary|compensation|pay)\b[^.\n]{0,40}\b(target(?:ing|ed)?|expectations?|expected|desired|seeking)\b|\bdesired salary\b|\bexpected (base )?salary\b|\bbase salary\b/i.test(
       q,
     );
   /** "$120,000" / "120k" inside a choice. */
@@ -419,7 +422,8 @@
 
     // Saved answers (Save to profile in the dialog): the same question, worded the same or nearly.
     const saved = profile.application_answers?.saved || [];
-    if (question.kind === "question" && saved.length) {
+    // Never for a technical question (the user, 2026-12-01): ChatGPT answers those for each job.
+    if (question.kind === "question" && saved.length && !window.BetarTech?.isTech?.(question)) {
       const hit = savedAnswerFor(saved, question.question);
       if (hit) return answer(hit.answer, "saved");
     }
@@ -561,7 +565,7 @@
       const password = text(qa.defaultPassword);
       return password ? answer(password, "defaultPassword") : null;
     }
-    if ((style === "phone" || (short && /\bphone\b|mobile number|\bcell\b/.test(q))) && !/type|country|extension/.test(q) && !choice) {
+    if ((style === "phone" || (short && /\bphone\b|mobile number|\bcell\b|^mobile$/.test(q))) && !/type|country|extension/.test(q) && !choice) {
       return answer(formatAtsPhone(firstOf(profile.phone_numbers), formQuestions), "phone");
     }
     // LinkedIn: always the profile's (betaR: confirmed answer — also an optional LinkedIn box).
@@ -581,7 +585,7 @@
     // Street address, never a second line (apartment, suite, unit).
     // Also "Mailing Address", "Home address", "Address Line 1" (an Ashby form, 2026-11-30); never an email address.
     if (
-      (/^(street )?address( line 1)?$|street address|^address\b|\b(mailing|home|residential|current|permanent|postal|physical) address\b|\baddress line( 1| one)?\b/.test(q)) &&
+      (/^(street )?address( line 1)?$|^street$|street address|residence address|^address\b|\b(mailing|home|residential|current|permanent|postal|physical|legal)( legal)? address\b|\baddress line( 1| one)?\b/.test(q)) &&
       !/e-?mail|line\s*2|address2|apartment|\bapt\b|suite|\bunit\b|\bip address\b|\bweb\b|\burl\b/.test(q) &&
       !choice
     ) {
@@ -592,19 +596,22 @@
     if (/^state\b|state\/province|state of residence|^province|what state/.test(q)) return answer(profile.state, "state", []);
     if (/^country\b|country of residence|what country|phone country/.test(q)) {
       return text(profile.state)
-        ? answer("United States", "country", ["United States +1", "United States of America", "USA", "US"])
+        ? answer("United States", "country", ["United States +1", "United States of America", "USA", "US", "U.S.", "Other"])
         : null;
     }
-    if (/location|where are you (currently )?(located|based)|city and state|where do you (live|reside)/.test(q) && !/relocat|plan to reside|hiring geograph/.test(q)) {
+    if (/location|where are you (currently )?(located|based)|city and state|city,? state|city ?\/ ?state|\bwhich city\b|where do you (currently )?(live|reside)/.test(q) && !/relocat|plan to reside|hiring geograph/.test(q)) {
       const city = text(profile.city);
       const state = text(profile.state);
       const place = [city, state].filter(Boolean).join(", ");
       if (!place) return null;
       const alts = [city, state && city ? `${city}, ${state}, United States` : "", state && city ? `${city}, ${state}, USA` : ""].filter(Boolean);
+      // A list of metro areas without the city (altv): a Bay Area city's San Francisco Bay Area, else San Francisco.
+      // (Never the state alone: "California, United States" is the guess a site makes without the city.)
+      if (window.BetarRules?.bayArea?.(city)) alts.push("San Francisco Bay Area", "SF Bay Area", "Bay Area", "San Francisco, California", "San Francisco, CA", "San Francisco");
       return answer(place, "location", alts);
     }
     if (/\b(school|university|college)\b/.test(q) && !/high school/.test(q)) return schoolAnswer(edu.school, edu.schoolPlace);
-    if ((/^degree$|degree name|degree type/.test(q) || style === "degree") && edu.degree) return answer(edu.degree, "degree", degreeAlternatives(edu.degree));
+    if ((/^degree$|degree name|degree type/.test(q) || style === "degree" || (DEGREE_Q.test(q) && !NOT_DEGREE.test(q))) && edu.degree) return answer(edu.degree, "degree", degreeAlternatives(edu.degree));
     if (/field of study|major|discipline|concentration/.test(q) && edu.major) return answer(edu.major, "major");
     return null;
   }
@@ -674,6 +681,14 @@
     return [];
   }
 
+  /**
+   * altv's degree question: "Degree Type", "Highest degree earned", "What is your highest level of
+   * completed education?", "Education level" — not its field, dates, or "do you have a … degree?".
+   */
+  const DEGREE_Q =
+    /^(highest )?degree( (type|level|obtained|earned|received|attained|completed|achieved|held|name|title))?\b|\b(type|level) of degree\b|\bhighest (level of )?(completed )?(education|degree|qualification|educational|academic)|\b(education|educational|academic) (level|attainment)\b|\blevel of (education|study|schooling)\b/;
+  const NOT_DEGREE = /\b(field|major|discipline|area|subject|concentration|speciali[sz]ation|minor|gpa|date|year|month|in progress|pursuing|expected)\b|fluen|proficien|\b(do|are|will) you\b/;
+
   /** Education dates: studies start in September and end in May (the usual US school year). */
   const EDUCATION_START_MONTH = { value: "September", alternatives: ["Sep", "Sept", "09", "9"] };
   const EDUCATION_END_MONTH = { value: "May", alternatives: ["05", "5"] };
@@ -708,6 +723,54 @@
   function monthNumberFor(name, fallbackNumber) {
     const raw = text(name).toLowerCase();
     return MONTH_NUM[raw] || fallbackNumber;
+  }
+
+  /** "April 2019", "Apr 2019", "2019-04", "04/2019", "2019" → { month: "April", number: "04", year: "2019" }; "Present" → { present: true }. */
+  function workDateParts(value) {
+    const raw = text(value);
+    if (!raw) return null;
+    if (/^(present|current|now|today)$/i.test(raw)) return { present: true, month: "", number: "", year: "" };
+    const names = Object.keys(MONTH_NUM);
+    const year = (raw.match(/\b(19|20)\d{2}\b/) || [""])[0];
+    let number = "";
+    const word = names.find((name) => new RegExp(`\\b${name.slice(0, 3)}`, "i").test(raw));
+    if (word) number = MONTH_NUM[word];
+    else {
+      const iso = raw.match(/\b(?:19|20)\d{2}[-/.](\d{1,2})\b/);
+      const us = raw.match(/\b(\d{1,2})[-/.](?:19|20)\d{2}\b/);
+      const m = Number((iso || us || [])[1] || 0);
+      if (m >= 1 && m <= 12) number = String(m).padStart(2, "0");
+    }
+    const month = number ? names[Number(number) - 1].replace(/^\w/, (c) => c.toUpperCase()) : "";
+    return year || month ? { present: false, month, number, year } : null;
+  }
+
+  /**
+   * A Work Experience row's date field (altv: that job's own dates, never the availability date):
+   * a month list ("April", "Apr", "04"), a year box, a whole date (MM/01/YYYY) or a MM/YYYY box. The
+   * current job's end is left empty (the form's "I currently work here" says so). Null otherwise.
+   */
+  function experienceDateAnswer(question, entry, key) {
+    const q = String(question.question || "").toLowerCase().replace(/\s+/g, " ").trim();
+    const placeholder = String(question.placeholder || "").toLowerCase();
+    const isStart = /^from\b|\bstart|\bbegin|\bbegan|\bjoined|\bhired/.test(q);
+    const isEnd = !isStart && (/^to\b|\bend\b|\bend date|\bfinish|\bleft\b|\buntil\b|\bthrough\b/.test(q));
+    if (!isStart && !isEnd) return null;
+    const parts = workDateParts(isStart ? jsonText(entry.start_date) || jsonText(entry.startDate) : jsonText(entry.end_date) || jsonText(entry.endDate));
+    if (!parts || parts.present) return null;
+    if (/\bmonth\b/.test(q) || placeholder === "mm") {
+      return parts.month ? { value: parts.month, alternatives: [parts.month.slice(0, 3), parts.number, String(Number(parts.number))], key: `${key}.month` } : null;
+    }
+    if (/\byear\b/.test(q) || placeholder === "yyyy" || question.element === "number") {
+      return parts.year ? { value: parts.year, alternatives: [], key: `${key}.year` } : null;
+    }
+    if (!parts.year) return null;
+    const mm = parts.number || "01";
+    if (question.element === "date") return { value: `${mm}/01/${parts.year}`, alternatives: [`${parts.year}-${mm}-01`], key: `${key}.date` };
+    if (/mm\s*\/\s*yyyy/.test(placeholder) || /^(from|to)$/.test(q) || question.element === "text") {
+      return { value: `${mm}/${parts.year}`, alternatives: [parts.month ? `${parts.month} ${parts.year}` : parts.year], key: `${key}.date` };
+    }
+    return null;
   }
 
   /**
@@ -814,7 +877,7 @@
       const value = history.experienceCompany(history.experiences[0]);
       return value ? { value, alternatives: [], key: "resume.currentCompany" } : null;
     }
-    const expMatch = section.match(/work experience\s*(\d+)/i);
+    const expMatch = section.match(/(?:work experience|employment(?: history)?|experience|position|job|employer)\s*(\d+)/i);
     const eduMatch = section.match(/education\s*(\d+)/i);
 
     if (expMatch) {
@@ -832,11 +895,15 @@
         const value = jsonText(entry.location) || jsonText(entry.company_location);
         return value ? { value, alternatives: [], key: "resume.experience.location" } : null;
       }
-      if (/currently work|current(?:ly)? employ|i still work|present role/.test(q)) {
+      if (/currently work|current(?:ly)? employ|i still work|present role|current (job|role|position|employer)/.test(q)) {
         const end = jsonText(entry.end_date) || jsonText(entry.endDate) || "";
-        const current = !end || /present|current|now/i.test(end);
-        return { value: current ? "Yes" : "No", alternatives: [], key: "resume.experience.current" };
+        // The first job is the current one when the Resume gives no end (romva's Resume JSON has no dates).
+        const current = end ? /present|current|now/i.test(end) : Number(expMatch[1]) === 1;
+        return { value: current ? "Yes" : "No", alternatives: current ? ["I currently work here", "Current"] : [], key: "resume.experience.current" };
       }
+      // Its own dates from the Profile's work history (the bridge adds them), in the box's own form.
+      const dated = experienceDateAnswer(question, entry, "resume.experience");
+      if (dated) return dated;
       if (/^from$|start date|start month|beginning/.test(q)) {
         const value = jsonText(entry.start_date) || jsonText(entry.startDate);
         return value ? { value, alternatives: [], key: "resume.experience.start" } : null;

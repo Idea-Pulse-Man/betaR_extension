@@ -30,12 +30,12 @@
  */
 
 import { api, note, sleep, within } from './romva.js';
-import { dataFor, dropData, markApplied, markExpired, numberFor, onApplied, tokenProfile } from './bridge.js';
+import { bidFor, dataFor, dropData, markApplied, markExpired, numberFor, onApplied, tokenProfile, uploadPack } from './bridge.js';
 import { answersFor } from './answers.js';
 import * as defaults from './defaults.js';
 import { siteForUrl, siteName } from './site-forms.js';
 import { studyFields } from './study.js';
-import { setPin } from './pins.js';
+import { pinOf, setPin } from './pins.js';
 
 const TICK_MS = 2500;
 /** A page is left alone this long after it loads (the site draws its form). */
@@ -62,6 +62,7 @@ const AUTOFILL_FILES = [
   'autofill/application-autofill-scan.js',
   'autofill/application-autofill-fill.js',
   'lib/salary.js',
+  'lib/tech-question.js',
   'autofill/betar-rules.js',
   'autofill/application-autofill-profile.js',
   'autofill/application-autofill-extra.js',
@@ -1032,6 +1033,191 @@ export async function fillTab(tab) {
   }
   // Otherwise the Autofill finds the job itself (the tab's pin, the page's link, else its job picker).
   await runAutofill(tab.id);
+}
+
+// ---------------------------------------------------------------------------- altv's keys
+/**
+ * The application this tab is for: its auto-apply / Apply job, one left for you there, the tab's pin,
+ * else the one the Autofill on the page matched. null: none known (press Alt+B first).
+ */
+async function bidForTab(tabId) {
+  const job = jobs.get(tabId);
+  if (job?.bidId) return job.bidId;
+  const parked = Object.values(await readNeeds()).find((item) => item.tabId === tabId);
+  if (parked?.bidId) return parked.bidId;
+  const pinned = await pinOf(tabId).catch(() => null);
+  const n = pinned || (await exec(tabId, () => window.JobStrikeApplicationAutofill?.summary?.()?.applicationId ?? null, [], 3000).catch(() => null));
+  return n ? bidFor(n).catch(() => null) : null;
+}
+
+const NO_JOB_HERE = 'betaR does not know this tab’s application yet: press Alt+B (or pick the job in the Autofill window) first.';
+
+/** A notice on the tab even when the Autofill is not there yet. */
+async function tellTab(tabId, text) {
+  const shown = await exec(tabId, (t) => Boolean(window.JobStrikeApplicationAutofill?.notice?.(t)), [text], 4000).catch(() => false);
+  if (!shown) {
+    await injectAutofill(tabId).catch(() => undefined);
+    await sleep(300);
+    await notice(tabId, text);
+  }
+}
+
+/**
+ * Runs in the page's own world (altv's pressUploadButton): presses the "My Computer" / "Upload" button
+ * marked for `kind` and, when the site asks for a file (input.click(), showPicker(), showOpenFilePicker()),
+ * hands it `file` instead of opening the file picker. A drop area that opens nothing gets the file
+ * dropped on it. True once the site took it.
+ */
+function pressUploadButton(kind, file) {
+  return new Promise((resolve) => {
+    const button = document.querySelector(`[data-betar-upload="${kind}"]`);
+    if (!button) return resolve(false);
+    const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    const picked = new File([bytes], file.name, { type: file.type || 'application/pdf' });
+    const proto = HTMLInputElement.prototype;
+    const original = { click: proto.click, showPicker: proto.showPicker, open: window.showOpenFilePicker };
+    let done = false;
+    const restore = () => {
+      proto.click = original.click;
+      if (original.showPicker) proto.showPicker = original.showPicker;
+      if (original.open) window.showOpenFilePicker = original.open;
+      else delete window.showOpenFilePicker;
+    };
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      restore();
+      button.removeAttribute('data-betar-upload');
+      resolve(ok);
+    };
+    const give = (input) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(picked);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      finish(true);
+    };
+    proto.click = function click() {
+      if (this.type === 'file' && !done) return give(this);
+      return original.click.call(this);
+    };
+    if (original.showPicker) {
+      proto.showPicker = function showPicker() {
+        if (this.type === 'file' && !done) return give(this);
+        return original.showPicker.call(this);
+      };
+    }
+    window.showOpenFilePicker = async () => {
+      setTimeout(() => finish(true), 0);
+      return [{ kind: 'file', name: picked.name, getFile: async () => picked }];
+    };
+    const before = new Set(document.querySelectorAll('input[type=file]'));
+    const wordsBefore = button.innerText;
+    button.click();
+    setTimeout(() => {
+      if (done) return;
+      const shown = [...document.querySelectorAll('input[type=file]')].find((input) => !before.has(input) && !input.disabled);
+      if (shown) return give(shown);
+      const transfer = new DataTransfer();
+      transfer.items.add(picked);
+      for (const type of ['dragenter', 'dragover', 'drop']) button.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: transfer }));
+      setTimeout(() => {
+        if (done) return;
+        const stem = file.name.replace(/\.[a-z0-9]+$/i, '').toLowerCase().slice(0, 12);
+        finish((document.body.innerText || '').toLowerCase().includes(stem) || !button.isConnected || button.innerText !== wordsBefore);
+      }, 1500);
+    }, 1500);
+  });
+}
+
+/**
+ * Alt+U (altv's Alt+R): this application's Resume, cover letter and photo put in the page's upload
+ * boxes now — boxes that have a file already too, and a page with a password box. A box that wants
+ * the Resume or cover letter as text gets it pasted; a "My Computer" / "Upload" button or a drop area
+ * is pressed and handed the file.
+ */
+export async function uploadNow(tab) {
+  await loaded;
+  if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
+  const bidId = await bidForTab(tab.id);
+  if (!bidId) return tellTab(tab.id, NO_JOB_HERE);
+  let files;
+  try {
+    files = await uploadPack(bidId);
+  } catch (error) {
+    return tellTab(tab.id, `betaR could not load this application from romva.space (${error.message}).`);
+  }
+  if (!files.resume && !files.coverLetter && !files.resumeText) return tellTab(tab.id, `romva.space has no Resume or cover letter for ${files.company || 'this application'} yet.`);
+  const frames = ((await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => null)) ?? []).filter((f) => /^https?:/i.test(f.url));
+  const results = [];
+  for (const frame of frames.length ? frames : [{ frameId: 0 }]) {
+    try {
+      await within(chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frame.frameId] }, files: ['autofill/upload-now.js'] }), 5000);
+      const [out] = await within(chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frame.frameId] }, func: (f) => window.__betaRUpload?.uploadFiles?.(f) ?? null, args: [files] }), 8000);
+      if (out?.result) results.push({ frameId: frame.frameId, r: out.result });
+    } catch {
+      // a frame that would not take it (gone, or not a page)
+    }
+  }
+  const done = { resume: false, coverLetter: false, photo: false };
+  const pasted = new Set();
+  for (const x of results) {
+    for (const kind of Object.keys(done)) done[kind] ||= Boolean(x.r[kind]);
+    for (const kind of x.r.pasted ?? []) pasted.add(kind);
+  }
+  for (const kind of ['resume', 'coverLetter', 'photo']) {
+    if (done[kind] || !files[kind]) continue;
+    for (const x of results) {
+      if (!x.r.buttons?.includes(kind)) continue;
+      const [out] = await within(chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [x.frameId] }, world: 'MAIN', func: pressUploadButton, args: [kind, files[kind]] }), 8000).catch(() => [null]);
+      if (out?.result) {
+        done[kind] = true;
+        break;
+      }
+    }
+  }
+  const name = (kind) => ({ resume: 'Resume', coverLetter: 'cover letter', photo: 'photo' })[kind];
+  const attachedKinds = Object.keys(done).filter((kind) => done[kind] && !pasted.has(kind)).map(name);
+  const pastedKinds = [...pasted].map(name);
+  const missed = [files.resume && !done.resume && 'Resume', files.coverLetter && !done.coverLetter && 'cover letter'].filter(Boolean);
+  const text = attachedKinds.length || pastedKinds.length
+    ? [attachedKinds.length ? `Attached the ${attachedKinds.join(' and ')}.` : '', pastedKinds.length ? `Pasted the ${pastedKinds.join(' and ')} as text.` : '', missed.length ? `No place for the ${missed.join(' or ')} on this page.` : '']
+        .filter(Boolean)
+        .join(' ')
+    : 'No place to upload the Resume on this page (no file box and no "My Computer" / "Upload" button). Go to the step where it goes, or attach it yourself.';
+  await tellTab(tab.id, `Alt+U: ${text}`);
+  await note(`Alt+U — ${files.company}: ${text}`, attachedKinds.length || pastedKinds.length ? 'ok' : 'warn');
+}
+
+/** Alt+Q (altv's Alt+A): the question you are in, answered now (a rule or the Profile at once, else ChatGPT), replacing what is there. */
+export async function answerFocused(tab) {
+  await loaded;
+  if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
+  let ran = await exec(tab.id, () => (window.JobStrikeApplicationAutofill?.answerFocused ? (void window.JobStrikeApplicationAutofill.answerFocused(), true) : false), [], 4000).catch(() => false);
+  if (!ran) {
+    await injectAutofill(tab.id).catch(() => undefined);
+    await sleep(400);
+    ran = await exec(tab.id, () => (window.JobStrikeApplicationAutofill?.answerFocused ? (void window.JobStrikeApplicationAutofill.answerFocused(), true) : false), [], 4000).catch(() => false);
+  }
+  if (!ran) await note('Alt+Q: the Autofill could not start on this page.', 'warn');
+}
+
+/**
+ * Alt+X (altv's Alt+S): stops filling this tab at once (what is in the form stays; auto apply leaves it
+ * for you and goes on); on a tab that is stopped, finished or not filled, fills it again (as Alt+B).
+ */
+export async function stopTab(tab) {
+  await loaded;
+  if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
+  const now = await exec(tab.id, () => window.JobStrikeApplicationAutofill?.toggleStop?.() ?? null, [], 4000).catch(() => null);
+  const job = jobs.get(tab.id);
+  if (now === 'stopped') {
+    if (job && !job.done) await needsYou(job, 'you stopped it (Alt+X)', { quiet: true });
+    return;
+  }
+  if (now === 'started') return;
+  await fillTab(tab);
 }
 
 export async function forgetNeeds(bidId) {

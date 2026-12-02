@@ -339,6 +339,42 @@ const show = () => {
 box.addEventListener('input', show);
 </script>`,
 );
+// altv's cases (betaR 2.5.0): a site that read the Resume and put in another company and email, a
+// cover letter editor under a toolbar, a photo box, a pasted Resume, a Work Experience entry with its
+// dates, a country list without the United States, and a question only ChatGPT answers.
+JOB_PAGES['/altv/21'] = page(
+  'Backend Engineer at Globex',
+  `<h1>Backend Engineer</h1><form id="application" action="/altv/21/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" value="j.tester@oldmail.com" required>
+  <label for="current_company">Current Company</label><input id="current_company" name="current_company" value="Apple">
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <label for="photo">Profile Photo</label><input id="photo" name="photo" type="file" accept="image/*">
+  <div class="field"><label id="cl_label">Cover Letter</label>
+    <div role="toolbar" class="toolbar"><button type="button">B</button><button type="button">I</button><button type="button">U</button></div>
+    <div id="cover_editor" contenteditable="true" aria-labelledby="cl_label" style="min-height:80px;border:1px solid #999;padding:6px"></div></div>
+  <label for="resume_text">Paste your resume</label><textarea id="resume_text" name="resume_text" rows="4"></textarea>
+  <h3>Work Experience 1</h3>
+  <label for="wx_title">Job Title</label><input id="wx_title" name="wx_title">
+  <label for="wx_company">Company</label><input id="wx_company" name="wx_company">
+  <label for="wx_month">Start date month</label><select id="wx_month" name="wx_month"><option value="">Select…</option>${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m) => `<option>${m}</option>`).join('')}</select>
+  <label for="wx_year">Start date year</label><input id="wx_year" name="wx_year">
+  <label for="citizenship">Country of citizenship</label><select id="citizenship" name="citizenship"><option value="">Select…</option><option>Canada</option><option>Mexico</option><option>Other</option></select>
+  <label for="citizenship_other">If other, please specify</label><input id="citizenship_other" name="citizenship_other">
+  <label for="why">Why do you want to join Globex? *</label><textarea id="why" name="why" required></textarea>
+  <button type="submit">Submit Application</button>
+</form>`,
+);
+// An upload with no file box until its button is pressed ("My Computer"), as altv's Alt+R handles.
+JOB_PAGES['/upload/22'] = page(
+  'Data Analyst at Globex',
+  `<h1>Data Analyst</h1><form id="application" action="/upload/22/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <h3>Resume</h3><div id="picker"><button type="button" id="mycomputer">My Computer</button> <button type="button">Google Drive</button></div><p id="picked"></p>
+  <script>document.getElementById('mycomputer').addEventListener('click', () => { const input = document.createElement('input'); input.type = 'file'; input.style.display = 'none'; input.addEventListener('change', () => { document.getElementById('picked').textContent = 'Attached: ' + input.files[0].name; }); document.body.appendChild(input); input.click(); });</script>
+  <button type="submit">Submit Application</button>
+</form>`,
+);
 // Sent, as Ashby says it (Juniper Square, 2026-11-30): the company's name in the middle. → Applied.
 JOB_PAGES['/sent/16'] = page(
   'Customer Success Manager, Mid-Market',
@@ -358,7 +394,11 @@ const PROFILE_DETAIL = {
     phone: APPLICANT.phone,
     addressLine: APPLICANT.address,
     // The Profile's own work history: Airbnb is the current job ("Current / Most Recent Company").
-    workExperience: [{ company: 'Airbnb', title: 'Senior Software Engineer' }, { company: 'PayPal', title: 'Software Engineer' }],
+    // With their dates (betaR 2.5.0: a Work Experience entry's start / end month and year).
+    workExperience: [
+      { company: 'Airbnb', title: 'Senior Software Engineer', location: 'San Francisco, CA', startDate: '2021-04-01', endDate: null },
+      { company: 'PayPal', title: 'Software Engineer', location: 'San Jose, CA', startDate: '2017-06-01', endDate: '2021-03-01' },
+    ],
     // The Profile's own education (Edit Profile → Education): none here, so the built-in defaults are
     // used (Berkeley); test/greenhouse.mjs sets PROFILE_EDUCATION on the fake (fake.profile.education).
     education: [],

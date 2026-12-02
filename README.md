@@ -28,8 +28,18 @@ romva.space's two jobs in one extension, like Romva Apply (altv):
    Apply button, so each job would open twice. Turn altv off
    (`chrome://extensions`) while you use betaR.
 
-The key **Alt+B** fills the form on the tab you are in. If it says *not set*,
-set it at `chrome://extensions/shortcuts` → betaR.
+The key **Alt+B** fills the form on the tab you are in. altv's other keys are
+here too (2.5.0), on other letters so they never clash with altv's:
+
+| Key | altv's | What it does |
+| --- | --- | --- |
+| **Alt+B** | Alt+V | fill the form on this tab |
+| **Alt+U** | Alt+R | put this application's Resume, cover letter and photo in the page's upload boxes **now** (also boxes that have a file, and a page with a password box); a box that wants the Resume or cover letter as text gets it pasted; a "My Computer" / "Upload" / "Browse" button or a "Choose a file or drop it here" area is pressed and handed the file |
+| **Alt+Q** | Alt+A | answer the question you clicked into, replacing what it shows: a rule or the Profile at once, else ChatGPT |
+| **Alt+X** | Alt+S | stop filling this tab at once (what is in the form stays; auto apply leaves it for you and goes on); on a stopped or finished tab, fill it again |
+
+If a key says *not set* (another extension has it), set it at
+`chrome://extensions/shortcuts` → betaR.
 
 ## Auto apply
 
@@ -93,9 +103,10 @@ the Profile's (California); **How did you hear about this job?** Indeed (Jobrigh
 when the list has it). Any phone-code list beside a phone number is set to the
 United States, and the number then goes in without its code.
 
-Each of the twelve job sites on the Defaults tab (Workday, Greenhouse, Lever,
+Each of the seventeen job sites on the Defaults tab (Workday, Greenhouse, Lever,
 Ashby, iCIMS, SmartRecruiters, Workable, BambooHR, Jobvite, Taleo,
-SuccessFactors, Other sites) has its own switch: **Auto-submit**, **Dry run**
+SuccessFactors, and since 2.5.0 Rippling, JazzHR, Breezy, Dayforce, Paylocity,
+then Other sites) has its own switch: **Auto-submit**, **Dry run**
 (the start for every site: switch it to Auto-submit once its dry runs are
 right) or **Off**. The site is known from the page's address.
 
@@ -218,6 +229,67 @@ N/A", current job title, a Work Experience location (city, state, USA), GPA
 the job post's range, a cover letter box = this application's cover letter;
 newsletter / marketing / job-alert boxes are never ticked.
 
+## Technical questions (2.5.0)
+
+A technical question asks about the skills, tools, systems and years of
+experience a job wants ("How many years of Python?", "Describe a distributed
+system you designed", "Rate your Kubernetes", "Which cloud platforms have you
+used?"). Each job asks its own, so **its answer is never kept**: Study does not
+learn it, the Study button and *Save to profile* say why they skip it, and a
+saved or Q&A answer for one is not used. **ChatGPT answers it for every job**,
+from that job's post and Resume. The standing answers still apply (a skill
+Yes/No → Yes, the highest level or years bracket). `lib/tech-question.js` tells
+them apart.
+
+## No field left blank (2.5.0)
+
+- ChatGPT is told to answer **every** question, required or optional (a choice
+  is always one of its options; "N/A" when it truly does not apply), except what
+  must never be made up: a referrer, a reference, an ID number, a second language.
+- A question ChatGPT still left empty: a required Yes/No → Yes; a rating or
+  level list → the highest; an optional technical one the same.
+- A voluntary question the Profile has no answer for gets its "I don't wish to
+  answer" option.
+- Left empty on purpose (the confirmed answers): a home phone beside a mobile,
+  "Legal name (if different)", address line 2, other citizenships or languages,
+  a follow-up "If yes…" after a No, puzzles and "verify you are human" checks.
+
+## From altv (2.5.0)
+
+- **Photo** upload ("Photo", "Profile picture", "Headshot", or a box that takes
+  images only; never a Photo ID, licence or passport): the Profile's photo on
+  romva.space, else `photo.jpg` in this folder (altv's).
+- **Résumé as text**: a "Resume" / "Paste your resume" / "CV" text box gets the
+  Resume as text (name and contact, summary, skills, each job with its dates).
+- **Text editors** (a box under a B / I / U toolbar, or an editor in its own
+  frame: iCIMS, Taleo, Breezy…) are read and filled like any text box.
+- **Files first**: the Resume and cover letter are attached before anything
+  else, then a moment (up to 8 s) for a site that reads the Resume (Lever,
+  Ashby) to fill boxes from it.
+- **Replaced once**: a box the site filled in itself with something that is not
+  the Profile's — another company read off the tailored Resume, another phone or
+  email, a city like "Francisco", a time zone from the computer's clock — is
+  set to the Profile's once; your own change after that is kept.
+- **Work experience dates**: "Start date month / year", "From / To" of a Work
+  Experience entry are that job's own dates from the Profile's work history on
+  romva.space (the Resume JSON has none); never the availability date.
+- A country list without the United States: **Other**, and its "please
+  specify" box gets United States. A metro list without Millbrae: San Francisco
+  Bay Area, else San Francisco. X / Twitter and Facebook links (Defaults →
+  Personal info) go only into a box that asks for that site.
+- Not brought over (on purpose): altv's banner (betaR has the Autofill window),
+  and "I don't wish to answer" for every unknown question (betaR's confirmed
+  answers and ChatGPT answer those instead).
+
+## Forms survey (2026-12-01)
+
+`test/survey/` opens the job links of romva's applications in Chrome, reaches
+each form, and runs betaR's own scanner and rules on it (nothing is typed,
+picked or sent): `node test/survey/links.mjs <bids.json> links.json`, then
+`node test/survey/survey.mjs links.json out.jsonl`, then
+`node test/survey/report.mjs out.jsonl report.md`. The results are in
+[docs/FORMS-SURVEY.md](docs/FORMS-SURVEY.md).
+
 ## Resume
 
 The **Resume** card is altv's: what the maker is doing, which AI sites are
@@ -238,17 +310,21 @@ log. See altv's README.
 | `apply/bridge.js` | the Autofill's `/api/*`, answered from romva.space (applications, Profile, PDFs, Applied) |
 | `apply/ai-answers.js` | ChatGPT's answers to the form's questions, one chat at a time |
 | `apply/answers.js` | the common answers' fields and confirmed answers, and the Profile in JobMach's shape |
-| `apply/site-forms.js` | the twelve job sites (known from the address), their default forms, the Q&A for every site |
+| `apply/site-forms.js` | the seventeen job sites (known from the address), their default forms, the Q&A for every site |
 | `apply/defaults-doc.js` | the shared answers document: bounds, a site's answers over the common ones, the first one from 1.2.0, changes, clashes |
 | `apply/defaults.js` | the shared answers kept in step with romva.space (load, save, clashes, offline, saved answers, the password, Study's learned questions) |
 | `apply/study.js` | Study: which questions of a filled page are kept, and where each answer came from, in words |
 | `apply/pins.js` | which application a tab is for |
 | `apply/romva.js` | romva.space calls with the token, the Apply log |
 | `autofill/*` | JobMach's Autofill (scan, fill, profile answers, confirmation, its window) |
+| `lib/tech-question.js` | which questions are technical (never saved; ChatGPT answers them for each job) |
+| `autofill/upload-now.js` | Alt+U: the Resume, cover letter and photo put in the page's upload boxes now (altv's Alt+R) |
+| `photo.jpg` | the photo for a "Photo" / "Headshot" upload when the Profile has none on romva.space |
+| `test/survey/` | the forms survey: real job forms read with betaR's scanner and rules (`links.mjs`, `survey.mjs`, `report.mjs`) |
 | `autofill/betar-rules.js` | betaR's answers on top of JobMach's: altv's confirmed answers and remote-job questions |
 | `autofill/page-probe.js` | what auto apply checks on a page (sent, a code by email, a sign-in or new account, a captcha, a form in a frame) and the page's buttons it presses (Apply, Apply Manually, Sign In, Create Account, Next, Submit) |
 | `lib/job-link.js` | JobMach's job-link matching |
 | `dashboard.html`, `dashboard.js` | the dashboard (options page) |
 | `defaults-page.js` | the dashboard's Defaults tab |
 | `popup.html`, `popup.js` | the popup |
-| `test/` | `node test/unit.mjs`; `node test/defaults.mjs` (the job sites' forms, the Q&A, the shared answers and their sync, against a fake romva.space); `node test/dayforce.mjs` (a Dayforce-style form with real Ant Design lists, from unpkg: needs the internet); `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to twelve fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button, Jobvite's own answers, a Taleo dry run), then saves on the Defaults tab (a change, another bidder's save merged, a clash chosen, a site's switch, a question for every site, a second computer); `node test/greenhouse.mjs [job link]` is a dry run on a real Greenhouse form (default: Stripe; `https://job-boards.greenhouse.io/twitch/jobs/8872835002` has Education with Discipline and Start/End date month and year), nothing sent to the company |
+| `test/` | `node test/unit.mjs`; `node test/defaults.mjs` (the job sites' forms, the Q&A, the shared answers and their sync, against a fake romva.space); `node test/dayforce.mjs` (a Dayforce-style form with real Ant Design lists, from unpkg: needs the internet); `node test/e2e.mjs` loads betaR into Chrome with a fake romva.space and applies to twelve fake jobs (one- and two-page forms, two Workday-style sites with a new and an existing account, an email-first sign-in, a failing sign-in, an emailed code, a form in a frame, a remote job's questions, the Apply button, Jobvite's own answers, a Taleo dry run), then saves on the Defaults tab (a change, another bidder's save merged, a clash chosen, a site's switch, a question for every site, a second computer); `node test/altv-parity.mjs` checks altv's functions on fake pages (files first, the site's wrong company and email replaced, the toolbar editor, the photo, the pasted Resume, Work Experience dates, Other + please specify, Alt+X, Alt+Q, Alt+U with a "My Computer" button); `node test/greenhouse.mjs [job link]` is a dry run on a real Greenhouse form (default: Stripe; `https://job-boards.greenhouse.io/twitch/jobs/8872835002` has Education with Discipline and Start/End date month and year), nothing sent to the company |

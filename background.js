@@ -91,6 +91,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'fill-tab': // the popup's "Fill this tab": the same as Alt+B
       void chrome.tabs.get(message.tabId).then(runner.fillTab, () => undefined);
       break;
+    case 'key': // one of the keys for a tab ({ command, tabId }): the popup / dashboard / tests, as the key does
+      return answer(
+        chrome.tabs.get(message.tabId).then(async (tab) => {
+          const handler = KEYS[message.command];
+          if (!handler) throw new Error(`No such key: ${message.command}`);
+          await handler(tab);
+          return { ok: true };
+        }),
+      );
     case 'auto-start':
       return answer(runner.startAuto());
     case 'auto-stop':
@@ -159,10 +168,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
+/**
+ * The keys: Alt+B fills the form on this tab; altv's other three — Alt+U puts the Resume, cover letter
+ * and photo in the page's upload boxes now (altv's Alt+R), Alt+Q answers the question you are in
+ * (altv's Alt+A), Alt+X stops filling this tab or starts it again (altv's Alt+S).
+ */
+const KEYS = { 'fill-form': runner.fillTab, 'upload-files': runner.uploadNow, 'answer-focused': runner.answerFocused, 'stop-tab': runner.stopTab };
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== 'fill-form') return;
-  if (tab) void runner.fillTab(tab);
-  else void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => runner.fillTab(active));
+  const handler = KEYS[command];
+  if (!handler) return;
+  if (tab) void handler(tab);
+  else void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => (active ? handler(active) : undefined));
 });
 
 chrome.windows.onRemoved.addListener((windowId) => {

@@ -517,8 +517,9 @@
   function eeoOf(text) {
     const t = String(text || "");
     if (/\b(hispanic|latino|latina|latinx)\b/i.test(t)) return "hispanicLatino";
-    if (/\b(race|racial|ethnicity|ethnic)\b/i.test(t)) return "race";
-    if (/\bveteran\b/i.test(t)) return "veteran";
+    // Misspelt too: "I identify my ethincity as" (an Ashby form, 2026-12-01), "Vetaran Status" (altv).
+    if (/\b(race|racial|ethnicity|ethnic|ethincity|ethnicty|etnicity)\b/i.test(t)) return "race";
+    if (/\bvet[aei]r[aei]ns?\b|\bveteran\b/i.test(t)) return "veteran";
     if (/\bdisabilit(y|ies)\b|\bdisabled\b/i.test(t)) return "disability";
     // "Is the gender you identify with the same as the biological sex registered at birth?" — not the gender
     // itself: the transgender question asked the other way round (2026-11-30).
@@ -739,8 +740,11 @@
     };
     let node = control;
     for (let depth = 0; depth < 14 && node; depth += 1, node = node.parentElement) {
-      for (const child of node.children || []) {
+      // Only a heading before the field, the nearest first: on a flat form, a "Work Experience 1" further
+      // down is not the section of the boxes above it (2026-12-01).
+      for (const child of [...(node.children || [])].reverse()) {
         if (child === control || child.contains(control)) continue;
+        if (child.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING) continue;
         const fromChild = panelHeading(ownText(child)) || panelHeading(textOf(child.querySelector?.("h4, h5, [role='heading']")));
         if (fromChild) return fromChild;
       }
@@ -819,6 +823,8 @@
       const claimed = new Set();
       const claim = (nodes) => nodes.forEach((node) => claimed.add(node));
       const add = (question, nodes) => {
+        // The page's own controls, not the application's (job-board filters, language pickers, job alerts).
+        if (!question.required && siteChrome(tidy(question.question).text || "", question.element)) return;
         index += 1;
         const id = `q${index}`;
         if (tag) nodes.forEach((node) => node.setAttribute("data-betar-q", id));
@@ -846,6 +852,8 @@
           answer: "",
           currentValue: question.currentValue || "",
           ...(question.multiple ? { multiple: true } : {}),
+          ...(question.rich ? { rich: true } : {}),
+          ...(question.accept ? { accept: question.accept } : {}),
           kind: agreement ? "agreement" : eeo ? "eeo" : "question",
           eeo: eeo || "",
           section: question.section || "",
@@ -1105,6 +1113,8 @@
               maxLength: el.maxLength > 0 && el.maxLength < 100000 ? el.maxLength : null,
               placeholder: el.getAttribute("placeholder") || "",
               help: helpText(el),
+              // An upload's file types: one that takes images only is a photo box (altv).
+              accept: type === "file" ? String(el.getAttribute("accept") || "").slice(0, 200) : "",
               currentValue: type === "file" ? "" : String(el.value || ""),
               section: sectionOf(el),
             },
@@ -1112,9 +1122,99 @@
           );
         }
       }
+
+      // Rich-text editors (altv): a box under a text toolbar, contenteditable or an editor in its own
+      // frame (iCIMS, Taleo, Breezy…): a cover letter, "Paste your resume", or a question. Long text.
+      for (const editor of richEditors(doc, root)) {
+        if (questions.length >= limit) break;
+        if (claimed.has(editor.key)) continue;
+        claim([editor.key]);
+        const label = editorLabel(editor.key) || questionFor({ anchor: editor.key, members: [editor.key], profile, controls, root, group: false });
+        add(
+          {
+            question: label.text,
+            required: label.required || editor.key.getAttribute("aria-required") === "true" || Boolean(editor.key.closest("[aria-required='true']")),
+            element: "long text",
+            answerStyle: "free text",
+            rich: true,
+            currentValue: textOf(editor.body),
+            section: sectionOf(editor.key),
+          },
+          [editor.key],
+        );
+      }
     }
     linkFollowUps(questions);
     return questions;
+  }
+
+  /**
+   * A control of the page itself, not a question of the application (the forms survey, 2026-12-01):
+   * a job board's filters (Rippling "All departments", Greenhouse "Department" / "Office", iCIMS
+   * "Start your job search here"), a language picker, a job alert, "Current openings at …".
+   */
+  const SITE_CHROME =
+    /^(all (departments|job types|locations|offices|teams|categories|countries|levels|workplace types)|display language|select language|choose language|start your job search here|search( for)? (jobs|openings|positions|careers|roles)|search by keyword|keywords?|current openings( at .*)?|open (positions|roles|jobs)( at .*)?|join .{1,40}|create a job alert.*|job alert.*|filter by .*|sort by .*|subscribe .*|distance|date posted|search job titles?|search by (location|title|keyword))$/i;
+  function siteChrome(label) {
+    const text = String(label || "").trim();
+    return Boolean(text) && SITE_CHROME.test(text);
+  }
+
+  const EDITABLE = '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+
+  /**
+   * The form's rich-text editors: { key (the box, or its frame), body (where the text goes) }. Not one
+   * inside another editor, a list or Autofill's own window; not a one-line box (a tag or search input).
+   */
+  function richEditors(doc, root) {
+    const out = [];
+    const scope = root || doc;
+    for (const el of scope.querySelectorAll(EDITABLE)) {
+      if (!isVisible(el) || el.parentElement?.closest(EDITABLE)) continue;
+      if (el.closest("#betar-application-autofill, #jobmach-application-autofill, #jobstrike-application-autofill, [role='combobox'], [role='listbox'], [role='textbox'][aria-multiline='false']")) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height < 28 || rect.width < 140) continue;
+      out.push({ key: el, body: el });
+    }
+    for (const frame of scope.querySelectorAll("iframe")) {
+      let inner = null;
+      try {
+        inner = frame.contentDocument; // an editor's own frame is the page's (about:blank): readable
+      } catch {
+        inner = null;
+      }
+      if (!inner?.body || !isVisible(frame)) continue;
+      if (inner.designMode === "on" || inner.body.isContentEditable) out.push({ key: frame, body: inner.body });
+    }
+    return out;
+  }
+
+  /**
+   * An editor's question (altv's editorLabel): its own label ("Cover Letter *"), found around it — not
+   * its toolbar's buttons (B I U), which are its nearest text. { text, required } or null.
+   */
+  function editorLabel(key) {
+    const doc = key.ownerDocument;
+    const named = (key.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => doc.getElementById(id))
+      .filter(Boolean);
+    if (named.length) {
+      const text = named.map((node) => ownText(node)).join(" ").trim();
+      if (usable(text)) return { text, required: named.some((node) => markedRequired(node)) };
+    }
+    const aria = (key.getAttribute("aria-label") || "").trim();
+    if (usable(aria) && !/^(rich text|editor|text editor|editing area)/i.test(aria)) return { text: aria, required: false };
+    let node = key;
+    for (let depth = 0; depth < 5 && node.parentElement && node.parentElement !== doc.body; depth += 1) {
+      node = node.parentElement;
+      const label = [...node.querySelectorAll("label, legend, [class*='label' i], [class*='question' i], h2, h3, h4, h5, h6")].find(
+        (candidate) => !candidate.contains(key) && !candidate.closest("[role='toolbar'], [class*='toolbar' i]") && usable(ownText(candidate)),
+      );
+      if (label) return { text: ownText(label), required: markedRequired(label) };
+    }
+    return null;
   }
 
   /** "Please explain your answer to the previous question.", "If yes, please describe…": refers to an earlier answer. */

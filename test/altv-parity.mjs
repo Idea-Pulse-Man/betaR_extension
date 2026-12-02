@@ -1,0 +1,199 @@
+/**
+ * betaR 2.5.0 — altv's functions in betaR, on fake job pages (test/fake-romva.mjs):
+ *   /altv/21   files first; the site's own wrong company and email replaced once; the cover letter in a
+ *              toolbar editor; the photo; the Resume pasted as text; Work Experience 1 with its title,
+ *              company and start month / year from the Profile; a country list without the United
+ *              States → Other + "please specify" → United States; Alt+X stops the tab while ChatGPT is
+ *              asked (it is left for you); Alt+Q answers the question you are in
+ *   /upload/22 Alt+U: no file box, only "My Computer" → pressed and handed the Resume
+ *
+ *   node test/altv-parity.mjs     (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
+ */
+import { createRequire } from 'node:module';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFake } from './fake-romva.mjs';
+
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const extension = path.resolve(here, '..');
+const puppeteer = require(process.env.PUPPETEER_CORE || path.resolve(extension, '../resume_agent/node_modules/puppeteer-core'));
+const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const fake = await startFake();
+const ALTV = '21212121-2121-4212-8212-212121212121';
+const UPLOAD = '22222222-2222-4222-8222-222222222222';
+fake.bids.set(ALTV, { id: ALTV, number: 121, company: 'Globex', role: 'Backend Engineer', path: '/altv/21', status: 'Draft', createdAt: new Date().toISOString() });
+fake.bids.set(UPLOAD, { id: UPLOAD, number: 122, company: 'Globex', role: 'Data Analyst', path: '/upload/22', status: 'Draft', createdAt: new Date().toISOString() });
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: process.env.HEADFUL ? false : true,
+  pipe: true,
+  enableExtensions: true,
+  userDataDir: mkdtempSync(path.join(tmpdir(), 'betar-altv-')),
+  // chatgpt.com unreachable: ChatGPT is asked and never answers (the tab waits, for Alt+X).
+  args: ['--no-first-run', '--no-default-browser-check', '--window-size=1200,900', '--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9, MAP *.chatgpt.com 127.0.0.1:9'],
+});
+
+let failed = false;
+const check = (ok, what) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failed = true;
+};
+
+try {
+  const id = await browser.installExtension(extension);
+  const sw = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${id}/`), { timeout: 20_000 });
+  const worker = await sw.worker();
+  await worker.evaluate((apiUrl) => chrome.storage.local.set({ settings: { token: 'rmv_test', apiUrl } }), fake.url);
+  // ChatGPT's window gets nothing put in it: the question waits (as when ChatGPT is slow).
+  await worker.evaluate(() => {
+    const real = chrome.scripting.executeScript.bind(chrome.scripting);
+    chrome.scripting.executeScript = async (details) => {
+      const tab = await chrome.tabs.get(details.target.tabId).catch(() => null);
+      if (/chatgpt\.com|127\.0\.0\.1:9/.test(tab?.url || tab?.pendingUrl || '')) return [{ result: true }];
+      return real(details);
+    };
+  });
+  const dashboard = await browser.newPage();
+  await dashboard.goto(`chrome-extension://${id}/dashboard.html`);
+  await sleep(1500);
+
+  // ---- /altv/21 with the Apply button
+  const opened = await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), ALTV);
+  check(opened?.ok === true, 'Apply opened /altv/21');
+  let job = null;
+  for (let i = 0; i < 30 && !job; i++) {
+    job = (await browser.pages()).find((p) => p.url().includes('/altv/21'));
+    if (!job) await sleep(500);
+  }
+  const read = () =>
+    job.evaluate(() => ({
+      email: document.getElementById('email').value,
+      company: document.getElementById('current_company').value,
+      resume: document.getElementById('resume').files?.[0]?.name || '',
+      photo: document.getElementById('photo').files?.[0]?.name || '',
+      cover: document.getElementById('cover_editor').innerText.trim(),
+      pasted: document.getElementById('resume_text').value,
+      title: document.getElementById('wx_title').value,
+      wxCompany: document.getElementById('wx_company').value,
+      month: document.getElementById('wx_month').value,
+      year: document.getElementById('wx_year').value,
+      citizenship: document.getElementById('citizenship').value,
+      other: document.getElementById('citizenship_other').value,
+    }));
+  let got = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    got = await read().catch(() => null);
+    if (got?.cover && got?.year && got?.other) break;
+  }
+  console.log('    page:', JSON.stringify(got));
+  const rows = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/altv/21'));
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.JobStrikeApplicationAutofill?.report?.() ?? [] });
+    return r?.result ?? [];
+  });
+  for (const row of rows) if (process.env.VERBOSE || /company|email/i.test(row.q)) console.log(`    ${row.q} · ${row.status} · ${row.from} · ${row.v} · ${row.key}${row.why ? ` (${row.why})` : ''}`);
+  check(got?.email === 'jordan.tester@example.com', `the site's own email replaced by the Profile's (${got?.email})`);
+  check(got?.company === 'Airbnb', `the site's own company "Apple" replaced by the real one (${got?.company})`);
+  check(/\.pdf$/i.test(got?.resume || ''), `Resume attached (${got?.resume})`);
+  check(/^photo\.(jpg|png|webp)$/.test(got?.photo || ''), `photo attached to "Profile Photo" (${got?.photo})`);
+  check(/Dear team/.test(got?.cover || ''), `cover letter typed into the toolbar editor (${(got?.cover || '').slice(0, 30)})`);
+  check(/Jordan Tester/.test(got?.pasted || '') && /Airbnb/.test(got?.pasted || '') && /April 2021/.test(got?.pasted || ''), 'the Resume pasted as text, with its jobs and their dates');
+  check(got?.title === 'Senior Software Engineer' && got?.wxCompany === 'Airbnb', `Work Experience 1: title and company (${got?.title} · ${got?.wxCompany})`);
+  check(got?.month === 'April' && got?.year === '2021', `Work Experience 1: start month and year from the Profile (${got?.month} ${got?.year})`);
+  check(got?.citizenship === 'Other' && got?.other === 'United States', `a country list without the United States: Other, specified United States (${got?.citizenship} · ${got?.other})`);
+
+  // Alt+X while ChatGPT is asked ("Why do you want to join Globex?"): stopped, and left for you.
+  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/altv/21'))?.id);
+  let waiting = false;
+  for (let i = 0; i < 30 && !waiting; i++) {
+    waiting = await worker.evaluate(async (tab) => {
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: () => window.JobStrikeApplicationAutofill?.summary?.() ?? null });
+      return Boolean(r?.result?.waiting);
+    }, tabId).catch(() => false);
+    if (!waiting) await sleep(1000);
+  }
+  check(waiting, 'ChatGPT is asked the open question (the tab waits)');
+  await dashboard.evaluate((tab) => chrome.runtime.sendMessage({ type: 'key', command: 'stop-tab', tabId: tab }), tabId);
+  await sleep(1500);
+  const after = await worker.evaluate(async (tab) => {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: () => window.JobStrikeApplicationAutofill?.summary?.() ?? null });
+    const { needsYou = {} } = await chrome.storage.local.get('needsYou');
+    return { summary: r?.result ?? null, needs: Object.values(needsYou).find((n) => n.tabId === tab)?.reason || '' };
+  }, tabId);
+  check(!after.summary?.waiting && /stopped it \(Alt\+X\)|Stopped \(Alt\+X\)/i.test(after.summary?.status || ''), `Alt+X stopped the tab (${(after.summary?.status || '').slice(0, 60)})`);
+  check(/stopped it/.test(after.needs), `the job is left for you (${after.needs})`);
+
+  // Alt+Q in "Current Company" after you typed something else: the rule's answer, replacing it.
+  await job.evaluate(() => {
+    const box = document.getElementById('current_company');
+    box.value = 'Initech';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
+  });
+  await dashboard.evaluate((tab) => chrome.runtime.sendMessage({ type: 'key', command: 'answer-focused', tabId: tab }), tabId);
+  let company = '';
+  for (let i = 0; i < 15; i++) {
+    await sleep(700);
+    company = await job.evaluate(() => document.getElementById('current_company').value);
+    if (company === 'Airbnb') break;
+  }
+  if (company !== 'Airbnb') {
+    const status = await worker.evaluate(async (tab) => {
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: () => ({ s: window.JobStrikeApplicationAutofill?.summary?.()?.status ?? null, a: document.activeElement?.id || document.activeElement?.tagName }) });
+      return r?.result;
+    }, tabId);
+    console.log('    after Alt+Q:', JSON.stringify(status));
+    const direct = await worker.evaluate(async (tab) => {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: tab },
+        func: async () => {
+          document.getElementById('current_company').focus();
+          try {
+            await window.JobStrikeApplicationAutofill.answerFocused();
+            return `done: ${window.JobStrikeApplicationAutofill.summary().status}`;
+          } catch (error) {
+            return `threw: ${error?.stack || error}`;
+          }
+        },
+      });
+      return r?.result;
+    }, tabId);
+    console.log('    Alt+Q called directly:', String(direct).slice(0, 400));
+  }
+  check(company === 'Airbnb', `Alt+Q answered the question you are in (${company})`);
+
+  // ---- /upload/22: Alt+U with only a "My Computer" button
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), UPLOAD);
+  let up = null;
+  for (let i = 0; i < 30 && !up; i++) {
+    up = (await browser.pages()).find((p) => p.url().includes('/upload/22'));
+    if (!up) await sleep(500);
+  }
+  await sleep(4000);
+  const upTab = await worker.evaluate(async () => (await chrome.tabs.query({ url: '*://127.0.0.1/*' })).find((t) => t.url.includes('/upload/22'))?.id);
+  await dashboard.evaluate((tab) => chrome.runtime.sendMessage({ type: 'key', command: 'upload-files', tabId: tab }), upTab);
+  let picked = '';
+  for (let i = 0; i < 20; i++) {
+    await sleep(700);
+    picked = await up.evaluate(() => document.getElementById('picked').textContent);
+    if (picked) break;
+  }
+  check(/Attached: .*\.pdf/i.test(picked), `Alt+U pressed "My Computer" and handed it the Resume (${picked || 'nothing'})`);
+  const sent = Object.keys(fake.submissions).filter((p) => /altv|upload/.test(p));
+  check(!sent.length, 'nothing submitted (both left for you)');
+} catch (error) {
+  console.error(error);
+  failed = true;
+} finally {
+  await browser.close();
+  fake.close();
+}
+console.log(failed ? '\nALTV PARITY FAILED' : '\nALTV PARITY PASSED');
+process.exit(failed ? 1 : 0);

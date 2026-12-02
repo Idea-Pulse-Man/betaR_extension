@@ -68,11 +68,16 @@ export const EDUCATION_FIELDS = [
   { key: 'gpa', label: 'GPA' },
 ];
 
-/** Links that overrule the Profile's (empty: the Profile's own). */
+/**
+ * Links that overrule the Profile's (empty: the Profile's own). X / Twitter and Facebook go only
+ * into a field that asks for that site (altv's rule), never anywhere else.
+ */
 export const LINK_FIELDS = [
   { key: 'linkedin', label: 'LinkedIn' },
   { key: 'github', label: 'GitHub' },
   { key: 'website', label: 'Portfolio / website' },
+  { key: 'twitter', label: 'X / Twitter (only a field that asks for it)' },
+  { key: 'facebook', label: 'Facebook (only a field that asks for it)' },
 ];
 
 /**
@@ -145,7 +150,7 @@ export const DEFAULT_ANSWERS = {
     endYear: '',
     gpa: '3.8',
   },
-  links: { linkedin: '', github: '', website: '' },
+  links: { linkedin: '', github: '', website: '', twitter: '', facebook: '' },
   remote: {
     timeZone: 'Pacific Time',
     workFromHome: 'Yes',
@@ -285,6 +290,15 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
     // For the age group (betar-rules): the Profile's birth date, else its birth year.
     birth_date: String(a.dateOfBirth ?? '').trim(),
     birth_year: String(a.birthYear ?? '').trim(),
+    // Only into a field that asks for that site (X / Twitter, Facebook).
+    twitter_url: mine('twitter') || set.links.twitter || String(a.twitter ?? ''),
+    facebook_url: mine('facebook') || set.links.facebook || String(a.facebook ?? ''),
+    // The Profile's own work history with its dates (romva.space Edit Profile → Work experience).
+    work_history: Array.isArray(a.profileWork) ? a.profileWork : [],
+    // A photo for a "Photo" / "Headshot" upload: the Profile's own (romva.space), else betaR's photo.jpg.
+    photo_url: String(a.photoUrl ?? '').trim(),
+    middle_name: String(a.middleName ?? '').trim(),
+    county: String(a.county ?? '').trim(),
     application_answers: {
       questions,
       eeo: { ...set.eeo },

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "betaR",
-  "version": "2.4.2",
+  "version": "2.5.0",
   "description": "romva.space Resumes and auto apply: makes Resumes with the AI sites in this Chrome, and applies to your Ready applications by itself (JobMach's Autofill).",
   "permissions": [
     "alarms",
@@ -75,6 +75,7 @@
         "autofill/application-autofill-scan.js",
         "autofill/application-autofill-fill.js",
         "lib/salary.js",
+        "lib/tech-question.js",
         "autofill/betar-rules.js",
         "autofill/application-autofill-profile.js",
         "autofill/application-autofill-extra.js",
@@ -92,6 +93,27 @@
         "mac": "Alt+B"
       },
       "description": "Fill in the application form on this tab"
+    },
+    "upload-files": {
+      "suggested_key": {
+        "default": "Alt+U",
+        "mac": "Alt+U"
+      },
+      "description": "Upload the Resume, cover letter and photo on this tab now"
+    },
+    "answer-focused": {
+      "suggested_key": {
+        "default": "Alt+Q",
+        "mac": "Alt+Q"
+      },
+      "description": "Answer the question you are in (a rule, else ChatGPT)"
+    },
+    "stop-tab": {
+      "suggested_key": {
+        "default": "Alt+X",
+        "mac": "Alt+X"
+      },
+      "description": "Stop filling this tab (or start again)"
     }
   },
   "options_page": "dashboard.html",

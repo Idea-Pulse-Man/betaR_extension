@@ -25,7 +25,7 @@ assert.equal(one.doc.sites.ashby.qa[0].answer, 'I acknowledge');
 assert.match(one.summary, /^Study \(Ashby\): Privacy Notice → I acknowledge/);
 assert.equal(ask(privacy, profileOn(one.doc, 'ashby')).value, 'I acknowledge');
 assert.equal(ask(privacy, profileOn(one.doc, 'ashby')).key, `betar.site.${one.doc.sites.ashby.qa[0].id}`);
-assert.equal(ask(privacy, profileOn(one.doc, 'greenhouse')), null, 'another site: not studied there');
+assert.equal(ask(privacy, profileOn(one.doc, 'greenhouse')).key, 'betar.acknowledge', 'another site: not studied there (the built-in acknowledge rule answers it)');
 // Studied again (worded alike): the same entry gets the new answer.
 const again = doc.studyInto(one.doc, { siteId: 'ashby', scope: 'site', items: [{ question: 'Privacy notice:', answer: 'I do not acknowledge' }] });
 assert.deepEqual([again.added, again.updated, again.doc.sites.ashby.qa.length], [0, 1, 1]);
@@ -54,10 +54,11 @@ console.log('ok   Study on a built-in question: only its answer (this site’s, 
 const some = doc.studyInto(blank, {
   siteId: 'greenhouse',
   scope: 'site',
-  items: [{ question: 'Empty one', answer: '' }, { question: '', answer: 'x' }, { question: 'Which tools?', answer: ['Jira', 'Git'] }, { question: 'Start date flexibility?', answer: 'Yes' }],
+  items: [{ question: 'Empty one', answer: '' }, { question: '', answer: 'x' }, { question: 'Which days can you interview?', answer: ['Monday', 'Friday'] }, { question: 'Which tools?', answer: ['Jira', 'Git'] }, { question: 'Start date flexibility?', answer: 'Yes' }],
 });
 assert.deepEqual([some.added, some.updated], [2, 0]);
-assert.deepEqual(some.doc.sites.greenhouse.qa.map((entry) => entry.question), ['Which tools?', 'Start date flexibility?']);
+assert.deepEqual(some.doc.sites.greenhouse.qa.map((entry) => entry.question), ['Which days can you interview?', 'Start date flexibility?']);
+assert.equal(some.tech, 1, 'a technical question (Which tools?) is not kept');
 const nothing = doc.studyInto(blank, { siteId: 'greenhouse', scope: 'site', items: [{ question: 'Empty one', answer: [] }] });
 assert.deepEqual([nothing.added, nothing.updated, nothing.summary], [0, 0, '']);
 console.log('ok   Study leaves out what has no question or no answer; lists of choices kept');

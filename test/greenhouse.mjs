@@ -148,7 +148,7 @@ try {
   const asked = tasks.flatMap((task) => task.questions || []);
   console.log('\nStatus:', summary?.status);
   console.log('\nFields:');
-  for (const row of report) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 70).padEnd(70)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(Array.isArray(row.v) ? row.v.join(', ') : row.v ?? '').slice(0, 50)}${row.key ? ` [${row.key}]` : ''}`);
+  for (const row of report) console.log(`  ${row.required ? '*' : ' '} ${String(row.q).slice(0, 70).padEnd(70)} ${String(row.status || '').padEnd(8)} ${String(row.from || '').padEnd(8)} ${String(Array.isArray(row.v) ? row.v.join(', ') : row.v ?? '').slice(0, 50)}${row.key ? ` [${row.key}]` : ''}${row.why ? ` (${row.why})` : ''}`);
   const portfolio = report.find((row) => /portfolio|protfilio/i.test(row.q));
   if (portfolio) check(['github', 'website'].includes(portfolio.key), `the portfolio box gets the Profile's link, never the password (${portfolio.key || 'empty'})`);
   console.log('\nSent to ChatGPT:');

@@ -9,7 +9,11 @@
  * the runner, the dashboard and the tests.
  */
 
+import '../lib/tech-question.js';
+
 const text = (value) => String(value ?? '').trim();
+/** A technical question is never kept (the user, 2026-12-01): ChatGPT answers it for each job. */
+export const isTechQuestion = (question) => Boolean(globalThis.BetarTech?.isTech?.(question));
 
 /** The Autofill's answer keys for the Profile's own details and education (not Q&A). */
 const PROFILE_KEYS = /^(firstName|lastName|fullName|preferredName|middleName|email|phone\w*|address\w*|city|state|postalCode|zip\w*|country|location|linkedin|github|website|portfolio\w*|currentCompany|currentTitle|defaultPassword|school|major|degree|gpa|education\w*|startYear|endYear|jobLocation)$/i;
@@ -48,6 +52,7 @@ export function studyFields(fields) {
     if (['eeo', 'agreement', 'cover'].includes(field.kind) || ['file', 'password'].includes(field.element) || /password/i.test(question)) continue;
     if (PROFILE_KEYS.test(text(field.key).replace(/^betar\./, ''))) continue;
     if (question.length <= 40 && PROFILE_WORDS.test(question)) continue;
+    if (isTechQuestion({ question, kind: field.kind || 'question', element: field.element })) continue;
     const failed = field.status === 'needs';
     const value = failed ? '' : field.value;
     const answer = Array.isArray(value) ? value.map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 50) : text(value).slice(0, 4000);

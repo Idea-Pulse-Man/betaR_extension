@@ -17,6 +17,7 @@
  */
 
 import { DEFAULT_ANSWERS, EDUCATION_FIELDS, EEO_FIELDS, MORE_FIELDS, QUESTION_FIELDS, REMOTE_FIELDS, normalizeAnswers } from './answers.js';
+import { isTechQuestion } from './study.js';
 import { AUTO_SUBMIT, DEFAULT_AUTO_SUBMIT, DEFAULT_QA, PERSONAL_FIELDS, SITES, SITE_DEFAULTS, SITE_IDS, SITE_QA, siteName } from './site-forms.js';
 
 /** The common answer groups kept in `allSites`, with their fields (apply/answers.js). */
@@ -191,11 +192,17 @@ export function studyInto(raw, { siteId = 'other', scope = 'site', items = [] } 
   let updated = 0;
   const done = [];
   const seen = new Set();
+  let tech = 0;
   for (const item of Array.isArray(items) ? items : []) {
     const question = text(item?.question).slice(0, 600);
     const answer = cleanAnswer(item?.answer);
     const key = questionKey(question);
     if (!key || seen.has(key) || (Array.isArray(answer) ? !answer.length : !answer)) continue;
+    // A technical question is never kept (the user, 2026-12-01): ChatGPT answers it for each job.
+    if (isTechQuestion(question)) {
+      tech += 1;
+      continue;
+    }
     seen.add(key);
     const same = (entry) => questionKey(entry.question) === key;
     // A built-in question worded alike keeps its words (and rule): only its answer changes, for every
@@ -231,7 +238,7 @@ export function studyInto(raw, { siteId = 'other', scope = 'site', items = [] } 
   }
   const where = all ? 'all sites' : siteName(id);
   const summary = done.length ? `Study (${where}): ${done.slice(0, 2).join('; ')}${done.length > 2 ? `; ${done.length - 2} more` : ''}`.slice(0, 300) : '';
-  return { doc: normalizeDoc(doc), added, updated, summary };
+  return { doc: normalizeDoc(doc), added, updated, summary, tech };
 }
 
 // ---------------------------------------------------------------------------- the first document

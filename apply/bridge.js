@@ -27,7 +27,7 @@
  * chrome.storage.local "applicationIds").
  */
 
-import { api, note } from './romva.js';
+import { api, note, settings } from './romva.js';
 import '../lib/salary.js';
 import { answersFor, profileFor, saveAnswers } from './answers.js';
 import * as ai from './ai-answers.js';
@@ -173,13 +173,21 @@ const topJobs = new Map();
 async function profileTopJob(profileId) {
   const kept = topJobs.get(profileId);
   if (kept && Date.now() - kept.at < 10 * 60_000) return kept.job;
-  let job = { company: '', title: '', birthDate: '', birthYear: '', education: null };
+  let job = { company: '', title: '', birthDate: '', birthYear: '', education: null, work: [], photoUrl: '' };
   try {
     const data = await api(`/api/profiles/${encodeURIComponent(profileId)}`);
     const profile = data?.profile ?? data;
     const history = profile?.workExperience;
     const top = Array.isArray(history) ? history.find((entry) => String(entry?.company ?? '').trim()) : null;
     if (top) job = { ...job, company: String(top.company).trim(), title: String(top.title ?? '').trim() };
+    // The whole work history with its dates (altv: a Work Experience entry's start and end month and
+    // year are that job's own): romva.space's Resume JSON has no dates, the Profile has them.
+    job.work = profileWorkHistory(history);
+    // The Profile's photo (Edit Profile → Photo): a signed link, for a "Photo" / "Headshot" upload.
+    job.photoUrl = String(profile?.photoUrl ?? '').trim();
+    // Asked by some forms: the middle name ("Legal Middle Name") and the county ("In which county do you live?").
+    job.middleName = String(profile?.middleName ?? '').trim();
+    job.county = String(profile?.county ?? '').trim();
     // The Profile's own education (Edit Profile → Education): school, degree, major and its dates
     // (YYYY-MM-DD; endDate null = still studying), for School / Degree / Discipline / Start and End
     // date month and year (Greenhouse, 2026-11-30: "End date year" was left empty without them).
@@ -203,6 +211,30 @@ function dateParts(value) {
   if (!match) return { year: '', month: '' };
   const month = match[2] ? MONTH_NAMES[Number(match[2]) - 1] ?? '' : '';
   return { year: match[1], month };
+}
+
+/**
+ * The Profile's work history (Edit Profile → Work experience), newest first as romva.space keeps it:
+ * [{ company, title, location, startYear, startMonth, endYear, endMonth, current }].
+ */
+export function profileWorkHistory(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((entry) => String(entry?.company ?? '').trim() || String(entry?.title ?? '').trim())
+    .slice(0, 12)
+    .map((entry) => {
+      const start = dateParts(entry.startDate);
+      const end = dateParts(entry.endDate);
+      return {
+        company: String(entry.company ?? '').trim(),
+        title: String(entry.title ?? '').trim(),
+        location: String(entry.location ?? '').trim(),
+        startYear: start.year,
+        startMonth: start.month,
+        endYear: end.year,
+        endMonth: end.month,
+        current: !String(entry.endDate ?? '').trim(),
+      };
+    });
 }
 
 /** The Profile's first education entry with a school or degree, as betaR's answers keep it; null: none. */
@@ -234,6 +266,10 @@ async function profileNow(applicant, pageUrl = '') {
     if (!known.dateOfBirth && top.birthDate) known = { ...known, dateOfBirth: top.birthDate };
     if (!known.birthYear && top.birthYear) known = { ...known, birthYear: top.birthYear };
     if (top.education && !known.profileEducation) known = { ...known, profileEducation: top.education };
+    if (top.work?.length && !known.profileWork) known = { ...known, profileWork: top.work };
+    if (top.photoUrl && !known.photoUrl) known = { ...known, photoUrl: top.photoUrl };
+    if (top.middleName && !known.middleName) known = { ...known, middleName: top.middleName };
+    if (top.county && !known.county) known = { ...known, county: top.county };
   }
   const answers = owner?.id ? await defaults.answersForSite(owner.id, siteForUrl(pageUrl)).catch(() => null) : null;
   return profileFor(known, answers ?? (await answersFor(profileId)), profileId, await promptKitFor(profileId));
@@ -274,8 +310,50 @@ export function workFrom(made) {
     .filter((entry) => entry.role_title || entry.role_company);
 }
 
-/** The Resume JSON for ChatGPT and the Work Experience boxes: romva.space's, with work_experience added. */
-export function resumeJsonFor(data) {
+const companyWords = (value) => String(value ?? '').toLowerCase().replace(/\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology|labs?|group|holdings)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The Profile's own entry for a job on the Resume: the same company (its name as the Resume or
+ * the Profile words it), else the entry at the same place in the list. null: none.
+ */
+function ownEntryFor(job, index, history) {
+  const want = companyWords(job?.role_company);
+  if (want) {
+    const same = history.find((entry) => {
+      const have = companyWords(entry.company);
+      return have && (have === want || have.startsWith(`${want} `) || want.startsWith(`${have} `));
+    });
+    if (same) return same;
+  }
+  return history[index] && (!want || !companyWords(history[index].company)) ? history[index] : null;
+}
+
+const monthYear = (month, year) => [month, year].filter(Boolean).join(' ');
+
+/**
+ * The Resume's jobs with each one's dates and place from the Profile's own work history (romva's
+ * Resume JSON has no dates): start_date "April 2019", end_date "Present" for the current job,
+ * location. A job the Profile does not have stays as it was.
+ */
+export function datedWork(work, history) {
+  const list = Array.isArray(history) ? history : [];
+  if (!list.length) return work;
+  return work.map((job, index) => {
+    const own = ownEntryFor(job, index, list);
+    if (!own) return job;
+    const start = monthYear(own.startMonth, own.startYear);
+    const end = own.current ? 'Present' : monthYear(own.endMonth, own.endYear);
+    return {
+      ...job,
+      ...(start && !job.start_date ? { start_date: start } : {}),
+      ...(end && !job.end_date ? { end_date: end } : {}),
+      ...(own.location && !job.location ? { location: own.location } : {}),
+    };
+  });
+}
+
+/** The Resume JSON for ChatGPT and the Work Experience boxes: romva.space's, with work_experience added (dated from the Profile). */
+export function resumeJsonFor(data, history = []) {
   let made = null;
   try {
     made = data?.resumeText ? JSON.parse(data.resumeText) : null;
@@ -284,16 +362,63 @@ export function resumeJsonFor(data) {
   }
   const applicant = data?.applicant ?? {};
   if (!made || typeof made !== 'object') {
-    // An old or hand-uploaded Resume has no JSON: what is known, so ChatGPT still has the current job.
+    // An old or hand-uploaded Resume has no JSON: what is known, so ChatGPT still has the current job
+    // (and the Profile's own work history for the Work Experience boxes).
+    const own = (Array.isArray(history) ? history : []).map((entry) => ({
+      role_title: entry.title,
+      role_company: entry.company,
+      ...(monthYear(entry.startMonth, entry.startYear) ? { start_date: monthYear(entry.startMonth, entry.startYear) } : {}),
+      ...(entry.current ? { end_date: 'Present' } : monthYear(entry.endMonth, entry.endYear) ? { end_date: monthYear(entry.endMonth, entry.endYear) } : {}),
+      ...(entry.location ? { location: entry.location } : {}),
+    }));
     return JSON.stringify({
       name: applicant.fullName || '',
       current_company: applicant.currentCompany || '',
       current_title: applicant.currentTitle || '',
+      ...(own.length ? { work_experience: own } : {}),
       note: 'romva.space has no Resume JSON for this application; the Resume PDF is attached to the form.',
     });
   }
-  const work = workFrom(made);
-  return JSON.stringify(work.length && !made.work_experience ? { ...made, work_experience: work } : made);
+  const work = Array.isArray(made.work_experience) ? made.work_experience : workFrom(made);
+  const dated = datedWork(work, history);
+  return JSON.stringify(dated.length ? { ...made, work_experience: dated } : made);
+}
+
+/**
+ * The Resume as plain text (altv's resumeText), for a box that wants it pasted ("Paste your
+ * resume", a "Résumé" box under a text toolbar): name and contact, then the summary, skills and
+ * each job (title — company, its dates, bullets) of this application's Resume. '' without one.
+ */
+export function resumeAsText(resumeJson, applicant = {}) {
+  let doc = null;
+  try {
+    doc = typeof resumeJson === 'string' ? JSON.parse(resumeJson) : resumeJson;
+  } catch {
+    return '';
+  }
+  if (!doc || typeof doc !== 'object') return '';
+  const jobs = Array.isArray(doc.work_experience) ? doc.work_experience : [];
+  if (!jobs.length && !doc.summary && !Array.isArray(doc.skills)) return '';
+  const a = applicant && typeof applicant === 'object' ? applicant : {};
+  const name = text(a.fullName) || [a.firstName, a.lastName].map(text).filter(Boolean).join(' ');
+  const place = [a.city, a.state].map(text).filter(Boolean).join(', ');
+  const contact = [a.email, a.phone, place, a.linkedin, a.github, a.website].map(text).filter(Boolean);
+  const lines = [name, contact.join(' | ')].filter(Boolean);
+  if (text(doc.summary)) lines.push('', 'SUMMARY', text(doc.summary));
+  const skills = Array.isArray(doc.skills) ? doc.skills.map((skill) => (typeof skill === 'string' ? skill : [skill?.name, skill?.skills].flat().filter(Boolean).join(': '))).map(text).filter(Boolean) : [];
+  if (skills.length) lines.push('', 'SKILLS', ...skills);
+  if (jobs.length) {
+    lines.push('', 'EXPERIENCE');
+    jobs.forEach((job, i) => {
+      const head = [text(job.role_title), text(job.role_company)].filter(Boolean).join(' — ');
+      const dates = [text(job.start_date), text(job.end_date)].filter(Boolean).join(' – ');
+      if (i) lines.push('');
+      lines.push(dates ? `${head} (${dates})` : head);
+      const bullets = job.bullets && typeof job.bullets === 'object' ? Object.keys(job.bullets).sort((x, y) => Number(x.replace(/\D/g, '')) - Number(y.replace(/\D/g, ''))).map((key) => text(job.bullets[key])) : [];
+      for (const bullet of bullets.filter(Boolean)) lines.push(`- ${bullet}`);
+    });
+  }
+  return lines.join('\n').trim();
 }
 
 /**
@@ -307,8 +432,11 @@ export function salaryMidpoint(post) {
 /** The application as the Autofill reads it (JobMach's applicationPublic), for a page at `pageUrl`. */
 async function applicationPublic(n, data, status, number, pageUrl = '') {
   const profile = await profileNow(data.applicant, pageUrl || data.jobUrl);
-  // This application's own: the cover letter text (a "Cover letter" text box), and the posted salary range's middle.
+  const resumeJson = resumeJsonFor(data, profile.work_history);
+  // This application's own: the cover letter text (a "Cover letter" text box), the Resume as text
+  // ("Paste your resume"), and the posted salary range's middle.
   profile.cover_letter_text = String(data.coverLetterText || '');
+  profile.resume_text = resumeAsText(resumeJson, data.applicant);
   const middle = salaryMidpoint(data.jobDescription);
   if (middle) profile.application_answers.questions.desiredSalary = String(middle);
   // Not in the job description: the form page looks for the company's figure on itself (application-autofill.js).
@@ -329,7 +457,7 @@ async function applicationPublic(n, data, status, number, pageUrl = '') {
     hasResumeFile: Boolean(data.resume?.base64),
     hasCoverFile: Boolean(data.coverLetter?.base64),
     jobDescription: data.jobDescription || '',
-    resumeJson: resumeJsonFor(data),
+    resumeJson,
     profile,
     profileName: profile.full_name || '',
   };
@@ -465,6 +593,64 @@ async function undoApplied(bidId) {
   return 'Draft';
 }
 
+// ---------------------------------------------------------------------------- the photo
+const toBase64 = (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+};
+
+/**
+ * The applicant's photo, for a "Photo" / "Profile picture" / "Headshot" upload (altv): the token
+ * Profile's own photo on romva.space (a signed /api/files/… link), else photo.jpg in the betaR folder.
+ * { base64, type, name } or null.
+ */
+async function photoFile() {
+  const owner = await tokenProfile().catch(() => null);
+  const photoUrl = owner?.id ? (await profileTopJob(owner.id)).photoUrl : '';
+  const sources = [];
+  if (photoUrl) {
+    const { apiUrl } = await settings();
+    sources.push(/^https?:/i.test(photoUrl) ? photoUrl : `${apiUrl.replace(/\/+$/, '')}${photoUrl}`);
+  }
+  sources.push(chrome.runtime.getURL('photo.jpg'));
+  for (const url of sources) {
+    try {
+      const response = await fetch(url, { credentials: 'omit' });
+      if (!response.ok) continue;
+      const type = (response.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      if (!/^image\//i.test(type)) continue;
+      const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
+      return { base64: toBase64(await response.arrayBuffer()), type, name: `photo.${ext}` };
+    } catch {
+      // the next source
+    }
+  }
+  return null;
+}
+
+/**
+ * What the upload key (Alt+U, altv's Alt+R) puts on a page for an application: its Resume and
+ * cover letter PDFs, the photo, and the Resume and cover letter as text (for a box that wants
+ * them pasted). { company, resume, coverLetter, photo, resumeText, coverLetterText }.
+ */
+export async function uploadPack(bidId) {
+  const data = await dataFor(bidId);
+  const owner = await tokenProfile().catch(() => null);
+  const history = owner?.id ? (await profileTopJob(owner.id)).work : [];
+  const photo = await photoFile();
+  const pdf = (file, fallback) => (file?.base64 ? { name: file.name || fallback, base64: file.base64, type: file.type || 'application/pdf' } : null);
+  return {
+    company: data.company || '',
+    resume: pdf(data.resume, 'Resume.pdf'),
+    coverLetter: pdf(data.coverLetter, 'Cover_letter.pdf'),
+    photo: photo ? { name: photo.name, base64: photo.base64, type: photo.type } : null,
+    resumeText: resumeAsText(resumeJsonFor(data, history), data.applicant),
+    coverLetterText: String(data.coverLetterText || ''),
+  };
+}
+
 // ---------------------------------------------------------------------------- the routes
 function json(status, data) {
   return {
@@ -544,6 +730,11 @@ async function route(method, path, params, body, pageUrl = '') {
   }
 
   // Files and status
+  if (method === 'GET' && path === '/api/resume-db/download' && params.get('kind') === 'photo') {
+    const photo = await photoFile();
+    if (!photo) return { ok: false, status: 404, text: '', error: 'No photo: add one to the Profile on romva.space (Edit Profile), or put photo.jpg in the betaR folder.' };
+    return { ok: true, status: 200, text: '', base64: photo.base64, contentType: photo.type, fileName: photo.name };
+  }
   if (method === 'GET' && path === '/api/resume-db/download') {
     const bidId = await bidFor(params.get('id'));
     if (!bidId) return { ok: false, status: 404, text: '', error: 'Unknown application.' };

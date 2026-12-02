@@ -1105,10 +1105,19 @@
 
   const SOURCE_LABELS = { profile: "Profile", resume: "Resume JSON", chatgpt: "ChatGPT", saved: "Saved", prepared: "Prepared", you: "You" };
   /** Which tailored file an upload field takes, or "" when it isn't the resume or cover letter. */
+  /** A photo upload (altv): "Photo", "Profile picture", "Headshot"…; never a Photo ID, licence or passport. */
+  const PHOTO_BOX = /\bphoto(graph)?s?\b|\bpictures?\b|\bhead ?shots?\b|\bprofile (image|pic|picture)\b|\bavatar\b|\bselfie\b|\bportrait\b/i;
+  const NOT_PHOTO = /\bid\b|identification|identity|licen[cs]e|passport|document|r[eé]́?sum[eé]|\bcv\b|curriculum|cover|transcript|certificate/i;
+  const imagesOnly = (accept) => {
+    const types = String(accept || "").toLowerCase().split(/\s*,\s*/).filter(Boolean);
+    return types.length > 0 && types.every((type) => /^image\/|^\.(jpe?g|png|gif|webp|heic|bmp)$/.test(type));
+  };
   const fileKind = (question) => {
     const q = question.question || "";
     if (/cover\s*letter|cover letter/i.test(q) || (/cover/i.test(q) && !/recover/i.test(q))) return "cover";
-    if (/resume|résumé|\bcv\b/i.test(q)) return "resume";
+    // "Résumé", "Resumé", "Résume" (accents count, altv), "CV", "Curriculum vitae".
+    if (/r[eé]́?sum[eé]́?|\bcv\b|curriculum/i.test(q)) return "resume";
+    if ((PHOTO_BOX.test(q) || imagesOnly(question.accept)) && !NOT_PHOTO.test(q)) return "photo";
     // Workday "Autofill with Resume" drop zones are often labeled only with file-type help.
     if (
       /upload either\b|drop file here|select file|file types?\b/i.test(q) &&
@@ -1123,6 +1132,7 @@
     const kind = fileKind(question);
     const app = state.match?.application;
     if (!kind || !app) return false;
+    if (kind === "photo") return app.hasPhotoFile !== false;
     return Boolean(kind === "cover" ? app.hasCoverFile : app.hasResumeFile);
   };
 
@@ -1130,7 +1140,11 @@
   const fillable = (question) =>
     !question.extra &&
     question.element !== "file" &&
-    (question.kind !== "eeo" || Boolean(state.profileAnswers[question.id]) || answerFor(question)?.source === "you");
+    (question.kind !== "eeo" ||
+      Boolean(state.profileAnswers[question.id]) ||
+      answerFor(question)?.source === "you" ||
+      // No Profile answer: its decline option (fillAnswer), so it is not left blank.
+      (question.options || []).some((option) => /decline|prefer not|(do not|don't|dont) (wish|want)|not to (say|answer|disclose|self[- ]?identify)|choose not/i.test(String(option))));
 
   /** The field shows an answer now: it was already filled, or filling it worked. */
   const onPage = (question) => {
@@ -1702,7 +1716,7 @@
     if (!response?.ok || !response.base64) {
       throw new Error(response?.error || `docx fetch failed (${response?.status || "no answer"})`);
     }
-    const fallbackName = kind === "cover" ? "cover-letter.docx" : "resume.docx";
+    const fallbackName = kind === "cover" ? "cover-letter.docx" : kind === "photo" ? "photo.jpg" : "resume.docx";
     state.files[key] = {
       base64: response.base64,
       contentType:
@@ -1753,6 +1767,8 @@
   async function ensureJobFile(kind) {
     const app = state.match?.application;
     if (!app) throw new Error("pick the job first");
+    // The photo is the Profile's (or betaR's photo.jpg), the same for every application.
+    if (kind === "photo") return jobFile(kind);
     const has = kind === "cover" ? app.hasCoverFile : app.hasResumeFile;
     if (!has) {
       const converted = await autoConvertDocs(app);
@@ -1773,12 +1789,12 @@
 
   async function attachFile(question) {
     const kind = fileKind(question);
-    const label = kind === "cover" ? "cover letter" : "resume";
+    const label = kind === "cover" ? "cover letter" : kind === "photo" ? "photo" : "resume";
     const app = state.match?.application;
     if (!kind) return { status: "needs", reason: "attach it yourself" };
     if (!app) return { status: "needs", reason: `pick the job to attach its tailored ${label}` };
     try {
-      if (!(kind === "cover" ? app.hasCoverFile : app.hasResumeFile)) {
+      if (kind !== "photo" && !(kind === "cover" ? app.hasCoverFile : app.hasResumeFile)) {
         setStatus(`Auto-converting ${label}…`);
       }
       const file = await ensureJobFile(kind);
@@ -1814,13 +1830,22 @@
         agreement: true,
       });
     }
-    if (question.kind === "eeo" && (!answer || answer.source === "chatgpt")) return { status: "skipped", reason: "set EEO answers on the profile" };
+    if (question.kind === "eeo" && (!answer || answer.source === "chatgpt")) {
+      // No Profile answer for it (a form's own voluntary question): its "I don't wish to answer" option, never left blank.
+      const decline = (question.options || []).find((option) => /decline|prefer not|(do not|don't|dont) (wish|want)|not to (say|answer|disclose|self[- ]?identify)|choose not/i.test(String(option)));
+      if (!decline) return { status: "skipped", reason: "set EEO answers on the profile" };
+      return window.JobStrikeFormFill.fill(question, decline, { docs: collectDocuments(), replace: Boolean(extra.replace), alternatives: [], questions: state.questions });
+    }
     // A field that already shows a value is never replaced, unless you chose to (a row's Fill, Ask ChatGPT on ticked rows).
     // A phone's country code is: the number goes in without its code, so another country's code would be wrong.
+    // So is the site's own wrong guess of the Profile's company, phone, email, city or time zone (once, altv).
+    const wrongGuess = answer?.source === "profile" && !extra.replace && siteFilledWrong(question);
+    if (wrongGuess) (state.replacedOnce ??= new Set()).add(`${question.question}|${question.element}`);
     return window.JobStrikeFormFill.fill(question, answer ? answer.value : "", {
       docs: collectDocuments(),
       replace:
         Boolean(extra.replace) ||
+        wrongGuess ||
         (answer?.source === "profile" && answer?.key === "betar.phoneCountry") ||
         (answer?.source === "profile" && answer?.key === "location" && siteGuessedPlace(question)),
       alternatives: answer?.alternatives || [],
@@ -1852,6 +1877,66 @@
     if (!/\blocation\b|where are you (currently )?(located|based)|city and state|where do you (live|reside)/i.test(question.question || "")) return false;
     if (/relocat|plan to reside|hiring geograph/i.test(question.question || "")) return false;
     return !shown.toLowerCase().includes(city.toLowerCase());
+  }
+
+  /** Answers the site may put in by itself (read off the Resume, guessed from the computer) that must be the Profile's. */
+  const OWN_VALUE_KEYS = /^(email|phone|currentCompany|city|postalCode|betar\.timeZone|betar\.state|state)$/;
+  const digitsOf = (value) => String(value || "").replace(/\D/g, "");
+
+  /**
+   * altv's "replaced once": a box the site filled in itself with something that is not the Profile's —
+   * another company read off the tailored Resume ("Apple" for Airbnb), another phone or email, a city
+   * such as "Francisco", a time zone from the computer's clock. Chosen again once per question on this
+   * tab; a change you make after that is kept.
+   */
+  function siteFilledWrong(question) {
+    const shown = String(question.currentValue || "").trim();
+    if (!shown || question.element === "file" || question.element === "password" || question.kind !== "question") return false;
+    if (state.replacedOnce?.has(`${question.question}|${question.element}`)) return false;
+    const profile = state.source?.profile || state.match?.application?.profile;
+    if (!profile || !window.JobStrikeProfileAnswers) return false;
+    let found = null;
+    try {
+      found = window.JobStrikeProfileAnswers.answerFromProfile(question, profile, state.source?.job || {}, { questions: state.questions });
+    } catch (_error) {
+      found = null;
+    }
+    if (!found || !OWN_VALUE_KEYS.test(String(found.key || "")) || !answerText(found).trim()) return false;
+    if (found.key === "phone") {
+      const want = digitsOf(answerText(found)).slice(-10);
+      return want.length >= 7 && !digitsOf(shown).endsWith(want);
+    }
+    if (found.key === "email") return shown.toLowerCase() !== answerText(found).trim().toLowerCase();
+    if (found.key === "betar.timeZone") return !/los[ _]angeles|pacific|\bpst\b|\bpdt\b|\bpt\b|[gu][mt]t?\s*-\s*0?[78]\b/i.test(shown);
+    return ![answerText(found), ...(found.alternatives || [])].some((wanted) => window.JobStrikeFormFill.score(shown, wanted) >= 3);
+  }
+
+  /**
+   * Files first (altv): after the Resume is attached, sites such as Lever and Ashby read it and fill
+   * name, phone, company… themselves. Waits while the page's boxes change (up to 8 s; 3 s with no
+   * change: this site does not read Resumes). True when the site filled something.
+   */
+  async function waitForResumeRead() {
+    const values = () =>
+      collectDocuments()
+        .flatMap((doc) => [...doc.querySelectorAll("input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].map((el) => el.value || ""))
+        .join("\u0001");
+    const started = Date.now();
+    let last = values();
+    let changedAt = 0;
+    while (Date.now() - started < 8000) {
+      await sleep(500);
+      if (state.cancelled) return false;
+      const now = values();
+      if (now !== last) {
+        last = now;
+        changedAt = Date.now();
+        continue;
+      }
+      if (!changedAt && Date.now() - started >= 3000) return false;
+      if (changedAt && Date.now() - changedAt >= 1500) return true;
+    }
+    return Boolean(changedAt);
   }
 
   /** Agree / confirm / accept / acknowledge rows get a prepared Yes (never ChatGPT). */
@@ -1987,6 +2072,8 @@
 
   /** A test, not a question ("a string whose sha256 hash starts with…"): left empty, never sent to ChatGPT. */
   const isPuzzle = (question) => Boolean(window.BetarRules?.isPuzzle?.(question));
+  /** A technical question (lib/tech-question.js): never saved or studied; ChatGPT answers it for each job. */
+  const isTech = (question) => Boolean(window.BetarTech?.isTech?.(question));
   /**
    * An optional box ChatGPT should not make up: links, names, pronouns, contact details, a referrer,
    * and the boxes betaR's rules keep empty (home phone, other citizenships, other languages).
@@ -2955,7 +3042,10 @@
     return (
       !state.prefilled.has(question.id) &&
       (Boolean(state.profileAnswers[question.id]) ||
-        (question.element === "file" && fileKind(question) && state.match?.application) ||
+        // An upload not attached yet (files go first; a site redraws its box once it has the file).
+        (question.element === "file" && fileKind(question) && state.match?.application && !onPage(question)) ||
+        // A voluntary question the Profile has no answer for: its decline option (fillAnswer).
+        (question.kind === "eeo" && fillable(question)) ||
         ["resume", "saved", "you", "prepared"].includes(answerFor(question)?.source))
     );
   }
@@ -2984,6 +3074,10 @@
     const profile = state.source?.profile;
     const answer = answerFor(question);
     if (!profile?.id || !answer) return;
+    if (isTech(question)) {
+      setStatus("A technical question is not saved: ChatGPT answers it for each job, from its job post and Resume.");
+      return;
+    }
     const current = profile.application_answers || { questions: {}, eeo: {}, saved: [] };
     const saved = [{ question: question.question, answer: answerText(answer) }, ...(current.saved || []).filter((item) => !sameQuestion(item.question, question.question))].slice(0, 50);
     const next = { ...current, saved };
@@ -3027,8 +3121,15 @@
 
   /** Keeps the ticked questions with their answers in the Q&A ('site': this job site, 'all': every site). */
   async function studyChosen(scope) {
-    const list = state.questions.filter((question) => state.chosen.has(question.id) && studyableKind(question));
+    const ticked = state.questions.filter((question) => state.chosen.has(question.id) && studyableKind(question));
+    // Technical questions are never kept (the user, 2026-12-01): ChatGPT answers them for each job.
+    const list = ticked.filter((question) => !isTech(question));
+    const techSkipped = ticked.length - list.length;
     $("studyBar").hidden = true;
+    if (!list.length && techSkipped) {
+      setStatus(`Not studied: ${techSkipped === 1 ? "it is a technical question" : "they are technical questions"} — ChatGPT answers ${techSkipped === 1 ? "it" : "them"} for each job, from its job post and Resume.`);
+      return;
+    }
     if (!list.length || state.studying) return;
     state.studying = true;
     renderAskBar();
@@ -3053,7 +3154,8 @@
       for (const question of list) state.chosen.delete(question.id);
       renderList();
       const how = result.saved === "sent" ? "saved on romva.space" : result.saved === "clash" ? "another bidder changed the answers too: choose on betaR's Defaults tab" : "kept in this Chrome, sent when romva.space answers";
-      setStatus(`Studied ${list.length} for ${result.where || where} (${how}). The next forms fill ${list.length === 1 ? "it" : "them"} by themselves.`);
+      const techNote = techSkipped ? ` ${techSkipped} technical question${techSkipped === 1 ? " was" : "s were"} not kept (ChatGPT answers those for each job).` : "";
+      setStatus(`Studied ${list.length} for ${result.where || where} (${how}). The next forms fill ${list.length === 1 ? "it" : "them"} by themselves.${techNote}`);
     } catch (error) {
       setStatus(`Study failed: ${error?.message || error}`);
     } finally {
@@ -3408,12 +3510,14 @@
    * scale or level list → the highest. Anything else stays for you.
    */
   function blankFallback(question) {
-    if (!question.required || question.kind !== "question") return "";
+    if (question.kind !== "question") return "";
     const options = (question.options || []).map((option) => String(option).trim());
     const yesNo =
       question.answerStyle === "Yes or No" ||
       question.element === "yes/no buttons" ||
       (options.length === 2 && options.some((o) => /^yes\b/i.test(o)) && options.some((o) => /^no\b/i.test(o)));
+    // Optional ones too, when technical (the user, 2026-12-01: no field left blank; "I can do everything").
+    if (!question.required && !isTech(question)) return "";
     if (yesNo) return options.find((o) => /^yes\b/i.test(o)) || "Yes";
     // A rating scale (0–5, 1–10) or a level list: the highest (the user, 2026-11-30: "I can do everything").
     const top = window.BetarRules?.highestLevel?.(options);
@@ -3705,6 +3809,129 @@
     }
   }
 
+  // ---------- altv's keys: Alt+X (stop / start this tab), Alt+Q (answer the question you are in)
+
+  /** Alt+X stopped this tab: Auto-run leaves its pages alone until it is started again (sessionStorage: this tab only). */
+  const STOP_KEY = "betarStopped";
+  const tabStopped = () => {
+    try {
+      return sessionStorage.getItem(STOP_KEY) === "1";
+    } catch (_error) {
+      return false;
+    }
+  };
+  const setTabStopped = (on) => {
+    try {
+      if (on) sessionStorage.setItem(STOP_KEY, "1");
+      else sessionStorage.removeItem(STOP_KEY);
+    } catch (_error) {
+      /* storage blocked */
+    }
+  };
+
+  /**
+   * Alt+X (altv's Alt+S): a tab being filled stops at once (nothing more is typed, picked or asked;
+   * what is in the form stays); a tab stopped, finished or not filled starts again (as Alt+B).
+   * Returns "stopped" or "started".
+   */
+  async function toggleStop() {
+    openDialog();
+    if (state.running || state.waiting || state.filling) {
+      setTabStopped(true);
+      await cancelRun();
+      setStatus("Stopped (Alt+X): nothing more is typed, picked or asked on this tab. Press Alt+X or Autofill to start again.");
+      return "stopped";
+    }
+    setTabStopped(false);
+    void runAutofill();
+    return "started";
+  }
+
+  /** The element with the focus, also inside a same-origin frame (a form in a frame). */
+  function deepActiveElement() {
+    let active = document.activeElement;
+    for (let depth = 0; depth < 4 && active?.tagName === "IFRAME"; depth += 1) {
+      let inner = null;
+      try {
+        inner = active.contentDocument?.activeElement || null;
+      } catch (_error) {
+        inner = null;
+      }
+      if (!inner) break;
+      active = inner;
+    }
+    return active;
+  }
+
+  /**
+   * Alt+Q (altv's Alt+A): the question you clicked into (its box, its list, one of its options) is
+   * answered now, replacing what it shows: a rule or the Profile at once, else ChatGPT.
+   */
+  async function answerFocused() {
+    openDialog();
+    if (state.running || state.waiting) {
+      setStatus("Still filling this page: press Alt+Q again when it is done (or Alt+X to stop it).");
+      return;
+    }
+    // Your own request: a tab stopped with Alt+X answers it too.
+    state.cancelled = false;
+    try {
+      await answerFocusedNow();
+    } catch (error) {
+      stopProgress();
+      setStatus(`Alt+Q: ${error?.message || error}`);
+    }
+  }
+
+  async function answerFocusedNow() {
+    const active = deepActiveElement();
+    const tagged = () => active?.closest?.("[data-betar-q]") || null;
+    let node = tagged();
+    if (!node || !state.questions.some((question) => question.id === node.getAttribute("data-betar-q"))) {
+      // A page not read yet: read it, then look again.
+      if (state.questions.length) rescanKeeping();
+      else state.questions = withExtras(scan());
+      renderList();
+      node = tagged();
+    }
+    const question = node ? state.questions.find((item) => item.id === node.getAttribute("data-betar-q")) : null;
+    if (!question || question.element === "file" || question.extra) {
+      setStatus("Click into the question you want answered (its box, its list or one of its options), then press Alt+Q.");
+      return;
+    }
+    state.selectedId = question.id;
+    if (!state.match?.ok) {
+      startProgress("Finding this job on romva.space");
+      try {
+        await matchJob(state.runGen);
+      } catch (_error) {
+        /* not found: the rules still answer */
+      }
+      stopProgress();
+    }
+    if (!state.source || state.match?.ok) await loadSource();
+    const profile = state.source?.profile;
+    const found = profile ? window.JobStrikeProfileAnswers?.answerFromProfile?.(question, profile, state.source.job || {}, { questions: state.questions }) : null;
+    if (found && !found.needs && answerText(found).trim()) {
+      state.answers = state.answers.filter((item) => item.id !== question.id);
+      state.answers.push({ id: question.id, value: found.value, alternatives: found.alternatives || [], confidence: "high", source: "profile", key: found.key, age: found.age, searches: found.searches });
+      state.profileAnswers[question.id] = found;
+      await fillOne(question);
+      return;
+    }
+    if (question.kind === "eeo" || question.kind === "agreement") {
+      setStatus(`“${clip(question.question, 70)}”: set this on the Defaults tab (EEO and agreements are never asked of ChatGPT).`);
+      return;
+    }
+    if (!state.match?.ok) {
+      setStatus("Asking ChatGPT needs this page's application from romva.space: pick the job above, then press Alt+Q again.");
+      return;
+    }
+    state.chosen = new Set([question.id]);
+    renderList();
+    await askChosen();
+  }
+
   /** ATS hosts whose apply URL changes across login / steps — keep the matched job and prepared answers. */
   const multiPageHost = () =>
     /myworkdayjobs\.com$|myworkdaysite\.com$|\.workday\.com$|paylocity\.com$|greenhouse\.io$|lever\.co$|ashbyhq\.com$|workable\.com$|smartrecruiters\.com$|icims\.com$|rippling\.com$|jobvite\.com$|taleo\.net$|oraclecloud\.com$|breezy\.hr$|applytojob\.com$|clearcompany\.com$|hrmdirect\.com$/i.test(
@@ -3886,7 +4113,7 @@
     for (const question of state.questions) {
       if (question.element === "file" || !String(question.currentValue || "").trim()) continue;
       if (signUp && (question.element === "password" || question.answerStyle === "email")) continue;
-      if (otherPhoneCode(question) || siteGuessedPlace(question)) continue;
+      if (otherPhoneCode(question) || siteGuessedPlace(question) || siteFilledWrong(question)) continue;
       const before = ours.get(question.question);
       const stillOurs = before && [answerText(before), ...(before.alternatives || [])].some((text) => window.JobStrikeFormFill.score(question.currentValue, text) >= 3);
       if (stillOurs) {
@@ -3914,6 +4141,32 @@
     takeBuiltResumeAnswers();
     await loadSavedAnswers();
     applyPreparedAnswers();
+    // Files first (altv): the Resume, cover letter and photo; then a moment for a site that reads the
+    // Resume (Lever, Ashby…) to fill boxes from it. What it read is kept, except a wrong guess of the
+    // Profile's company, phone, email, city or time zone (replaced once: siteFilledWrong).
+    const files = state.match?.application ? state.questions.filter((question) => question.element === "file" && fileKind(question) && !onPage(question)) : [];
+    if (files.length) {
+      startProgress("Attaching the Resume and cover letter");
+      await applyAnswers({ only: (question) => files.includes(question), quiet: true });
+      const attachedResume = files.some((question) => fileKind(question) === "resume" && state.results[question.id]?.status === "filled");
+      if (attachedResume) {
+        startProgress("Waiting for the site to read the Resume");
+        if (await waitForResumeRead()) {
+          rescanKeeping();
+          for (const question of state.questions) {
+            if (question.element === "file" || state.prefilled.has(question.id) || !String(question.currentValue || "").trim()) continue;
+            if (state.results[question.id]?.status === "filled" || answerFor(question)?.source === "you") continue;
+            if (otherPhoneCode(question) || siteGuessedPlace(question) || siteFilledWrong(question)) continue;
+            state.prefilled.add(question.id);
+            state.results[question.id] = { status: "skipped", reason: "already filled" };
+          }
+          takeProfileAnswers();
+          takeAgreementAnswers();
+          takeBuiltResumeAnswers();
+          renderList();
+        }
+      }
+    }
     if (state.questions.some(knownNow)) {
       startProgress("Filling what is already known");
       await applyAnswers({ only: knownNow, quiet: true });
@@ -4075,7 +4328,7 @@
    * pinned to this tab, never on a page already filled or already tried.
    */
   async function maybeAutoRun() {
-    if (retired || state.running || state.waiting || !$("autoRun").checked) return;
+    if (retired || state.running || state.waiting || !$("autoRun").checked || tabStopped()) return;
     if (!hasQuestions(3)) return;
     const fingerprint = pageFingerprint();
     if (state.filledPages.has(fingerprint) || state.autoTried.has(fingerprint)) return;
@@ -4555,7 +4808,12 @@
 
   window.JobStrikeApplicationAutofill = {
     open: openDialog,
-    run: () => { openDialog(); return runAutofill(); },
+    // An explicit run (Alt+B, the Apply button, auto apply's next page) starts a tab stopped with Alt+X again.
+    run: () => { setTabStopped(false); openDialog(); return runAutofill(); },
+    /** Alt+Q: the question you are in, answered now. */
+    answerFocused: () => answerFocused(),
+    /** Alt+X: stop filling this tab, or start again ("stopped" / "started"). */
+    toggleStop: () => toggleStop(),
     status: () => ({
       ready: true,
       open: Boolean(typeof $ === "function" && $("dlg") && !$("dlg").hidden),
@@ -4602,6 +4860,8 @@
           from: question.element === "file" ? "application" : answer?.source || "",
           key: String(found?.key || ""),
           status: state.results?.[question.id]?.status || (answer ? "pending" : "empty"),
+          // Why it was not filled (a dry run's report: "the site didn't keep the text", "no upload field found"…).
+          why: clip(String(state.results?.[question.id]?.reason || ""), 80),
           required: Boolean(question.required),
         };
       }),
