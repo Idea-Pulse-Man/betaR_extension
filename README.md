@@ -374,6 +374,16 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.6.9 (2026-12-03):
+  - **A list read another list's choices** (Verkada: "Will you now or at any
+    point in the future require employer visa sponsorship" in Needs you with
+    "no choice matches", showing Male / Female / veteran choices). A Greenhouse
+    list names its own menu only once it is open; until then betaR took any
+    open menu on the page, here the Gender and Veteran menus left open. So it
+    thought the visa list was open, found no "No" and parked it. Now a menu that
+    sits in another field, or that another box names, is never read as this
+    list's choices (fill.js `foreignList`, also when the choices are first read).
+    `node test/closed.mjs` has the case (/stuck/22).
 - 2.6.8 (2026-12-03):
   - **Lists in a window without the focus** (2-3 applications side by side,
     or you working in another window): Chrome doesn't send focus / blur to a

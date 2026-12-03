@@ -339,6 +339,80 @@ const show = () => {
 box.addEventListener('input', show);
 </script>`,
 );
+// Greenhouse-style lists where two menus stay open (Verkada, 2026-12-03: the visa sponsorship list read
+// the Gender / Veteran menus' Male, Female… as its own choices → Needs you). The visa list names its own
+// menu (aria-controls) only once opened, as react-select does.
+JOB_PAGES['/stuck/22'] = page(
+  'Enterprise Solutions Engineer at Hooli',
+  `<h1>Enterprise Solutions Engineer</h1><form id="application" action="/stuck/22/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <div class="select"><div class="select__container"><label for="visa">Will you now or at any point in the future require employer visa sponsorship (e.g., H-1B, TN, O-1)?*</label>
+    <div class="select-shell" id="visa-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div><div class="select__input-container"><input id="visa" class="select__input" role="combobox" aria-expanded="false" aria-required="true" autocomplete="off"></div></div><div class="select__indicators"><button type="button" aria-label="Toggle flyout">v</button></div></div></div>
+    <input type="hidden" id="visa_value" name="visa_value"></div></div>
+  <div class="select"><div class="select__container"><label for="gender">Gender</label>
+    <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__input-container"><input id="gender" class="select__input" role="combobox" aria-expanded="true" aria-controls="gender-list" autocomplete="off"></div></div></div>
+    <div class="select__menu" id="gender-list" role="listbox"><div role="option" class="select__option">Male</div><div role="option" class="select__option">Female</div><div role="option" class="select__option">Decline To Self Identify</div></div></div></div></div>
+  <div class="select"><div class="select__container"><label for="veteran">Veteran Status</label>
+    <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__input-container"><input id="veteran" class="select__input" role="combobox" aria-expanded="true" aria-controls="veteran-list" autocomplete="off"></div></div></div>
+    <div class="select__menu" id="veteran-list" role="listbox"><div role="option" class="select__option">I am not a protected veteran</div><div role="option" class="select__option">I identify as one or more of the classifications of a protected veteran</div><div role="option" class="select__option">I don't wish to answer</div></div></div></div></div>
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+// The Gender / Veteran menus never close (as in a window without the focus); a pick shows the choice.
+for (const id of ['gender', 'veteran']) {
+  const box = document.getElementById(id);
+  for (const option of document.querySelectorAll('#' + id + '-list [role=option]')) {
+    option.addEventListener('click', () => {
+      let shown = box.closest('.select__value-container').querySelector('.select__single-value');
+      if (!shown) { shown = document.createElement('div'); shown.className = 'select__single-value'; box.closest('.select__value-container').prepend(shown); }
+      shown.textContent = option.textContent;
+    });
+  }
+}
+const visa = document.getElementById('visa');
+const shell = document.getElementById('visa-shell');
+const close = () => { document.getElementById('visa-list')?.remove(); visa.removeAttribute('aria-controls'); visa.setAttribute('aria-expanded', 'false'); };
+// As react-select: a mousedown on the box (or the arrow) opens a closed menu and closes an open one.
+const toggle = () => (visa.getAttribute('aria-expanded') === 'true' ? close() : open());
+const open = () => {
+  if (document.getElementById('visa-list')) return;
+  visa.setAttribute('aria-expanded', 'true');
+  setTimeout(() => {
+    if (document.getElementById('visa-list')) return;
+    const menu = document.createElement('div');
+    menu.className = 'select__menu';
+    menu.id = 'visa-list';
+    menu.setAttribute('role', 'listbox');
+    for (const label of ['Yes', 'No']) {
+      const option = document.createElement('div');
+      option.setAttribute('role', 'option');
+      option.className = 'select__option';
+      option.textContent = label;
+      option.addEventListener('click', () => {
+        const container = shell.querySelector('.select__value-container');
+        container.querySelector('.select__placeholder')?.remove();
+        let shown = container.querySelector('.select__single-value');
+        if (!shown) { shown = document.createElement('div'); shown.className = 'select__single-value'; container.prepend(shown); }
+        shown.textContent = label;
+        document.getElementById('visa_value').value = label;
+        menu.remove();
+        visa.removeAttribute('aria-controls');
+        visa.setAttribute('aria-expanded', 'false');
+      });
+      menu.appendChild(option);
+    }
+    shell.appendChild(menu);
+    visa.setAttribute('aria-controls', 'visa-list');
+    visa.setAttribute('aria-expanded', 'true');
+  }, 150);
+};
+shell.querySelector('.select__control').addEventListener('mousedown', (e) => { if (!e.target.closest('[aria-label="Toggle flyout"]')) toggle(); });
+shell.querySelector('[aria-label="Toggle flyout"]').addEventListener('mousedown', (e) => { e.stopPropagation(); toggle(); });
+visa.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') open(); if (e.key === 'Escape') close(); });
+</script>`,
+);
 // altv's cases (betaR 2.5.0): a site that read the Resume and put in another company and email, a
 // cover letter editor under a toolbar, a photo box, a pasted Resume, a Work Experience entry with its
 // dates, a country list without the United States, and a question only ChatGPT answers.

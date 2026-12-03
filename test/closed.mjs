@@ -125,6 +125,28 @@ try {
     if (/millbrae/i.test(place)) break;
   }
   check(place === 'Millbrae, California, United States', `Location: the site's guess replaced by Millbrae, California, United States (${place})`);
+  // Two other menus stuck open (Gender, Veteran): the visa sponsorship list still gets its own "No".
+  const STUCK = '22222222-2222-4222-8222-222222222222';
+  fake.bids.set(STUCK, { id: STUCK, number: 122, company: 'Hooli', role: 'Enterprise Solutions Engineer', path: '/stuck/22', status: 'Draft', createdAt: new Date().toISOString() });
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), STUCK);
+  let stuckPage = null;
+  let visa = '';
+  for (let i = 0; i < 45; i++) {
+    await sleep(1000);
+    stuckPage ??= (await browser.pages()).find((p) => p.url().includes('/stuck/22'));
+    visa = stuckPage ? await stuckPage.evaluate(() => document.getElementById('visa_value')?.value || '').catch(() => '') : '';
+    if (visa) break;
+  }
+  // What betaR's own window says about it (from: profile = betaR's rules; altv = the second pass).
+  const visaRow = await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: '*://*/stuck/22*' });
+    if (!tab) return null;
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => (() => { const api = window.JobStrikeApplicationAutofill; const row = (api?.report?.() || []).find((r) => /visa sponsorship/i.test(r.q)); const field = (api?.fields?.() || []).find((f) => /visa sponsorship/i.test(f.question)); return row ? { ...row, options: field?.options || [] } : null; })() });
+    return r?.result ?? null;
+  });
+  console.log('    visa row:', JSON.stringify(visaRow));
+  check(visa === 'No', `Visa sponsorship: No, with the Gender and Veteran menus open (${visa || 'nothing picked'})`);
+  check(visaRow?.status === 'filled' && !/Male|veteran/i.test(JSON.stringify(visaRow?.options || visaRow?.choices || '')), `betaR's window shows it filled, without Gender / Veteran choices (${visaRow?.status} ${visaRow?.from || ''} ${visaRow?.why || ''})`);
 } catch (error) {
   console.error(error);
   failed = true;

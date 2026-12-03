@@ -601,6 +601,25 @@
     return input.files?.[0]?.name === name ? result("filled") : result("needs", "the site didn't keep the file");
   }
 
+  /**
+   * A menu that belongs to ANOTHER list: inside another react-select / antd / Ashby field, or named by
+   * another box's aria-controls / aria-owns. Never read as this list's choices (Verkada, the user
+   * 2026-12-03: the visa sponsorship list "had" Male / Female / veteran choices from the Gender and
+   * Veteran menus still open, so "No" matched nothing and it went to Needs you).
+   */
+  const FIELD_SHELL = ".select-shell, .select__container, .ant-select, [data-testid='select-controller'], .ashby-application-form-field-entry";
+  function foreignList(list, el) {
+    if (!list || !el) return false;
+    const shell = list.closest(FIELD_SHELL);
+    if (shell && !shell.contains(el)) return true;
+    const id = list.id;
+    if (!id) return false;
+    const doc = el.ownerDocument;
+    return [...doc.querySelectorAll("[aria-controls], [aria-owns]")].some(
+      (box) => box !== el && !box.contains(el) && !el.contains(box) && [box.getAttribute("aria-controls"), box.getAttribute("aria-owns")].includes(id),
+    );
+  }
+
   /** Collect visible option nodes from list roots (never the phone country list). */
   function optionsFromLists(lists, el) {
     const seen = new Set();
@@ -832,7 +851,7 @@
     if (shell) lists.push(shell);
     // Ashby / portals: listbox often renders under body, not inside the field.
     doc.querySelectorAll("[role='listbox'], [class*='autocomplete' i][class*='menu' i], [class*='suggestion' i]").forEach((list) => {
-      if (scanApi().isVisible?.(list) !== false) lists.push(list);
+      if (scanApi().isVisible?.(list) !== false && !foreignList(list, el)) lists.push(list);
     });
     return optionsFromLists(lists, el);
   }
@@ -1481,5 +1500,5 @@
     }
   }
 
-  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue, invalidShown, flyoutButton };
+  window.JobStrikeFormFill = { fill, score, bestMatch, matchIndex, press, isAnt: (el) => Boolean(antSelect(el)), antChoices, antValue, invalidShown, flyoutButton, foreignList };
 })();

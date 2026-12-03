@@ -978,7 +978,7 @@
       const owned = listId ? doc.getElementById(listId) : null;
       const list = owned && !owned.closest(".iti")
         ? owned
-        : [...doc.querySelectorAll("[role='listbox']")].find((node) => visible(node) && !node.closest(".iti"));
+        : [...doc.querySelectorAll("[role='listbox']")].find((node) => visible(node) && !node.closest(".iti") && !window.JobStrikeFormFill?.foreignList?.(node, input));
       labels = labelsFromList(list);
       multiple = list?.getAttribute("aria-multiselectable") === "true";
       if (labels.length) break;
