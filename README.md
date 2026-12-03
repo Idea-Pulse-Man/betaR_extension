@@ -374,6 +374,17 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.6.8 (2026-12-03):
+  - **Lists in a window without the focus** (2-3 applications side by side,
+    or you working in another window): Chrome doesn't send focus / blur to a
+    page whose window isn't in front, and Greenhouse's lists (react-select)
+    close their menu and keep a choice only on those. So lists stayed open
+    (Gender's menu over a Yes/No menu), "Yes" showed with "This field is
+    required", and choices went into the next list (Form Health: the work
+    authorization "Yes" landed in the sponsorship list; ChatGPT's answers were
+    lost). autofill/focus-shim.js (and its copy focus-shim-page.js for the
+    page's own world) sends those events while the page has no focus.
+    `UNFOCUSED=1 node test/greenhouse.mjs <job>` runs the test that way.
 - 2.6.7 (2026-12-02):
   - **Answers emptied by betaR itself** (Muck Rack "GDPR Acknowledgement",
     "Where do you currently live?"; GoGuardian "Are you a former educator?",

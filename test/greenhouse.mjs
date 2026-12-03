@@ -135,6 +135,20 @@ try {
     if (!job) await sleep(500);
   }
   await job.setViewport({ width: 1280, height: 1000 });
+  // UNFOCUSED=1: another window in front, as when 2-3 applications run side by side: the job page has no
+  // focus, so the browser holds its focus / blur events back (react-select's menus stay open).
+  if (process.env.UNFOCUSED) {
+    // A window of its own (not a tab beside the job's, which would hide the job tab and slow its timers):
+    // the job page stays visible, without the focus.
+    // Opened the way betaR opens the next application's window (focused), so it takes the focus.
+    await worker.evaluate(async (host) => {
+      await chrome.windows.create({ url: 'about:blank', focused: true, type: 'normal', width: 700, height: 700 });
+      const [tab] = await chrome.tabs.query({ url: ['*://*.greenhouse.io/*', `*://${host}/*`] });
+      if (tab) await chrome.windows.update(tab.windowId, { focused: false });
+    }, JOB_HOST);
+    await sleep(800);
+    console.log('    job page:', JSON.stringify(await job.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState }))));
+  }
   job.on('framenavigated', (frame) => { if (frame === job.mainFrame()) console.log('    [page] loaded again:', frame.url().slice(0, 90)); });
   // WATCH='GDPR|currently live': each change of those lists' shown value, second by second.
   if (process.env.WATCH) {
@@ -205,6 +219,16 @@ try {
     await sleep(1000);
   }
   await sleep(2000);
+  if (process.env.UNFOCUSED) {
+    const shim = await worker.evaluate(async (host) => {
+      const [tab] = await chrome.tabs.query({ url: ['*://*.greenhouse.io/*', `*://${host}/*`] });
+      const probe = () => ({ shim: Boolean(window.__betaRFocusShim), focus: document.hasFocus(), openMenus: document.querySelectorAll('.select__menu').length });
+      const [main] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: probe });
+      const [own] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: probe });
+      return { page: main?.result, betaR: own?.result };
+    }, JOB_HOST);
+    console.log('    focus shim:', JSON.stringify(shim));
+  }
   summary = await inTab('summary');
   const report = (await inTab('report')) || [];
   // DEBUG_SCAN=1: what betaR's scan reads on the page now (in the content scripts' world).
