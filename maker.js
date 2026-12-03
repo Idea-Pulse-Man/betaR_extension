@@ -24,7 +24,7 @@
  * there (one: the one before is closed), and the maker waits (30 s, doubling up
  * to 10 minutes). Never more AI tabs than chats running (2.6.1, sweepAiTabs):
  * before each new chat, after each one ends and every minute while it works,
- * every ChatGPT / Claude / Gemini / DeepSeek tab in an ordinary window that is
+ * every ChatGPT / Claude / Gemini / DeepSeek / Grok tab in an ordinary window that is
  * not a running chat's (nor the sign-in tab, nor the one you are looking at)
  * is closed.
  *
@@ -175,6 +175,8 @@ function chatUrl(task) {
       return 'https://gemini.google.com/app';
     case 'deepseek':
       return 'https://chat.deepseek.com/';
+    case 'grok':
+      return 'https://grok.com/';
     default:
       throw new Error(`Unknown AI site: ${task.site}`);
   }
@@ -227,12 +229,12 @@ async function closeTab(tabId) {
 const opening = new Set();
 
 /** Every tab of the AI sites the maker (and Apply's form answers) chat on. */
-const AI_TABS = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*', 'https://chat.deepseek.com/*'];
+const AI_TABS = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*', 'https://chat.deepseek.com/*', 'https://grok.com/*'];
 
 /**
  * No more AI tabs than chats running (the user, 2026-12-02: "only 3 ChatGPT tabs working every time;
  * when you start a new chat, close the other tabs without a running prompt"). Closed: every ChatGPT /
- * Claude / Gemini / DeepSeek tab that is not a running task's (at most 3, "Resumes at once"). Kept:
+ * Claude / Gemini / DeepSeek / Grok tab that is not a running task's (at most 3, "Resumes at once"). Kept:
  * the running tasks' tabs, Apply's form-answer chat windows (apply/ai-answers.js), the one tab left
  * to sign in while the maker waits for that, and the tab you are looking at. Run before each new chat,
  * after each chat ends, and every minute while the maker works.
@@ -293,7 +295,7 @@ async function poll({ force = false } = {}) {
   }
 }
 
-const SITE_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', deepseek: 'DeepSeek', gemini: 'Gemini' };
+const SITE_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', deepseek: 'DeepSeek', gemini: 'Gemini', grok: 'Grok' };
 const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'Step 1' : 'Resume');
 /** The step in words, as romva.space names it ("Step 1 of 2 · information", "Step 2 of 2 · Resume", "Resume", "Cover letter"). */
 const stepText = (task) => task.label || stepName(task.step);
@@ -360,7 +362,7 @@ async function finish(taskId, { answer, error, unavailable = false, tabId = null
   const task = now.tasks?.[taskId];
   if (!task) {
     // A task no longer worked on here (romva.space gave it up, or it ran out of time): its tab is closed.
-    // Not a form's question asked on Claude / Gemini / DeepSeek (apply/ai-answers.js closes its own window).
+    // Not a form's question asked on Claude / Gemini / DeepSeek / Grok (apply/ai-answers.js closes its own window).
     if (!String(taskId ?? '').startsWith('betar-answer-')) await closeTab(tabId);
     return;
   }

@@ -51,12 +51,13 @@ const MAX_KICKS = 3;
 /** Needs you entries are remembered this long. */
 const KEEP_DAYS = 14;
 
-const NOT_A_FORM = /chatgpt\.com|chat\.openai\.com|romva\.space|claude\.ai|chat\.deepseek\.com|gemini\.google\.com|chromewebstore\.google\.com/i;
+const NOT_A_FORM = /chatgpt\.com|chat\.openai\.com|romva\.space|claude\.ai|chat\.deepseek\.com|gemini\.google\.com|grok\.com|chromewebstore\.google\.com/i;
 
 export const AUTO_DEFAULTS = { submit: true, limit: 25, pauseSec: 20, maxMinutes: 12 };
 
 /** The Autofill's files, as in the manifest (put in a tab that was open before betaR loaded). */
 const AUTOFILL_FILES = [
+  'autofill/focus-shim.js',
   'autofill/job-url.js',
   'autofill/application-autofill-kit.js',
   'autofill/application-autofill-scan.js',
@@ -174,7 +175,7 @@ async function exec(tabId, func, args = [], ms = 8000) {
 }
 
 async function injectAutofill(tabId) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['autofill/application-autofill-page.js'], world: 'MAIN' }).catch(() => undefined);
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['autofill/focus-shim-page.js', 'autofill/application-autofill-page.js'], world: 'MAIN' }).catch(() => undefined);
   await chrome.scripting.executeScript({ target: { tabId }, files: AUTOFILL_FILES });
 }
 

@@ -374,6 +374,27 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.6.9 (2026-12-03):
+  - **A list read another list's choices** (Verkada: "Will you now or at any
+    point in the future require employer visa sponsorship" in Needs you with
+    "no choice matches", showing Male / Female / veteran choices). A Greenhouse
+    list names its own menu only once it is open; until then betaR took any
+    open menu on the page, here the Gender and Veteran menus left open. So it
+    thought the visa list was open, found no "No" and parked it. Now a menu that
+    sits in another field, or that another box names, is never read as this
+    list's choices (fill.js `foreignList`, also when the choices are first read).
+    `node test/closed.mjs` has the case (/stuck/22).
+- 2.6.8 (2026-12-03):
+  - **Lists in a window without the focus** (2-3 applications side by side,
+    or you working in another window): Chrome doesn't send focus / blur to a
+    page whose window isn't in front, and Greenhouse's lists (react-select)
+    close their menu and keep a choice only on those. So lists stayed open
+    (Gender's menu over a Yes/No menu), "Yes" showed with "This field is
+    required", and choices went into the next list (Form Health: the work
+    authorization "Yes" landed in the sponsorship list; ChatGPT's answers were
+    lost). autofill/focus-shim.js (and its copy focus-shim-page.js for the
+    page's own world) sends those events while the page has no focus.
+    `UNFOCUSED=1 node test/greenhouse.mjs <job>` runs the test that way.
 - 2.6.7 (2026-12-02):
   - **Answers emptied by betaR itself** (Muck Rack "GDPR Acknowledgement",
     "Where do you currently live?"; GoGuardian "Are you a former educator?",
@@ -438,8 +459,14 @@ signed in, Order, Start from No., Method (one step or two), each line's AI and
 its settings, Start / Stop (saved on romva.space for this computer), and its
 log. See altv's README.
 
+**Grok** (2.7.0): grok.com is one more AI, for each line of the Resume card
+and for Settings → "AI for form questions". It must be signed in: signed out,
+grok.com takes the message but shows a "Sign up" card instead of an answer, so
+ai-ask.js reports "Grok is not signed in" before sending. It asks with Grok's
+own default model.
+
 **AI tabs** (2.6.1, the user 2026-12-02: "only 3 ChatGPT tabs working every
-time"): never more ChatGPT / Claude / Gemini / DeepSeek tabs than chats running
+time"): never more ChatGPT / Claude / Gemini / DeepSeek / Grok tabs than chats running
 ("Resumes at once", 1–3). Before each new chat, after each one ends, and every
 minute while the maker works (or worked in the last half hour), every AI tab in
 an ordinary window that is not a running chat's is closed — tabs left from a

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "betaR",
-  "version": "2.6.7",
+  "version": "2.7.0",
   "description": "romva.space Resumes and auto apply: makes Resumes with the AI sites in this Chrome, and applies to your Ready applications by itself (JobMach's Autofill).",
   "permissions": [
     "alarms",
@@ -49,6 +49,7 @@
         "https://chromewebstore.google.com/*"
       ],
       "js": [
+        "autofill/focus-shim-page.js",
         "autofill/application-autofill-page.js"
       ],
       "run_at": "document_idle",
@@ -70,6 +71,7 @@
         "https://chromewebstore.google.com/*"
       ],
       "js": [
+        "autofill/focus-shim.js",
         "autofill/job-url.js",
         "autofill/application-autofill-kit.js",
         "autofill/application-autofill-scan.js",

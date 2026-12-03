@@ -528,4 +528,13 @@ console.log('ok   ChatGPT queue: asked, answered, failed when signed out, an unr
   }
 }
 
+// betaR 2.6.8: the focus shim is loaded in betaR's world and in the page's (two names: Chrome puts one file
+// in a page only once, so one name would leave one world without it). Both copies must stay the same.
+{
+  const { readFileSync } = await import('node:fs');
+  const here = new URL('../autofill/', import.meta.url);
+  assert.equal(readFileSync(new URL('focus-shim-page.js', here), 'utf8'), readFileSync(new URL('focus-shim.js', here), 'utf8'), 'autofill/focus-shim-page.js must be a copy of autofill/focus-shim.js');
+  console.log('ok   the focus shim is the same in both worlds');
+}
+
 console.log('\nUNIT PASSED');
