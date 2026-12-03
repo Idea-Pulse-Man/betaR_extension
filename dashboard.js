@@ -32,6 +32,7 @@ const AIS = [
   ['claude', 'Claude'],
   ['deepseek', 'DeepSeek'],
   ['gemini', 'Gemini'],
+  ['grok', 'Grok'],
 ];
 const NAMES = Object.fromEntries(AIS);
 const CHATGPT_MODELS = {
@@ -44,12 +45,14 @@ const SITE_DEFAULTS = {
   claude: { model: 'Opus 5.5', thinking: true },
   deepseek: { deepThink: true, search: true },
   gemini: {},
+  grok: {},
 };
 const SITE_HOME = {
   chatgpt: 'https://chatgpt.com/',
   claude: 'https://claude.ai/new',
   deepseek: 'https://chat.deepseek.com/',
   gemini: 'https://gemini.google.com/app',
+  grok: 'https://grok.com/',
 };
 
 // ---------------------------------------------------------------------------- settings and calls
@@ -177,7 +180,8 @@ function renderParts() {
         check('Search', options.search !== false, (on) => set({ search: on })),
       );
     } else {
-      settingsCell.append(el('span', { class: 'muted', textContent: "Gemini's own default model" }));
+      // Gemini and Grok: no switches are set, each asks with the site's own default model.
+      settingsCell.append(el('span', { class: 'muted', textContent: `${NAMES[part.site] ?? part.site}'s own default model` }));
     }
     rows.push(
       el(

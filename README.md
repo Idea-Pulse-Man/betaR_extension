@@ -459,8 +459,14 @@ signed in, Order, Start from No., Method (one step or two), each line's AI and
 its settings, Start / Stop (saved on romva.space for this computer), and its
 log. See altv's README.
 
+**Grok** (2.7.0): grok.com is one more AI, for each line of the Resume card
+and for Settings → "AI for form questions". It must be signed in: signed out,
+grok.com takes the message but shows a "Sign up" card instead of an answer, so
+ai-ask.js reports "Grok is not signed in" before sending. It asks with Grok's
+own default model.
+
 **AI tabs** (2.6.1, the user 2026-12-02: "only 3 ChatGPT tabs working every
-time"): never more ChatGPT / Claude / Gemini / DeepSeek tabs than chats running
+time"): never more ChatGPT / Claude / Gemini / DeepSeek / Grok tabs than chats running
 ("Resumes at once", 1–3). Before each new chat, after each one ends, and every
 minute while the maker works (or worked in the last half hour), every AI tab in
 an ordinary window that is not a running chat's is closed — tabs left from a

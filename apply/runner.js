@@ -51,7 +51,7 @@ const MAX_KICKS = 3;
 /** Needs you entries are remembered this long. */
 const KEEP_DAYS = 14;
 
-const NOT_A_FORM = /chatgpt\.com|chat\.openai\.com|romva\.space|claude\.ai|chat\.deepseek\.com|gemini\.google\.com|chromewebstore\.google\.com/i;
+const NOT_A_FORM = /chatgpt\.com|chat\.openai\.com|romva\.space|claude\.ai|chat\.deepseek\.com|gemini\.google\.com|grok\.com|chromewebstore\.google\.com/i;
 
 export const AUTO_DEFAULTS = { submit: true, limit: 25, pauseSec: 20, maxMinutes: 12 };
 

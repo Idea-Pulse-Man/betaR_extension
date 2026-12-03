@@ -41,7 +41,7 @@ async function profileIdNow() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
   // The Resume maker's messages are maker.js's to answer — except a form's questions asked on Claude,
-  // Gemini or DeepSeek (ai-ask.js answers them as maker-answer / maker-error, under a form's request id).
+  // Gemini, DeepSeek or Grok (ai-ask.js answers them as maker-answer / maker-error, under a form's request id).
   if (String(message.type ?? '').startsWith('maker-') && !String(message.taskId ?? '').startsWith('betar-answer-')) return false;
 
   // The Autofill in the job pages.
@@ -64,7 +64,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'chatgpt-error':
       void ai.onChatMessage(message, sender);
       break;
-    // Claude, Gemini or DeepSeek answering a form's questions (ai-ask.js, as for the Resume maker):
+    // Claude, Gemini, DeepSeek or Grok answering a form's questions (ai-ask.js, as for the Resume maker):
     // its maker-answer / maker-error, for a form's request id, goes to the same queue.
     case 'maker-answer':
     case 'maker-error':

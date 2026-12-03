@@ -156,12 +156,14 @@ const OTHER_SITES = {
   claude: { name: 'Claude', url: 'https://claude.ai/new?incognito' },
   gemini: { name: 'Gemini', url: 'https://gemini.google.com/app' },
   deepseek: { name: 'DeepSeek', url: 'https://chat.deepseek.com/' },
+  // Grok has no private-chat link that was seen to work: a plain new chat (signed in) each time.
+  grok: { name: 'Grok', url: 'https://grok.com/' },
 };
 
 /** The name of the AI a request went to ("ChatGPT", "Claude"…). */
 const aiName = (task) => OTHER_SITES[task?.site]?.name ?? 'ChatGPT';
 
-/** The AI chosen for the form's questions: chatgpt (the default), claude, gemini or deepseek. */
+/** The AI chosen for the form's questions: chatgpt (the default), claude, gemini, deepseek or grok. */
 export async function qaSite() {
   const { settings } = await chrome.storage.local.get('settings').catch(() => ({}));
   return OTHER_SITES[settings?.qaAi] ? settings.qaAi : 'chatgpt';
