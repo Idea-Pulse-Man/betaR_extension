@@ -130,7 +130,6 @@ with the next one:
 | the site **emailed a code or a link**, and none came to the Profile's Outlook in 3 minutes (or it is not connected on romva.space) | enter or open it, then submit |
 | **LinkedIn / Indeed**'s own apply | apply there yourself |
 | a **captcha** | solve it, then submit |
-| a **Cloudflare check** ("Just a moment…", or its box in the form) that did not pass by itself in 90 s | click its box, then press **Alt+B** (while it is still waiting, betaR goes on by itself once it passes) |
 | a **required question** nobody could answer | answer it, then submit |
 | the site **did not take the form** (it shows an error) | fix the field it names, then submit |
 | no **Submit** / **Next** button found, or too many pages | submit it yourself |
@@ -503,7 +502,7 @@ says "Closed N AI tab(s) with no chat running".
 | `photo.jpg` | the photo for a "Photo" / "Headshot" upload when the Profile has none on romva.space |
 | `test/survey/` | the forms survey: real job forms read with betaR's scanner and rules (`links.mjs`, `survey.mjs`, `report.mjs`) |
 | `autofill/betar-rules.js` | betaR's answers on top of JobMach's: altv's confirmed answers and remote-job questions |
-| `autofill/page-probe.js` | what auto apply checks on a page (sent, a code by email, a sign-in or new account, a captcha, a Cloudflare check, a form in a frame) and the page's buttons it presses (Apply, Apply Manually, Sign In, Create Account, Next, Submit) |
+| `autofill/page-probe.js` | what auto apply checks on a page (sent, a code by email, a sign-in or new account, a captcha, a form in a frame) and the page's buttons it presses (Apply, Apply Manually, Sign In, Create Account, Next, Submit) |
 | `lib/job-link.js` | JobMach's job-link matching |
 | `dashboard.html`, `dashboard.js` | the dashboard (options page) |
 | `defaults-page.js` | the dashboard's Defaults tab |

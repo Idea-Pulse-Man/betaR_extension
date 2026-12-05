@@ -4,7 +4,7 @@
  * background when needed. It fills no application questions itself (the
  * Autofill does); it only types the sign-in of a job-site account.
  *
- *   window.__betaRProbe.state()          → { sent, verify, password, signIn, captcha, cloudflare, form, fields,
+ *   window.__betaRProbe.state()          → { sent, verify, password, signIn, captcha, form, fields,
  *                                            submit: { kind, label } | null, apply: label | null,
  *                                            account: { kind, button, exists, canSwitch, guest } | null,
  *                                            atsFrame: url | null, errors: [text], invalid, url, title, ready }
@@ -173,33 +173,11 @@
     return { filled: perCharacter ? Math.min(boxes.length, String(code).length) : 1, pressed: Boolean(target) };
   }
 
-  /**
-   * A Cloudflare check that has not passed yet: its "Just a moment…" page before the site, or a
-   * Turnstile box in the form whose token is still empty. It usually passes by itself in a few
-   * seconds (or after one click by a person); auto apply waits for it, then goes on by itself.
-   *   'page' → the whole page is the check (nothing to fill yet)
-   *   'box'  → a box in the form (the form can be filled; Submit waits for it)
-   *   null   → none, or it has passed
-   */
-  function cloudflare() {
-    if (/^just a moment/i.test(document.title)) return 'page';
-    if (document.querySelector('#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running')) return 'page';
-    const head = norm((document.body?.innerText || '').slice(0, 2000));
-    if (fields().length < 2 && /verify you are (a )?human|checking (if the site connection is secure|your browser)|performing security verification|needs to review the security of your connection/.test(head)) {
-      return 'page';
-    }
-    const tokens = Array.from(document.querySelectorAll('input[name="cf-turnstile-response"]'));
-    if (tokens.length && tokens.every((input) => input.value)) return null; // passed ("Success!")
-    const widget = Array.from(document.querySelectorAll('iframe[src*="challenges.cloudflare.com"], .cf-turnstile, [data-sitekey][class*="turnstile" i]')).some(visible);
-    return widget ? 'box' : null;
-  }
-
-  /** A captcha that wants a person: a challenge, or an "I'm not a robot" box (not the small invisible-reCAPTCHA badge). Cloudflare's: cloudflare(). */
+  /** A captcha that wants a person: a challenge, or an "I'm not a robot" box (not the small invisible-reCAPTCHA badge). */
   function captcha() {
     for (const frame of document.querySelectorAll('iframe')) {
       const src = String(frame.src || '');
-      if (/challenges\.cloudflare\.com/i.test(src)) continue;
-      if (!/recaptcha|hcaptcha|turnstile|arkoselabs|funcaptcha/i.test(src)) continue;
+      if (!/recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha/i.test(src)) continue;
       if (frame.closest('.grecaptcha-badge')) continue;
       if (!visible(frame)) continue;
       const rect = frame.getBoundingClientRect();
@@ -464,7 +442,6 @@
       verify: verify(),
       code: codeWanted(),
       captcha: captcha(),
-      cloudflare: cloudflare(),
       submit: button ? { kind: button.kind, label: button.words } : null,
       apply: apply ? label(apply) : null,
       account: account

@@ -44,8 +44,6 @@ const SETTLE_MS = 3000;
 const NO_FORM_AFTER_MS = 30_000;
 /** After Submit / Next, the site has this long to show the next page. */
 const SUBMIT_WAIT_MS = 15_000;
-/** A Cloudflare check that has not passed by itself in this long is left for you (auto apply). */
-const CLOUDFLARE_WAIT_MS = 90_000;
 /** At most this many Submit / Next presses on one application (a form of many pages). */
 const MAX_PRESSES = 15;
 /** A page the Autofill could not finish is filled again at most this many times. */
@@ -160,7 +158,6 @@ function newJob(info, n, tabId, mode) {
     applyPresses: 0,
     applyAt: 0,
     injectAt: 0,
-    cloudflareAt: 0,
     step: 'Opening the job',
   };
 }
@@ -686,17 +683,6 @@ async function emailedCodeStep(job, probe) {
   void probe;
 }
 
-/** A Cloudflare check on the page: wait (it usually passes by itself, or after one click by a person); too long → Needs you. */
-async function waitForCloudflare(job) {
-  job.cloudflareAt ||= Date.now();
-  const waited = Date.now() - job.cloudflareAt;
-  if (job.mode === 'auto' && waited > CLOUDFLARE_WAIT_MS) {
-    await needsYou(job, `a Cloudflare check did not pass in ${Math.round(CLOUDFLARE_WAIT_MS / 1000)} s (click its box, then press Alt+B)`);
-    return;
-  }
-  setStep(job, `Cloudflare check: waiting for it to pass (${Math.round(waited / 1000)} s) — if it shows a box, click it; betaR goes on by itself`);
-}
-
 // ---------------------------------------------------------------------------- one look at a tab
 async function tickJob(job) {
   const tab = await chrome.tabs.get(job.tabId).catch(() => null);
@@ -722,19 +708,6 @@ async function tickJob(job) {
 
   if (probe.sent) {
     await finishSent(job);
-    return;
-  }
-  // Cloudflare's "Just a moment…" page before the site: it usually passes by itself. Wait for it;
-  // once it has passed, this job goes on by itself to its next step (fill, Next, Submit).
-  if (probe.cloudflare === 'page') {
-    await waitForCloudflare(job);
-    return;
-  }
-  if (job.cloudflareAt && !probe.cloudflare) {
-    // Passed: the page behind it gets its settle time, then the usual steps.
-    job.cloudflareAt = 0;
-    job.pageAt = Date.now();
-    setStep(job, 'Cloudflare check passed: going on');
     return;
   }
   // The job is closed (no form; the page says so): Expired on romva.space, then the next job.
@@ -884,11 +857,6 @@ async function tickJob(job) {
   }
   if (job.presses >= MAX_PRESSES) {
     await needsYou(job, `still not sent after ${MAX_PRESSES} pages`);
-    return;
-  }
-  // A Cloudflare box in the form (Turnstile): the page is filled; Submit / Next waits until it has passed.
-  if (probe.cloudflare === 'box') {
-    await waitForCloudflare(job);
     return;
   }
   // What went in this page's fields (the dry run's report, and a Needs you entry's).
