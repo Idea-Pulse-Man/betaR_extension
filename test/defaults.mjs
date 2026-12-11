@@ -196,6 +196,20 @@ const ask = (question, profile) => R.answer({ kind: 'question', required: false,
 const base = profileOf(blank);
 assert.equal(ask({ question: 'Have you ever been convicted of a felony?', ...yn }, base).value, 'No');
 assert.equal(ask({ question: 'Do you have a valid driver’s license?', ...yn }, base), null, 'not set: ChatGPT decides');
+// Greenhouse office hubs (the user, 2026-12-10): only "Remote only" is ticked.
+{
+  const hubs = {
+    question: 'This role is available fully remotely within the U.S. or hybrid from one of our office hubs. Please select all locations where you could work onsite at least 2 days per week without relocation assistance. If you prefer or require a fully remote arrangement, select "Remote only".',
+    element: 'checkbox group',
+    options: ['San Francisco', 'New York City', 'Seattle', 'London', 'Remote only'],
+  };
+  assert.equal(ask(hubs, base).value, 'Remote only');
+  assert.equal(ask({ ...hubs, options: ['Austin', 'Denver', 'Remote (US)'] }, base).value, 'Remote (US)', "the form's own remote choice");
+  const off = structuredClone(blank);
+  off.qa.find((e) => e.id === 'officeHubs').answer = '';
+  assert.equal(ask(hubs, profileOf(off)), null, 'emptied: ChatGPT decides');
+  assert.equal(ask({ question: 'Which office are you closest to?', element: 'dropdown', options: ['San Francisco', 'Seattle'] }, base), null, 'no remote choice: not this rule');
+}
 const edited = structuredClone(blank);
 edited.qa.find((e) => e.id === 'criminal').answer = '';
 edited.qa.find((e) => e.id === 'referred').answer = 'Yes';

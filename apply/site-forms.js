@@ -123,6 +123,8 @@ export const DEFAULT_QA = [
   // The user, 2026-12-10 (a form's "Current company" got Apple): the current company / employer is Airbnb, the
   // Resume's current job, for every field that asks it; never the company a tailored Resume or the Profile lists first.
   { id: 'currentCompany', question: 'What is your current company (current employer)?', answer: 'Airbnb', rule: true, when: 'every Current company / Current employer / Most recent employer field; empty: the Profile’s current job on romva.space' },
+  // The user, 2026-12-10 (Greenhouse: "select all locations where you could work onsite … or 'Remote only'"): Remote only.
+  { id: 'officeHubs', question: 'Which office locations could you work on-site or hybrid from? (pick all that apply)', answer: 'Remote only', rule: true, when: 'tick boxes / lists of office locations with a remote choice ("Remote only"): only that choice is picked' },
   { id: 'referred', question: 'Were you referred by a current employee?', answer: 'No', options: YES_NO, rule: true },
   { id: 'knowsSomeone', question: 'Do you know anyone who works here (relatives, family, friends)?', answer: 'No', options: YES_NO, rule: true },
   { id: 'criminal', question: 'Have you ever been convicted of a felony or misdemeanor?', answer: 'No', options: YES_NO, rule: true },

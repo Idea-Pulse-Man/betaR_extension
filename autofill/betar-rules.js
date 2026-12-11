@@ -687,6 +687,23 @@
       const own = text(qa.willingToRelocate);
       return answer(own || 'No', own ? 'willingToRelocate' : 'relocate', own ? sameMeaning(own) : ['No, I am not willing to relocate', 'No, I am not', 'No, I cannot']);
     }
+    // "Please select all locations where you could work onsite at least 2 days per week … If you prefer or require a
+    // fully remote arrangement, select 'Remote only'" (Greenhouse tick boxes San Francisco / New York City / Seattle /
+    // London / Remote only, the user 2026-12-10): only the form's remote choice. The Q&A "officeHubs" (base Q&A)
+    // can change it; emptied → ChatGPT.
+    if (choice && !ctx.yesNoLike && options.length >= 2 && /\bon[- ]?site\b|\bhybrid\b|\boffice\b|\bin[- ]person\b|\bcommut|\bhubs?\b|\bremote only\b|fully remote/.test(q)) {
+      const remoteOption =
+        options.find((o) => /\bremote\b/i.test(o) && /\bonly\b|\bfully\b|100 ?%|exclusively|\brequire\b|\bprefer\b/i.test(o) && !/\bhybrid\b|on[- ]?site|\boffice\b/i.test(o)) ||
+        options.find((o) => /^\s*(remote|fully remote)\b/i.test(o) && !/\bhybrid\b|on[- ]?site|\boffice\b/i.test(o));
+      if (remoteOption) {
+        const own = byId.officeHubs;
+        const chosen = own ? text(own.answer) : 'Remote only';
+        if (!chosen) return null;
+        const key = own?.site ? 'site.officeHubs' : 'officeHubs';
+        if (/\bremote\b/i.test(chosen)) return answer(remoteOption, key, ['Remote only', 'Remote', 'Fully remote']);
+        return answer(chosen, key);
+      }
+    }
     if (
       /\bon[- ]?site\b|\bhybrid\b|\bin[- ](the |our |an |a )?office\b|(commute|report|come|go) (in)?to (the|our|an|a|your) office|days (a|per|each) week (in|at|from) (the|our|an|a) (office|location)|in[- ]person (work|role|position|at)|work (from|at) (the|our) (office|location)|\bhq\b|headquarters|\b(\d|one|two|three|four|five) ?(x|times|days) (a|per|each) week\b|\bin[- ]person\b|work (from|at|in) (our|the|[\w.&-]+'s) [^?]{0,40}\b(office|hq|headquarters|campus|studio|location)\b/.test(q) &&
       !/home office|remote(ly)? or|fully remote|open to remote|work remotely\b(?!.*office)/.test(q) &&

@@ -375,6 +375,12 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.7.6 (2026-12-10, Greenhouse): "Please select all locations where you could
+  work onsite at least 2 days per week … If you prefer or require a fully remote
+  arrangement, select 'Remote only'" (tick boxes San Francisco / New York City /
+  Seattle / London / Remote only) → only **Remote only** is ticked. A base Q&A
+  question for every site (`officeHubs`, Defaults tab); any list of office
+  locations with a remote choice takes that choice. Emptied → ChatGPT.
 - 2.7.5 (2026-12-10, Lever): Lever reads the uploaded Resume and overwrites
   every box not changed by hand (Current company "Apple", location…). betaR now
   waits while Lever shows it is reading the Resume (up to 25 s), its typed
