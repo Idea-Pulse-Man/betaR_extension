@@ -1099,6 +1099,9 @@
     const current = String(el.value || "").trim();
     if (current && picked() && !options.replace) return result("skipped", score(current, wanted) >= 3 ? "already this answer" : "already filled");
     const shownNow = (node) => Boolean(node) && view.getComputedStyle(node).display !== "none" && node.getClientRects().length > 0;
+    // Lever still reading the Resume: its answer would overwrite the hidden selectedLocation (never kept as
+    // yours), so the place is picked once the read is done (up to 25 s).
+    await until(() => ![...doc.querySelectorAll(".resume-upload-working")].some(shownNow), 25000, 200);
     const city = wanted.split(",")[0].trim();
     const tries = [city, wanted, ...(options.alternatives || [])].map((t) => String(t || "").trim()).filter((t, i, all) => t && all.indexOf(t) === i).slice(0, 3);
     for (const text of tries) {
@@ -1123,6 +1126,8 @@
       press(rows[index]);
       await wait(200);
       if (picked() && String(el.value || "").trim()) {
+        // "change" marks the box as yours for Lever (parseResume.js): a Resume read finishing later keeps it.
+        changed(el);
         leave(el);
         return result("filled");
       }

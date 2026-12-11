@@ -375,6 +375,12 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.7.5 (2026-12-10, Lever): Lever reads the uploaded Resume and overwrites
+  every box not changed by hand (Current company "Apple", location…). betaR now
+  waits while Lever shows it is reading the Resume (up to 25 s), its typed
+  answers count as changed by hand (Current company stays **Airbnb**), and
+  Current location is picked after the read, so Lever's hidden place stays
+  "Millbrae, CA, USA" (`node test/lever-company.mjs`, Lever's read faked).
 - 2.7.4 (2026-12-10, JobDiva's Quick Apply (No Account)): a **phone box with its
   own "+1" / flag / dial-code list beside it** gets the number only ("(213)
   555-0100"), never "+1" a second time (it showed "+1 +1 …"). Tick boxes worded

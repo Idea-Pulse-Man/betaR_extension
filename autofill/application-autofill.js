@@ -1957,10 +1957,17 @@
       collectDocuments()
         .flatMap((doc) => [...doc.querySelectorAll("input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].map((el) => el.value || ""))
         .join("\u0001");
+    // Lever shows "parsing" (.resume-upload-working) while it reads the Resume; its answer then overwrites
+    // every box not yet changed by hand: Current company ("Apple"), location, phone… So betaR waits it out
+    // (up to 25 s) before filling (2026-12-10).
+    const reading = () =>
+      collectDocuments().some((doc) =>
+        [...doc.querySelectorAll(".resume-upload-working")].some((node) => node.getClientRects().length > 0 && getComputedStyle(node).display !== "none"),
+      );
     const started = Date.now();
     let last = values();
     let changedAt = 0;
-    while (Date.now() - started < 8000) {
+    while (Date.now() - started < (reading() ? 25000 : 8000)) {
       await sleep(500);
       if (state.cancelled) return false;
       const now = values();
@@ -1969,6 +1976,7 @@
         changedAt = Date.now();
         continue;
       }
+      if (reading()) continue;
       if (!changedAt && Date.now() - started >= 3000) return false;
       if (changedAt && Date.now() - changedAt >= 1500) return true;
     }
