@@ -806,6 +806,28 @@ ${next('Save and Continue')}`,
 }
 
 /**
+ * JobDiva's Quick Apply (No Account) form (www1.jobdiva.com/portal, Akraya, the user 2026-12-10): the phone
+ * box has its own flag + "+1" in front of it, and a styled tick box at the end ("By proceeding, you
+ * acknowledge and consent to … collecting and processing your personal data …") must be ticked. Used by
+ * test/jobdiva.mjs.
+ */
+export const JOBDIVA_PAGE = page(
+  'Senior Data Scientist - Akraya',
+  `<h1>Senior Data Scientist, Product Analytics and Partnerships : 26-03616</h1>
+<style>.tel{display:flex;align-items:center;gap:8px;border:1px solid #888;width:420px;padding:2px 6px}.tel input{border:0;margin:0}.cc{display:flex;gap:4px;align-items:center;cursor:pointer}.box{display:flex;gap:10px;margin-top:18px;max-width:600px}.box input{position:absolute;opacity:0;width:1px;height:1px}.mark{width:18px;height:18px;border:2px solid #e8623a;flex:none}.box input:checked+.mark{background:#e8623a}</style>
+<form action="/jobdiva/14/submit" method="post">
+  <label for="jd-first">First Name *</label><input id="jd-first" name="first" required>
+  <label for="jd-last">Last Name *</label><input id="jd-last" name="last" required>
+  <label for="jd-email">Email *</label><input id="jd-email" name="email" type="email" required>
+  <div class="field"><label for="jd-phone">Phone</label>
+    <div class="tel"><div class="cc" role="button" aria-haspopup="listbox"><span class="fi">🇺🇸</span><span>˅</span><span class="dial">+1</span></div><input id="jd-phone" name="phone" type="tel" placeholder="(201) 555-0123"></div>
+  </div>
+  <label class="box"><input id="jd-consent" type="checkbox" name="consent" required><span class="mark"></span><span>By proceeding, you acknowledge and consent to Akraya Inc. collecting and processing your personal data solely for recruitment purposes. We are committed to protecting your information and handle it securely in full compliance with privacy laws. <a href="#">Read More</a></span></label>
+  <button type="submit">Submit</button>
+</form>`,
+);
+
+/**
  * Dayforce's Personal Information step (jobs.dayforcehcm.com), built like the real one with Ant
  * Design 5 selects (loaded from unpkg: this page needs the internet). Its lists open on mousedown,
  * draw only the rows in view, and keep a hidden role=listbox of values. Used by test/dayforce.mjs.
@@ -1189,6 +1211,7 @@ export function startFake() {
       }
       if (path === '/jobs/8') return html(res, COMPANY_FRAME_PAGE(base));
       if (path === '/dayforce/13') return html(res, DAYFORCE_PAGE);
+      if (path === '/jobdiva/14') return html(res, JOBDIVA_PAGE);
       if (/\/submit$/.test(path) && req.method === 'POST') {
         submissions[path] = body.toString('latin1');
         return html(res, THANKS);

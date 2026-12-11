@@ -375,6 +375,12 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.7.4 (2026-12-10, JobDiva's Quick Apply (No Account)): a **phone box with its
+  own "+1" / flag / dial-code list beside it** gets the number only ("(213)
+  555-0100"), never "+1" a second time (it showed "+1 +1 …"). Tick boxes worded
+  **"By proceeding, you acknowledge and consent …"** (personal data, privacy
+  laws, data protection) are agreements and get ticked; newsletters, marketing
+  and job alerts stay unticked. test/jobdiva.mjs.
 - 2.7.3 (2026-12-10, a form's "Current company" got Apple): **Current company**
   is now a Q&A question on the Defaults tab, "What is your current company
   (current employer)?" = **Airbnb**, used for every Current company / Current

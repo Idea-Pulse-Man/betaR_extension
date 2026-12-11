@@ -185,14 +185,44 @@
     return `${national.slice(0, 3)}-${national.slice(3, 6)}-${national.slice(6)}`;
   }
 
+  /**
+   * A country-code picker beside this phone box ("🇺🇸 ˅ +1" in JobDiva's Quick Apply, the user 2026-12-10: "+1 +1
+   * (213) 555-0100"): a "+1" shown next to the box, a dial-code list, or a flag button. The box then wants
+   * the number without the country code.
+   */
+  function codePickerBeside(el) {
+    const shown = (node) => {
+      const box = node.getBoundingClientRect?.();
+      return !box || box.width > 0 || box.height > 0;
+    };
+    let node = el?.parentElement;
+    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parentElement) {
+      // Never past the box around the whole form: one question's own surroundings only.
+      if (node.querySelectorAll("input:not([type=hidden]), textarea").length > 3) break;
+      for (const other of node.querySelectorAll("select, button, [role=combobox], [role=button], span, div")) {
+        if (other === el || other.contains(el) || !shown(other)) continue;
+        if (other.tagName === "SELECT") {
+          if (/\+\s?\d{1,4}\b/.test(other.options[other.selectedIndex]?.text || "")) return true;
+          continue;
+        }
+        if (/^\+\s?\d{1,4}$/.test(String(other.innerText ?? other.textContent ?? "").trim())) return true;
+        const named = `${other.getAttribute("aria-label") || ""} ${typeof other.className === "string" ? other.className : ""}`;
+        if (/country[\s_-]?code|dial[\s_-]?code|calling[\s_-]?code|\bflag\b|iti__|phone[\s_-]?country/i.test(named)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Prefer profile helper: separate country → `(XXX) XXX-XXXX`; else `+1 (XXX) XXX-XXXX`. */
-  function atsPhone(value, questions) {
+  function atsPhone(value, questions, el) {
     const api = typeof window !== "undefined" ? window.JobStrikeProfileAnswers : null;
-    if (api?.formatPhone) return api.formatPhone(value, questions) || String(value ?? "");
     const digits = String(value ?? "").replace(/\D/g, "");
     const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-    if (national.length !== 10) return String(value ?? "");
-    const local = `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}`;
+    const local = national.length === 10 ? `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}` : "";
+    // The box has its own country code beside it: the number only, never "+1" a second time.
+    if (local && el && codePickerBeside(el)) return local;
+    if (api?.formatPhone) return api.formatPhone(value, questions) || String(value ?? "");
+    if (!local) return String(value ?? "");
     const separate = Boolean(api?.hasSeparatePhoneCountryCode?.(questions));
     return separate ? local : `+1 ${local}`;
   }
@@ -247,7 +277,7 @@
       let digits = phone ? text.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "") : text.replace(/[^\d.-]/g, "");
       if (!digits) return result("needs", `"${text}" isn't a number`);
       text = digits;
-    } else if (phone) text = ripplingPhone(el, atsPhone(text, options.questions) || text);
+    } else if (phone) text = ripplingPhone(el, atsPhone(text, options.questions, el) || text);
     const max = el.maxLength > 0 && el.maxLength < 100000 ? el.maxLength : null;
     if (max) text = text.slice(0, max);
     if (current && !options.replace) return result("skipped", current === text ? "already this answer" : "already filled");
@@ -1087,7 +1117,7 @@
       if (index < 0) {
         // The city's own row ("Millbrae, CA, USA"), never a street named after it.
         const c = norm(city);
-        index = labels.findIndex((label) => c.length > 2 && new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, "\\  /** "2 weeks", "11/19/2026", "immediately" → YYYY-MM-DD. "" when it isn't a date. */")}\\s*(,|$)`).test(norm(label)));
+        index = labels.findIndex((label) => c.length > 2 && new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(,|$)`).test(norm(label)));
       }
       if (index < 0) continue;
       press(rows[index]);
