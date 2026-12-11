@@ -438,7 +438,10 @@ them apart.
   romva.space (the Resume JSON has none); never the availability date.
 - A country list without the United States: **Other**, and its "please
   specify" box gets United States. A metro list without Millbrae: San Francisco
-  Bay Area, else San Francisco. X / Twitter and Facebook links (Defaults →
+  Bay Area, else San Francisco. Lever's **Current location**: the city
+  ("Millbrae") is typed key by key and Lever's own row ("Millbrae, CA, USA")
+  picked, so its hidden place is set too (Lever empties a box left with its
+  list open; `node test/lever-location.mjs`). X / Twitter and Facebook links (Defaults →
   Personal info) go only into a box that asks for that site.
 - Not brought over (on purpose): altv's banner (betaR has the Autofill window),
   and "I don't wish to answer" for every unknown question (betaR's confirmed

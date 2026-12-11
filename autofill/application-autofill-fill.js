@@ -1050,6 +1050,61 @@
       : result("needs", "the site didn't keep the place");
   }
 
+  /**
+   * Lever's "Current location" (retrieveLocations.js): a plain box whose list comes from a search run on
+   * each keydown, and only a press on one of its rows (.dropdown-location) counts — it also fills the hidden
+   * selectedLocation. Leaving the box while its list is open empties it. So the city is typed key by key
+   * ("Millbrae"), the list waited for, and its row ("Millbrae, CA, USA") pressed, as the user does
+   * (2026-12-10: "millbrae style need").
+   */
+  const leverPlaceBox = (el) =>
+    Boolean(el?.matches?.("input.location-input") && el.parentElement?.querySelector(".dropdown-results"));
+
+  async function fillLeverPlace(el, value, options) {
+    const wanted = first(value).trim();
+    const field = el.parentElement;
+    const doc = el.ownerDocument;
+    const view = doc.defaultView || window;
+    const picked = () => String(field.querySelector("#selected-location, input[name='selectedLocation']")?.value || "").trim();
+    const current = String(el.value || "").trim();
+    if (current && picked() && !options.replace) return result("skipped", score(current, wanted) >= 3 ? "already this answer" : "already filled");
+    const shownNow = (node) => Boolean(node) && view.getComputedStyle(node).display !== "none" && node.getClientRects().length > 0;
+    const city = wanted.split(",")[0].trim();
+    const tries = [city, wanted, ...(options.alternatives || [])].map((t) => String(t || "").trim()).filter((t, i, all) => t && all.indexOf(t) === i).slice(0, 3);
+    for (const text of tries) {
+      el.focus?.();
+      await typeChars(el, text);
+      // Lever searches 0.5 s after the last key; the rows of an earlier search are gone by then.
+      await wait(700);
+      const rows = await until(() => {
+        if (shownNow(field.querySelector(".dropdown-loading-results"))) return null;
+        const list = [...field.querySelectorAll(".dropdown-results .dropdown-location")].filter((row) => rawText(row));
+        return list.length ? list : null;
+      }, 8000, 120);
+      if (!rows) continue;
+      const labels = rows.map(rawText);
+      let index = matchIndex(labels, wanted, options.alternatives || []);
+      if (index < 0) {
+        // The city's own row ("Millbrae, CA, USA"), never a street named after it.
+        const c = norm(city);
+        index = labels.findIndex((label) => c.length > 2 && new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, "\\  /** "2 weeks", "11/19/2026", "immediately" → YYYY-MM-DD. "" when it isn't a date. */")}\\s*(,|$)`).test(norm(label)));
+      }
+      if (index < 0) continue;
+      press(rows[index]);
+      await wait(200);
+      if (picked() && String(el.value || "").trim()) {
+        leave(el);
+        return result("filled");
+      }
+    }
+    // Nothing fitting on offer: nothing half typed is left behind.
+    setValue(el, "");
+    typed(el, "");
+    key(el, "Escape");
+    leave(el);
+    return result("needs", `no place found for "${wanted}"`);
+  }
+
   /** "2 weeks", "11/19/2026", "immediately" → YYYY-MM-DD. "" when it isn't a date. */
   function startDateIso(value) {
     const raw = first(value).trim();
@@ -1460,6 +1515,7 @@
           const editor = !input && nodes.find((node) => node.tagName === "IFRAME" || node.isContentEditable);
           if (editor) return await fillRich(editor, value, options);
           if (input?.closest?.("[data-testid='location']")) return await fillPlace(input, value, options);
+          if (leverPlaceBox(input)) return await fillLeverPlace(input, value, options);
           const textOptions =
             question.answerStyle === "phone"
               ? { ...options, phone: true, answerStyle: "phone", questions: options.questions }
