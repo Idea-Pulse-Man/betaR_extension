@@ -432,11 +432,29 @@
     return found;
   }
 
+  // A page's pattern="…" that Chrome can't compile (it uses the 'v' flag, e.g. Lever's
+  // email box with "[…{|}~-]") makes checkValidity() log a console error on every call —
+  // not a throw, so try/catch can't hide it. Such boxes get a plain "required + empty" check.
+  const badPatterns = new Map();
+  function patternBroken(el) {
+    const p = el.getAttribute && el.getAttribute('pattern');
+    if (!p) return false;
+    if (!badPatterns.has(p)) {
+      let broken = false;
+      try { new RegExp(`^(?:${p})$`, 'v'); } catch { broken = true; }
+      badPatterns.set(p, broken);
+    }
+    return badPatterns.get(p);
+  }
+
   function invalidCount() {
     return Array.from(document.querySelectorAll('input, select, textarea')).filter((el) => {
       if (!visible(el) || isOurs(el)) return false;
       try {
-        return el.getAttribute('aria-invalid') === 'true' || (el.willValidate && !el.checkValidity());
+        if (el.getAttribute('aria-invalid') === 'true') return true;
+        if (!el.willValidate) return false;
+        if (patternBroken(el)) return el.required && !String(el.value || '').trim();
+        return !el.checkValidity();
       } catch {
         return false;
       }
