@@ -375,6 +375,13 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 2.7.3 (2026-12-10, a form's "Current company" got Apple): **Current company**
+  is now a Q&A question on the Defaults tab, "What is your current company
+  (current employer)?" = **Airbnb**, used for every Current company / Current
+  employer / Most recent employer field and told to ChatGPT. It beats the
+  Profile's first work entry (where Apple came from). Emptied there → the
+  Profile's current job (no end date). Personal info has no Current company row
+  any more (an old value there is no longer used).
 - 2.6.9 (2026-12-03):
   - **A list read another list's choices** (Verkada: "Will you now or at any
     point in the future require employer visa sponsorship" in Needs you with

@@ -186,6 +186,15 @@ delete globalThis.JobStrikeProfileAnswers;
   assert.equal(own.current_company, 'Airbnb', "the Profile's own top job");
   const fromBackend = profileFor({ fullName: 'J T', currentCompany: 'Apple', profileCompany: 'Airbnb' }, normalizeAnswers({}), 'p1');
   assert.equal(fromBackend.current_company, 'Airbnb');
+  // 2.7.3 (the user, 2026-12-10, "Current company: Apple"): the Q&A's Current company (Airbnb) beats the Profile's
+  // first work entry and an old Personal info value.
+  const qaDoc = { ...normalizeAnswers({}), personal: { currentCompany: 'Apple' }, qa: [{ id: 'currentCompany', question: 'What is your current company (current employer)?', answer: 'Airbnb', rule: true }] };
+  const profileApple = profileFor({ fullName: 'J T', profileCompany: 'Apple', profileWork: [{ company: 'Apple', title: 'Engineer', current: false }, { company: 'Airbnb', title: 'Senior Software Engineer', current: true }] }, qaDoc, 'p1');
+  assert.equal(profileApple.current_company, 'Airbnb', 'the Q&A answer, not the Profile\'s first entry (Apple)');
+  const emptied = { ...qaDoc, qa: [{ ...qaDoc.qa[0], answer: '' }] };
+  assert.equal(profileFor({ fullName: 'J T', profileCompany: 'Apple', profileWork: [{ company: 'Apple', current: false }, { company: 'Airbnb', current: true }] }, emptied, 'p1').current_company, 'Airbnb', 'emptied Q&A: the Profile\'s current job (no end date)');
+  const changed = { ...qaDoc, qa: [{ ...qaDoc.qa[0], answer: 'Stripe' }] };
+  assert.equal(profileFor({ fullName: 'J T', profileCompany: 'Apple' }, changed, 'p1').current_company, 'Stripe', 'a Profile\'s own Q&A answer');
   await import('../lib/salary.js');
   await import('../autofill/application-autofill-profile.js');
   const missing = window.JobStrikeProfileAnswers?.answerFromProfile?.({ kind: 'question', question: 'Current Company', element: 'text', answerStyle: '', options: [], required: true }, resumeOnly, {}, { questions: [] });

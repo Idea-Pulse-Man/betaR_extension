@@ -270,10 +270,14 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
   // The real current job, never the company a tailored Resume lists first (the user, 2026-11-30 and again 12-02:
   // "Current Company: Apple — still the same mistake"): Defaults → Personal info, else the Profile's own top job
   // (romva.space's profileCompany, or its work history). Nothing known → empty (the form asks you to set it).
-  const ownWork = Array.isArray(a.profileWork) ? a.profileWork.find((job) => String(job?.company ?? '').trim()) : null;
-  // Still nothing: the built-in Airbnb (the user, 2026-12-02, "Current or most recent employer: Airbnb — you must
-  // write here"), like the built-in school; never the tailored Resume's company.
-  const currentCompany = mine('currentCompany') || String(a.profileCompany || ownWork?.company || '').trim() || DEFAULT_CURRENT_COMPANY;
+  // 2.7.3 (the user, 2026-12-10: a form's "Current company" got Apple, the Profile's first work entry): the Q&A's
+  // "What is your current company?" (Airbnb, per Profile on the Defaults tab) comes first. Emptied there: the
+  // Profile's current job (no end date), else its first; never the tailored Resume's company.
+  const qaCompany = Array.isArray(extra.qa) ? extra.qa.find((entry) => entry?.id === 'currentCompany') : undefined;
+  const qaAnswer = qaCompany ? String(qaCompany.answer ?? '').trim() : DEFAULT_CURRENT_COMPANY;
+  const work = Array.isArray(a.profileWork) ? a.profileWork.filter((job) => String(job?.company ?? '').trim()) : [];
+  const ownWork = work.find((job) => job.current) ?? work[0] ?? null;
+  const currentCompany = qaAnswer || String(ownWork?.company || a.profileCompany || '').trim();
   return {
     id: profileId || 'romva',
     full_name: fullName,

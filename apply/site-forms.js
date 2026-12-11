@@ -78,7 +78,7 @@ export const PERSONAL_FIELDS = [
   { key: 'website', label: 'Portfolio / website', optional: true },
   { key: 'twitter', label: 'X / Twitter', optional: true, hint: 'Only a field that asks for X / Twitter gets it' },
   { key: 'facebook', label: 'Facebook', optional: true, hint: 'Only a field that asks for Facebook gets it' },
-  { key: 'currentCompany', label: 'Current company', optional: true, hint: "Empty: the Profile's current job on romva.space (never another company from a tailored Resume)" },
+  // Current company: since 2.7.3 a question in the Q&A ("What is your current company?" = Airbnb), not here.
 ];
 
 /** The Profile's personal info, from romva.space's Profile (GET /api/profiles/:id → profile) or an application's applicant. */
@@ -120,6 +120,9 @@ const YES_NO = ['', 'Yes', 'No'];
  * confirmed answers (altv/ANSWERS.md); the rest are its "Not set yet" list.
  */
 export const DEFAULT_QA = [
+  // The user, 2026-12-10 (a form's "Current company" got Apple): the current company / employer is Airbnb, the
+  // Resume's current job, for every field that asks it; never the company a tailored Resume or the Profile lists first.
+  { id: 'currentCompany', question: 'What is your current company (current employer)?', answer: 'Airbnb', rule: true, when: 'every Current company / Current employer / Most recent employer field; empty: the Profile’s current job on romva.space' },
   { id: 'referred', question: 'Were you referred by a current employee?', answer: 'No', options: YES_NO, rule: true },
   { id: 'knowsSomeone', question: 'Do you know anyone who works here (relatives, family, friends)?', answer: 'No', options: YES_NO, rule: true },
   { id: 'criminal', question: 'Have you ever been convicted of a felony or misdemeanor?', answer: 'No', options: YES_NO, rule: true },
