@@ -31,6 +31,7 @@ export function sourceWords(field) {
   if (source === 'altv') return 'altv rule';
   if (source === 'page') return 'Already on the page';
   if (source === 'profile') {
+    if (/^betar\.profileQa$/.test(key)) return 'Profile questions';
     if (/^betar\.site\./.test(key)) return 'This site’s answer';
     if (/^betar\.qa\./.test(key)) return 'Q&A (all sites)';
     if (/^(betar\.)?saved$/.test(key)) return 'Saved answer';
@@ -59,7 +60,8 @@ export function studyFields(fields, { step = 0, stepTitle = '' } = {}) {
     if (['file', 'password'].includes(field.element) || /password/i.test(question)) continue;
     const tech = isTechQuestion({ question, kind: field.kind || 'question', element: field.element });
     // An answer the form did not take counts as empty (at Submit / Next the form's own value is read).
-    const value = field.status === 'needs' ? '' : field.value;
+    // A technical question keeps no answer (the user, 2026-12-12): AI answers it for each job.
+    const value = field.status === 'needs' || tech ? '' : field.value;
     const answer = Array.isArray(value) ? value.map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 50) : text(value).slice(0, 4000);
     const empty = Array.isArray(answer) ? !answer.length : !answer;
     out.push({
@@ -68,11 +70,30 @@ export function studyFields(fields, { step = 0, stepTitle = '' } = {}) {
       options: (Array.isArray(field.options) ? field.options : []).map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 60),
       required: Boolean(field.required),
       answer,
-      source: (empty ? 'Left empty' : tech ? `${sourceWords(field)} · technical` : sourceWords(field)).slice(0, 60),
+      source: (tech ? 'Technical: AI each job' : empty ? 'Left empty' : sourceWords(field)).slice(0, 60),
       ...where,
+      group: groupOf(field),
+      type: tech ? 'technical' : 'personal',
     });
   }
   return out;
+}
+
+/** Keys of answers taken from the Profile itself (name, contact, education, EEO, the Resume's entries). */
+const PROFILE_KEY = /^(firstName|lastName|middleName|fullName|preferredName|email|phone\w*|address\w*|city|state|postalCode|zipCode|county|country|location|linkedin|github|website|portfolio|twitter|facebook|school|degree|major|gpa|defaultPassword|resume\..+|eeo\..+|education\..+)$/;
+
+/**
+ * A question's group for romva.space (QUESTION-GROUPS-PLAN): the rule or default question that
+ * answered it ("rule:needsSponsorship"), or a Profile detail ("profile:email"); "" when nothing
+ * named answered it (ChatGPT, you, a site's own answer): romva.space groups it by its wording.
+ */
+export function groupOf(field) {
+  let key = text(field?.key).replace(/^betar\./, '');
+  if (!key || /^(saved|leave|profileQa)$|^site\./.test(key)) return '';
+  // A default question's answer from the Q&A and the same rule's built-in answer: one group.
+  key = key.replace(/^qa\./, '').replace(/\.(date|month|year)$/, '');
+  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(key)) return '';
+  return PROFILE_KEY.test(key) ? `profile:${key}` : `rule:${key}`;
 }
 
 /** The kept questions in batches of 80 (what the server takes at once). */

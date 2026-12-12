@@ -28,6 +28,7 @@ import { localAnswers } from './answers.js';
 import { applyPicks, cleanAnswer, docFromLocal, effectiveAnswers, normalizeDoc, questionKey, reviewClash, studyInto, summarize } from './defaults-doc.js';
 import { personalFromProfile, SITE_IDS } from './site-forms.js';
 import { isTechQuestion } from './study.js';
+import * as profileQuestions from './profile-questions.js';
 
 const KEY = 'sharedDefaults';
 /** A copy older than this is loaded again (and before each auto-apply job). */
@@ -447,6 +448,8 @@ export async function answersForSite(profileId, siteId) {
   answers.account = { password: copy.password || localPassword };
   const localSaved = !copy.migrated && Array.isArray(local?.saved) ? local.saved : [];
   answers.saved = [...copy.saved, ...localSaved].map((item) => ({ question: item.question, answer: item.answer }));
+  // betaR 2.9.0: the Profile's question list from romva.space (Edit Profile → Questions), filled first.
+  answers.profileQa = await profileQuestions.answersFor(profileId).catch(() => []);
   return answers;
 }
 

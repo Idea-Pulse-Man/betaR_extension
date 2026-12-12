@@ -318,6 +318,8 @@ export function profileFor(applicant, answers, profileId, promptKit = '') {
       remote: { ...set.remote },
       more: { ...set.more },
       saved: set.saved,
+      // betaR 2.9.0: the Profile's own answers by every wording (romva.space Edit Profile → Questions).
+      profileQa: Array.isArray(extra.profileQa) ? extra.profileQa : [],
       // betaR 1.3.0 (autofill/betar-rules.js): the questions and answers, this site's own, and its switch.
       qa: Array.isArray(extra.qa) ? extra.qa : [],
       siteQa: Array.isArray(extra.siteQa) ? extra.siteQa : [],

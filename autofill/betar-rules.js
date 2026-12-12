@@ -239,6 +239,10 @@
     if (asked && !tech) {
       const own = qaFor(shared.siteQa, question, ctx);
       if (own) return answer(own.answer, `site.${own.id}`, sameMeaning(own.answer));
+      // betaR 2.9.0 (QUESTION-GROUPS-PLAN): the Profile's own answer to this wording, set on romva.space
+      // (Edit Profile → Questions) — before the built-in rules, which speak for the main persona.
+      const mine = qaFor(shared.profileQa || [], question, { ...ctx, yesNoLike: true }, false);
+      if (mine) return answer(mine.answer, 'profileQa', sameMeaning(mine.answer));
       const saved = qaFor((shared.saved || []).map((item) => ({ question: item.question, answer: item.answer })), question, { ...ctx, yesNoLike: true }, false);
       if (saved) return answer(saved.answer, 'saved', sameMeaning(saved.answer));
       const listed = qaFor((shared.qa || []).filter((entry) => !entry.rule), question, ctx);

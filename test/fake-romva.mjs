@@ -920,6 +920,9 @@ export function startFake() {
     conflicts: 0,
     missing: false, // true: answers as an older romva.space (403 for these calls)
     learned: [], // Study: the questions betaR met (one per site and question)
+    // betaR 2.9.0: the Profile's question list (Edit Profile → Questions) betaR downloads.
+    questions: { version: 'q1', items: [{ question: 'Primary language', answer: 'Spanish', group: 'q:primary language' }], technical: [] },
+    questionHits: 0,
   };
   /** Another bidder saves (a new version), as from another computer. */
   const otherSave = (change, summary = 'Another bidder’s change') => {
@@ -1061,6 +1064,12 @@ export function startFake() {
         return json(res, 200, { version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy });
       }
       if (path === '/api/profiles/prof-1/apply-defaults/history') return json(res, 200, shared.history);
+      // betaR 2.9.0: the Profile's question list, only its version when betaR has it already.
+      if (path === '/api/profiles/prof-1/questions/betar' && req.method === 'GET') {
+        shared.questionHits += 1;
+        const known = new URL(req.url, 'http://x').searchParams.get('version');
+        return json(res, 200, known === shared.questions.version ? { version: known, same: true } : shared.questions);
+      }
       // Study: the questions betaR met on a site's forms (every site).
       if (path === '/api/profiles/prof-1/apply-defaults/learned' && req.method === 'POST') {
         const input = readJson();

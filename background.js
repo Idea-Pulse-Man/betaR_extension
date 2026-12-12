@@ -27,6 +27,7 @@ import * as defaults from './apply/defaults.js';
 import { note } from './apply/romva.js';
 import { siteForUrl, siteName } from './apply/site-forms.js';
 import { studyBatches, studyFields } from './apply/study.js';
+import * as profileQuestions from './apply/profile-questions.js';
 
 defaults.useComputerName(workerName);
 // The same name as the Resume maker's: romva.space sends a ChatGPT sign-out once for this computer, whichever saw it.
@@ -221,7 +222,19 @@ chrome.windows.onRemoved.addListener((windowId) => {
 
 const ALARM = 'betar-apply';
 const DEFAULTS_ALARM = 'betar-defaults';
+// betaR 2.9.0: the Profile's question list — its version asked every few minutes, the list
+// downloaded again only when it changed (and at once when betaR starts).
+const QUESTIONS_ALARM = 'betar-questions';
+const refreshQuestions = () =>
+  bridge
+    .tokenProfile()
+    .then((owner) => (owner?.id ? profileQuestions.refresh(owner.id) : null))
+    .catch(() => undefined);
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === QUESTIONS_ALARM) {
+    void refreshQuestions();
+    return;
+  }
   if (alarm.name === DEFAULTS_ALARM) {
     // The shared answers, every 15 minutes: a newer version from another bidder.
     void bridge
@@ -238,11 +251,13 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 function schedule() {
   chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
   chrome.alarms.create(DEFAULTS_ALARM, { periodInMinutes: defaults.REFRESH_MS / 60_000 });
+  chrome.alarms.create(QUESTIONS_ALARM, { periodInMinutes: profileQuestions.CHECK_MS / 60_000 });
 }
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 schedule();
 void runner.pump();
+void refreshQuestions();
 void ai.pump();
 // The shared answers when the token is pasted or changed (the dashboard's Settings).
 chrome.storage.onChanged.addListener((changes, area) => {

@@ -190,7 +190,9 @@ try {
   check(field('felony')[0] === 'No' && field('ofac')[0] === 'No', `job 9: felony = ${field('felony')[0]}, sanctioned countries = ${field('ofac')[0]}`);
   check(field('age')[0] === '30-39', `job 9: age range = ${field('age')[0]}`);
   check(field('communities').join(',') === 'Parent', `job 9: communities = ${field('communities').join(',')}`);
-  check(field('language')[0] === 'English', `job 9: primary language = ${field('language')[0]}`);
+  // betaR 2.9.0: the Profile's own answer from its question list (romva.space), not the built-in English.
+  check(field('language')[0] === 'Spanish', `job 9: primary language = ${field('language')[0]} (from the Profile's question list)`);
+  check(fake.shared.questionHits >= 1, `betaR downloaded the Profile's question list (${fake.shared.questionHits} asks)`);
   check(field('salary')[0] === '160000', `job 9: desired salary = ${field('salary')[0]} (the middle of $140,000 - $180,000)`);
   check(/Dear team/.test(field('cover')[0] || ''), 'job 9: the cover letter box got the cover letter');
   check(field('sms')[0] === 'yes' && field('news').length === 0, `job 9: text messages ticked (${field('sms')[0]}), job news left unticked (${field('news').length ? 'ticked' : 'empty'})`);

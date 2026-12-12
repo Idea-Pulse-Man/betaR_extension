@@ -177,7 +177,7 @@ const page = [
 // betaR 2.6.0: every question of the page with its step (the user: "save all case of question"), never uploads or passwords.
 const kept = studyFields(page, { step: 2, stepTitle: 'My Information' });
 assert.deepEqual(kept.map((f) => f.question), ['First Name', 'Email', 'Gender', 'I agree to the privacy policy', 'Do you have a valid driver’s license?', 'Have you ever been convicted of a felony?', 'Why do you want to work here?', 'Which shift can you work?', 'Anything else?'], 'every question but uploads and passwords');
-assert.deepEqual(kept[4], { question: 'Do you have a valid driver’s license?', element: 'radio group', options: ['Yes', 'No'], required: true, answer: 'Yes', source: 'This site’s answer', step: 2, stepTitle: 'My Information' });
+assert.deepEqual(kept[4], { question: 'Do you have a valid driver’s license?', element: 'radio group', options: ['Yes', 'No'], required: true, answer: 'Yes', source: 'This site’s answer', step: 2, stepTitle: 'My Information', group: '', type: 'personal' });
 assert.deepEqual([kept[0].answer, kept[0].source, kept[2].answer, kept[3].source], ['Jordan', 'Profile / common answers', 'Male', 'Agreement']);
 assert.deepEqual([kept[5].source, kept[6].source, kept[7].answer, kept[7].source, kept[8].source], ['Q&A (betaR rule)', 'ChatGPT', '', 'Left empty', 'Left empty'], 'an answer the form did not take counts as empty');
 assert.equal(studyFields(page)[0].step, 0, 'no step given: 0');
@@ -259,7 +259,7 @@ assert.equal(ask({ question: 'Do you have a passport?', ...yn }, ps).value, 'Yes
 // A technical question never takes a saved answer (the user, 2026-12-01): ChatGPT answers it for each job.
 assert.equal(ask({ question: 'How many years of Python experience do you have?', element: 'text' }, ps), null, 'a saved technical answer is not used');
 assert.equal(ask({ question: 'How many years of Python experience do you have with Django in production?', element: 'text' }, ps), null, 'a saved answer only for the same question');
-assert.deepEqual(studyFields([{ question: 'How many years of Python experience do you have?', kind: 'question', element: 'text', value: '6', source: 'you' }]).map((f) => [f.answer, f.source]), [['6', 'You · technical']], 'a technical question is kept with its answer (2.8.0)');
+assert.deepEqual(studyFields([{ question: 'How many years of Python experience do you have?', kind: 'question', element: 'text', value: '6', source: 'you' }]).map((f) => [f.answer, f.source]), [['', 'Technical: AI each job']], 'a technical question is kept without its answer (2.9.0, the user: AI answers it for each job)');
 assert.equal(studyFields([{ question: 'Do you have a passport?', kind: 'question', element: 'radio group', value: 'Yes', source: 'you' }]).length, 1);
 // betaR 2.6.0: ChatGPT's answers the same for every job go into the Q&A every site shares, once.
 {
