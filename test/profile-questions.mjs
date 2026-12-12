@@ -49,4 +49,11 @@ assert.notEqual(ask(python, mine)?.key, 'betar.profileQa', 'a technical question
 assert.equal(ask({ question: 'Have you been convicted of a crime in the last 7 years?', element: 'radio group', options: ['Yes', 'No'] }, mine)?.key === 'betar.profileQa', false, 'only the same wording (a group’s own wordings), never a loose match');
 console.log('ok   the rules: the Profile’s list first (its own wording), before the built-in rules; never a technical question');
 
+// --- betaR 3.0.0: romva.space's live stream, read block by block (a ping counts as life, not a signal)
+const { parseBlocks } = await import('../apply/question-live.js');
+const read = parseBlocks('retry: 5000\n\n: ping\n\nevent: questions\ndata: {"signals":["defaults"]}\n\nevent: questions\ndata: {"sig');
+assert.deepEqual(read.events, [{ event: 'questions', data: '{"signals":["defaults"]}' }]);
+assert.equal(read.rest, 'event: questions\ndata: {"sig', 'a half block waits for the rest');
+console.log('ok   the live stream: signals read, pings skipped, a half block kept');
+
 console.log('\nAll profile question checks passed.');

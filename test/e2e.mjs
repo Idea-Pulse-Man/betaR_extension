@@ -19,10 +19,8 @@
  *                                   way, a question only it asks) → Applied; Study is on for Jobvite:
  *                                   its questions are kept on romva.space (not the Profile's details)
  *  12. Taleo (acme.taleo.net)      → Dry run: filled, not submitted, left for you with a report
- *   then the dashboard's Defaults tab: a change saved (version 2), another bidder's save merged by
- *   itself, a clash chosen in the review, a site's switch and own answer, a question for every
- *   site, History, and a second computer loading the Profile (nothing sent). The job-site password
- *   set in 1.2.0 moves up to romva.space first.
+ *   then (betaR 3.0.0) no Defaults tab: Settings → Reload questions says "live", and a Job sites
+ *   change on romva.space reaches betaR at once through the live stream.
  *
  *   node test/e2e.mjs            (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
  *
@@ -238,32 +236,7 @@ try {
   check(reported.some((f) => /first name/i.test(f.q) && f.v === 'Jordan') && reported.some((f) => /sponsorship/i.test(f.q) && f.v === 'No'), `job 12's report says what went in (${reported.length} fields)`);
   check((autoApply.count ?? 0) === 9, `this run counted ${autoApply.count} applied (9 expected: job 7 too, with its emailed code)`);
 
-  // ---- The Defaults tab
-  const setField = (target, value) =>
-    dashboard.evaluate(
-      (t, v) => {
-        const node = document.getElementById(`f-${t}`);
-        if (!node) return false;
-        node.value = v;
-        node.dispatchEvent(new Event('input', { bubbles: true }));
-        node.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      },
-      target,
-      value,
-    );
-  const act = (name, arg) =>
-    dashboard.evaluate(
-      (a, g) => {
-        const node = [...document.querySelectorAll('#defaultsPage [data-act]')].find((n) => n.dataset.act === a && (g === null || n.dataset.arg === g));
-        if (!node || node.disabled) return false;
-        node.click();
-        return true;
-      },
-      name,
-      arg ?? null,
-    );
-  const bar = () => dashboard.evaluate(() => document.querySelector('#defaultsPage .dsync')?.innerText ?? '');
+  // ---- betaR 3.0.0: no Defaults tab; the answers and switches come from romva.space, live
   const until = async (test, ms = 20_000) => {
     for (const end = Date.now() + ms; Date.now() < end; ) {
       if (await test()) return true;
@@ -272,94 +245,20 @@ try {
     return false;
   };
   await dashboard.bringToFront();
-  // betaR 2.9.1: Settings → "Reload questions" downloads the whole list again at once (else every hour).
+  check(!(await dashboard.evaluate(() => Boolean(document.querySelector('.tabs [data-tab="defaults"]')))), 'the Defaults tab is gone');
+  // Settings → "Reload questions" downloads the whole list again at once (else every hour), and says "live".
   const hitsBefore = fake.shared.questionHits;
   await dashboard.evaluate(() => document.querySelector('.tabs [data-tab="settings"]').click());
   await dashboard.evaluate(() => document.getElementById('questionsReload').click());
   const questionsLine = () => dashboard.evaluate(() => document.getElementById('questionsLine')?.textContent ?? '');
-  check(await until(async () => /^1 answer · 0 technical/.test(await questionsLine())) && fake.shared.questionHits > hitsBefore, `Settings → Reload questions: ${await questionsLine()}`);
-  await dashboard.evaluate(() => document.querySelector('.tabs [data-tab="defaults"]').click());
-  check(await until(async () => /version 1\b/.test(await bar())), `the Defaults tab loaded version 1 (${(await bar()).split('\n')[0]})`);
-  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-common.png'), fullPage: true });
-  check(await setField('allSites.questions.desiredSalary', '155000'), 'typed a desired salary');
-  check(/1 change/.test(await bar()), 'one change, not saved yet');
-  await act('save');
-  check(await until(() => fake.shared.version === 2), `saved on romva.space as version ${fake.shared.version}`);
-  check(fake.shared.defaults?.allSites?.questions?.desiredSalary === '155000', 'romva.space has the new desired salary');
-  check(await until(async () => /version 2\b/.test(await bar())), 'the tab shows version 2');
-  // Another bidder saves other answers meanwhile: merged by itself.
+  check(await until(async () => /^1 answer · 0 technical.* · live$/.test(await questionsLine())) && fake.shared.questionHits > hitsBefore, `Settings → Reload questions: ${await questionsLine()}`);
+  // romva.space → Job sites: Taleo on Auto-submit; the live signal brings it to betaR at once.
   fake.otherSave((d) => {
-    d.allSites.more.suffix = 'Jr';
-  });
-  await setField('allSites.remote.timeZone', 'Eastern Time');
-  await act('save');
-  check(await until(() => fake.shared.version === 4), `merged with another bidder's save: version ${fake.shared.version}`);
-  check(fake.shared.defaults.allSites.more.suffix === 'Jr' && fake.shared.defaults.allSites.remote.timeZone === 'Eastern Time', 'both changes kept');
-  // Both changed the same answer: the review.
-  fake.otherSave((d) => {
-    d.allSites.questions.noticePeriod = '1 month';
-  });
-  await until(async () => /version 4\b/.test(await bar()));
-  await setField('allSites.questions.noticePeriod', '3 weeks');
-  await act('save');
-  check(await until(async () => /changed both here and there/.test(await bar())), 'the clash is shown for a choice');
-  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-clash.png'), fullPage: true });
-  await act('resolve', 'theirs');
-  check(await until(() => fake.shared.version === 6), `saved after the choice: version ${fake.shared.version}`);
-  check(fake.shared.defaults.allSites.questions.noticePeriod === '1 month', "took theirs (the other bidder's 1 month)");
-  // A site's switch, and its own answer.
-  await act('section', 'taleo');
-  await act('mode', 'taleo|on');
-  await act('section', 'workday');
-  // Indeed is Workday's own already (its lists have no Jobright AI): another answer is kept as Workday's.
-  check(await setField('site.workday.questions.howDidYouHear', 'Company Career Site'), "typed Workday's own How did you hear");
-  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-workday.png'), fullPage: true });
-  await act('save');
-  check(await until(() => fake.shared.version === 7), `saved: version ${fake.shared.version}`);
-  check(
-    fake.shared.defaults.sites.taleo.autoSubmit === 'on' && fake.shared.defaults.sites.workday.answers['questions.howDidYouHear'] === 'Company Career Site',
-    `Taleo on Auto-submit (${fake.shared.defaults.sites.taleo.autoSubmit}); Workday's own How did you hear (${fake.shared.defaults.sites.workday.answers['questions.howDidYouHear']})`,
-  );
-  // Study: Jobvite's learned questions on its page; one added to its Q&A.
-  await act('section', 'jobvite');
-  check(
-    await until(async () => /Learned on Jobvite \(\d+\)/.test(await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? ''))),
-    'Jobvite’s page lists what Study learned',
-  );
-  const felonyId = fake.shared.learned.find((row) => row.site === 'jobvite' && /felony/i.test(row.question))?.id;
-  check(await act('adoptLearned', `jobvite|${felonyId}`), 'pressed Add to Q&A on the felony question');
-  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-learned.png'), fullPage: true });
-  await act('save');
-  check(await until(() => fake.shared.version === 8), `saved: version ${fake.shared.version}`);
-  check(
-    fake.shared.defaults.sites.jobvite.qa?.some((e) => /felony/i.test(e.question) && e.answer === 'No'),
-    'the learned question is in Jobvite’s Q&A (No)',
-  );
-  // A question for every site.
-  await act('section', 'qa');
-  await dashboard.evaluate(() => {
-    for (const [id, value] of [['new-q-all', 'Do you have a passport?'], ['new-a-all', 'Yes']]) {
-      const node = document.getElementById(id);
-      node.value = value;
-      node.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-  });
-  await act('addQa', 'all');
-  await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-qa.png'), fullPage: true });
-  await act('save');
-  check(await until(() => fake.shared.version === 9), `saved: version ${fake.shared.version}`);
-  check(fake.shared.defaults.qa.some((e) => e.question === 'Do you have a passport?' && e.answer === 'Yes'), 'the question for every site is on romva.space');
-  await act('section', 'history');
-  check(await until(async () => (await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? '')).includes('v9')), 'History lists version 9');
-  // A second computer opens the Profile: romva.space's version 8, nothing sent.
-  const putsBefore = fake.shared.puts.length;
-  await worker.evaluate(() => chrome.storage.local.remove('sharedDefaults'));
-  const second = await dashboard.evaluate(() => chrome.runtime.sendMessage({ type: 'defaults-view', force: true }));
-  check(second?.view?.version === 9 && fake.shared.puts.length === putsBefore, `a second computer loads version ${second?.view?.version}, sends nothing`);
-  check(
-    second?.view?.working?.sites?.workday?.answers?.['questions.howDidYouHear'] === 'Company Career Site' && second?.view?.password === PASSWORD,
-    'with the answers and the job-site password',
-  );
+    d.sites.taleo.autoSubmit = 'on';
+  }, 'Taleo: auto apply → Auto-submit');
+  check(fake.signal('defaults') > 0, 'betaR holds romva.space’s live stream');
+  const taleoHere = () => worker.evaluate(() => chrome.storage.local.get('sharedDefaults').then((s) => s.sharedDefaults?.['prof-1']?.doc?.sites?.taleo?.autoSubmit));
+  check(await until(async () => (await taleoHere()) === 'on', 10_000), `the Job sites change arrived live (Taleo: ${await taleoHere()})`);
 } catch (error) {
   failed = true;
   console.error(error);

@@ -923,6 +923,17 @@ export function startFake() {
     // betaR 2.9.0: the Profile's question list (Edit Profile → Questions) betaR downloads.
     questions: { version: 'q1', items: [{ question: 'Primary language', answer: 'Spanish', group: 'q:primary language' }], technical: [] },
     questionHits: 0,
+    // betaR 3.0.0 (QUESTION-GROUPS-PLAN phase 2): the live streams open now, answers betaR saved
+    // (Study / Save to profile / ChatGPT's), and Generate parts for betaR's AI tab.
+    liveStreams: [],
+    liveOpened: 0,
+    questionSaves: [],
+    generateJobs: [], // { id, provider, site, name, prompt, items, status, result }
+  };
+  /** romva.space's live signal to every betaR connected ('questions', 'defaults', 'generate'). */
+  const signal = (...signals) => {
+    for (const res of shared.liveStreams) res.write(`event: questions\ndata: ${JSON.stringify({ signals })}\n\n`);
+    return shared.liveStreams.length;
   };
   /** Another bidder saves (a new version), as from another computer. */
   const otherSave = (change, summary = 'Another bidder’s change') => {
@@ -1069,6 +1080,51 @@ export function startFake() {
         shared.questionHits += 1;
         const known = new URL(req.url, 'http://x').searchParams.get('version');
         return json(res, 200, known === shared.questions.version ? { version: known, same: true } : shared.questions);
+      }
+      // betaR 3.0.0: the live stream (Server-Sent Events), held open.
+      if (path === '/api/profiles/prof-1/questions/live' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' });
+        res.write('retry: 5000\n\n: connected\n\n');
+        shared.liveStreams.push(res);
+        shared.liveOpened += 1;
+        const ping = setInterval(() => res.write(': ping\n\n'), 20_000);
+        res.on('close', () => {
+          clearInterval(ping);
+          shared.liveStreams = shared.liveStreams.filter((item) => item !== res);
+        });
+        return undefined;
+      }
+      // betaR 3.0.0: answers from the Autofill window / ChatGPT's become the Profile's answers.
+      if (path === '/api/profiles/prof-1/questions/save' && req.method === 'POST') {
+        const input = readJson();
+        shared.questionSaves.push(input);
+        let saved = 0;
+        for (const item of input.items ?? []) {
+          const key = String(item.question).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+          const has = shared.questions.items.find((row) => row.group === `q:${key}`);
+          if (has && input.origin === 'forms') continue;
+          shared.questions.items = [...shared.questions.items.filter((row) => row.group !== `q:${key}`), { question: item.question, answer: item.answer, group: `q:${key}` }];
+          saved += 1;
+        }
+        if (saved) shared.questions.version = `q${Date.now()}`;
+        return json(res, 200, { saved, skipped: [] });
+      }
+      // betaR 3.0.0: Generate parts for its AI tab.
+      if (path === '/api/profiles/prof-1/questions/generate/next' && req.method === 'GET') {
+        const job = shared.generateJobs.find((item) => item.status === 'queued');
+        if (!job) return json(res, 200, { job: null });
+        job.status = 'taken';
+        job.takenBy = new URL(req.url, 'http://x').searchParams.get('worker') || '';
+        const { id, provider, site, name, prompt, items } = job;
+        return json(res, 200, { job: { id, provider, site, name, prompt, items } });
+      }
+      const generateResult = path.match(/^\/api\/profiles\/prof-1\/questions\/generate\/([^/]+)\/result$/);
+      if (generateResult && req.method === 'POST') {
+        const job = shared.generateJobs.find((item) => item.id === generateResult[1]);
+        if (!job) return json(res, 404, { error: { message: 'No such Generate part.' } });
+        job.result = readJson();
+        job.status = job.result.answers?.length ? 'done' : 'failed';
+        return json(res, 200, { saved: job.result.answers?.length ?? 0, status: job.status });
       }
       // Study: the questions betaR met on a site's forms (every site).
       if (path === '/api/profiles/prof-1/apply-defaults/learned' && req.method === 'POST') {
@@ -1233,7 +1289,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, control, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
+      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, control, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, signal, close: () => { for (const res of shared.liveStreams) res.destroy(); server.close(); } });
     });
   });
 }

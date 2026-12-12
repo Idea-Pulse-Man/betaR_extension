@@ -3,9 +3,10 @@
  * the Q&A for every site, the shared answer defaults document, the answer rules
  * with the Q&A and a site's own answers, and the sync with romva.space as the
  * background does it — against the fake romva.space (test/fake-romva.mjs), with a
- * stand-in chrome: save, a clash merged by itself, a clash to choose, offline,
- * saved answers, the job-site password, a second computer, the first upload of
- * 1.2.0's answers, an older romva.space, and the Autofill's calls (bridge).
+ * stand-in chrome (betaR 3.0.0: a hidden copy, edited only on romva.space): load,
+ * the Job sites switch, answers saved to the Profile's Questions, an older betaR's
+ * change sent, offline, a second computer, the first upload of 1.2.0's answers,
+ * an older romva.space, and the Autofill's calls (bridge).
  */
 import assert from 'node:assert/strict';
 import { startFake } from './fake-romva.mjs';
@@ -309,7 +310,7 @@ assert.deepEqual([pp.full_name, pp.city, pp.work_emails[0]], ['Jo Tester', 'San 
 assert.equal(ask({ question: 'Preferred name', element: 'text' }, pp).value, 'JT');
 console.log("ok   rules: the Q&A's answers (set, emptied, found by words, a bidder's own), a site's answers and questions, saved answers, personal info");
 
-// --- Sync with romva.space, as the background does it
+// --- Sync with romva.space, as the background does it (betaR 3.0.0: a hidden copy, never edited here)
 const fake = await startFake();
 store.local.settings = { token: 'rmv_test', apiUrl: fake.url };
 store.local.answers = {
@@ -322,6 +323,9 @@ store.local.answers = {
 store.local.makerWorker = 'chrome · unit0001';
 const defaults = await import('../apply/defaults.js');
 const P = 'prof-1';
+assert.equal(typeof defaults.save, 'undefined', 'betaR edits no answers (no Defaults tab)');
+assert.equal(typeof defaults.study, 'undefined');
+assert.equal(typeof defaults.addSaved, 'undefined');
 let copy = await defaults.load(P, { force: true });
 assert.equal(copy.version, 1);
 assert.equal(copy.error, '');
@@ -332,98 +336,62 @@ assert.equal(fake.shared.version, 1, "1.2.0's answers are not sent over romva.sp
 assert.equal(copy.profileInfo.city, 'Millbrae');
 const forJobvite = await defaults.answersForSite(P, 'jobvite');
 assert.deepEqual([forJobvite.questions.howDidYouHear, forJobvite.account.password, forJobvite.saved[0].answer], ['Company website', 'Local!Pass-12', 'Yes']);
+assert.deepEqual(forJobvite.profileQa, [{ question: 'Primary language', answer: 'Spanish' }], 'the Profile’s question list comes with the answers');
 assert.deepEqual([await defaults.autoSubmitFor(P, 'taleo'), await defaults.autoSubmitFor(P, 'other'), await defaults.autoSubmitFor(P, 'greenhouse')], ['dry', 'on', 'dry']);
 // Study (betaR 2.8.0): every site's questions are kept, even where the old switch says off.
 assert.deepEqual(await defaults.addLearned(P, { site: 'jobvite', job: 'Wayne — Frontend', fields: kept }), { study: true, learned: 9 });
 assert.deepEqual(await defaults.addLearned(P, { site: 'workday', job: 'Acme', fields: kept }), { study: true, learned: 9 });
-const learnedRows = await defaults.learned(P, 'jobvite');
-assert.equal(learnedRows.length, 9);
-assert.deepEqual([learnedRows[0].step, learnedRows[0].stepTitle], [2, 'My Information'], 'kept with its step');
-assert.equal(learnedRows.find((row) => /license/.test(row.question)).lastAnswer, 'Yes');
-const dismissedRow = await defaults.setLearnedDismissed(P, learnedRows[8].id, true);
-assert.equal(dismissedRow.dismissed, true);
-await defaults.deleteLearned(P, learnedRows[8].id);
-assert.equal((await defaults.learned(P)).length, 17, 'Jobvite 8 + Workday 9');
-// Save: version 2.
-const v1 = (await defaults.view(P)).working;
-const v2 = structuredClone(v1);
-v2.allSites.questions.desiredSalary = '155000';
-copy = await defaults.save(P, { doc: v2, base: v1 });
-assert.equal(copy.version, 2);
-assert.equal(copy.pending, null);
-assert.equal(fake.shared.defaults.allSites.questions.desiredSalary, '155000');
-assert.equal(fake.shared.puts.at(-1).baseVersion, 1);
-assert.match(fake.shared.puts.at(-1).summary, /Desired salary/);
-assert.equal(fake.shared.puts.at(-1).computer, 'chrome · unit0001');
-// Saved meanwhile by another bidder, other answers: merged and saved by itself.
+assert.equal(fake.shared.learned.filter((row) => row.site === 'jobvite').length, 9);
+// romva.space → Edit Profile → Job sites: Taleo on Auto-submit; betaR loads it (the live stream's "defaults").
 fake.otherSave((d) => {
-  d.allSites.more.suffix = 'Jr';
-});
-const v3mine = structuredClone(copy.doc);
-v3mine.allSites.remote.timeZone = 'Eastern Time';
-copy = await defaults.save(P, { doc: v3mine, base: copy.doc });
-assert.equal(copy.conflict, null);
-assert.equal(copy.version, 4);
-assert.deepEqual([fake.shared.defaults.allSites.more.suffix, fake.shared.defaults.allSites.remote.timeZone], ['Jr', 'Eastern Time']);
-// Saved meanwhile, the same answer: a choice to make.
+  d.sites.taleo.autoSubmit = 'on';
+}, 'Taleo: auto apply → Auto-submit');
+copy = await defaults.load(P, { force: true });
+assert.equal(copy.version, 2);
+assert.equal(await defaults.autoSubmitFor(P, 'taleo'), 'on');
+// The Autofill window's Study / Save to profile: the Profile's own answers on romva.space (edited).
+const before = fake.shared.questions.version;
+let saved = await defaults.saveAnswers(P, { site: 'lever', job: 'Globex — SRE', items: [{ question: 'Do you have a valid passport?', answer: 'Yes' }, { question: 'How many years of Kafka experience do you have?', answer: '5' }] });
+assert.equal(saved.saved, 1);
+assert.deepEqual(fake.shared.questionSaves.at(-1).items.map((i) => i.question), ['Do you have a valid passport?'], 'a technical question is never sent');
+assert.deepEqual([fake.shared.questionSaves.at(-1).origin, fake.shared.questionSaves.at(-1).site, fake.shared.questionSaves.at(-1).worker], ['edited', 'lever', 'chrome · unit0001']);
+assert.notEqual(fake.shared.questions.version, before);
+assert.ok((await defaults.answersForSite(P, 'lever')).profileQa.some((e) => /passport/.test(e.question) && e.answer === 'Yes'), 'the list here is loaded again at once');
+// ChatGPT's answers that are the same for every job: "forms", never over an answer.
+saved = await defaults.saveAnswers(P, { site: 'ashby', origin: 'forms', items: [{ question: 'Do you have a valid passport?', answer: 'No' }, { question: 'Are you open to travel?', answer: 'Yes' }] });
+assert.equal(saved.saved, 1);
+assert.ok((await defaults.answersForSite(P, 'ashby')).profileQa.some((e) => /passport/.test(e.question) && e.answer === 'Yes'), 'ChatGPT never overwrites an answer');
+// A change an older betaR left unsent (its Defaults tab) goes up; a clash it left: romva.space's wins.
+const copies = store.local.sharedDefaults;
+copies[P].pending = { doc: { ...copies[P].doc, sites: { ...copies[P].doc.sites, workday: { ...copies[P].doc.sites.workday, autoSubmit: 'off' } } }, base: copies[P].doc, baseVersion: 2, summary: 'Workday: Off (left from 2.9)', at: Date.now() };
+copy = await defaults.load(P, { force: true });
+assert.equal(copy.pending, null);
+assert.equal(fake.shared.version, 3);
+assert.equal(fake.shared.defaults.sites.workday.autoSubmit, 'off');
 fake.otherSave((d) => {
   d.allSites.questions.noticePeriod = '1 month';
 });
-const v5mine = structuredClone(copy.doc);
-v5mine.allSites.questions.noticePeriod = '3 weeks';
-copy = await defaults.save(P, { doc: v5mine, base: copy.doc });
-assert.ok(copy.conflict && copy.pending);
-assert.equal(copy.conflict.version, 5);
-assert.equal((await defaults.answersForSite(P, 'other')).questions.noticePeriod, '3 weeks', 'this computer keeps its own until a choice');
-const theClash = doc.reviewClash(copy.pending.base, copy.pending.doc, copy.conflict.doc);
-assert.deepEqual(theClash.both.map((x) => x.key), ['allSites.questions.noticePeriod']);
-copy = await defaults.resolve(P, { doc: doc.applyPicks(theClash, 'theirs') });
+store.local.sharedDefaults[P].pending = { doc: { ...store.local.sharedDefaults[P].doc, allSites: { ...store.local.sharedDefaults[P].doc.allSites, questions: { ...store.local.sharedDefaults[P].doc.allSites.questions, noticePeriod: '3 weeks' } } }, base: store.local.sharedDefaults[P].doc, baseVersion: 3, summary: 'left', at: Date.now() };
+copy = await defaults.load(P, { force: true });
+// Merged when only one side changed it; here both did (3 weeks vs 1 month): romva.space's.
+assert.equal(copy.pending, null);
 assert.equal(copy.conflict, null);
-assert.equal(copy.version, 6);
-assert.equal(fake.shared.defaults.allSites.questions.noticePeriod, '1 month');
-// A page that edited an older copy: checked here before anything is sent.
-const stale = structuredClone(v1);
-stale.allSites.questions.noticePeriod = '2 months';
-copy = await defaults.save(P, { doc: stale, base: v1 });
-assert.ok(copy.conflict?.here);
-assert.equal(fake.shared.version, 6, 'nothing sent before a choice');
-copy = await defaults.resolve(P, { drop: true });
-assert.deepEqual([copy.conflict, copy.pending], [null, null]);
-// romva.space unreachable: kept here and used, sent later.
+assert.equal((await defaults.answersForSite(P, 'other')).questions.noticePeriod, '1 month');
+// romva.space unreachable: the copy here is used meanwhile.
 store.local.settings = { token: 'rmv_test', apiUrl: 'http://127.0.0.1:9' };
-const offline = structuredClone(copy.doc);
-offline.sites.taleo.autoSubmit = 'on';
-copy = await defaults.save(P, { doc: offline, base: copy.doc });
-assert.ok(copy.pending);
+copy = await defaults.load(P, { force: true });
 assert.match(copy.error, /reach romva\.space/);
 assert.equal(await defaults.autoSubmitFor(P, 'taleo'), 'on', 'used here meanwhile');
-await defaults.addSaved(P, { question: 'Are you willing to travel 25%?', answer: 'Yes', site: 'taleo' });
 store.local.settings = { token: 'rmv_test', apiUrl: fake.url };
-copy = await defaults.retry(P);
-assert.equal(copy.pending, null);
-assert.equal(fake.shared.version, 7);
-assert.equal(fake.shared.defaults.sites.taleo.autoSubmit, 'on');
-assert.ok(fake.shared.saved.some((s) => s.question === 'Are you willing to travel 25%?' && s.site === 'taleo'), 'the saved answer went up');
-assert.ok(!copy.saved.some((s) => String(s.id).startsWith('local-')));
-// Saved answers and the password.
-copy = await defaults.addSaved(P, { question: 'Do you have experience with AWS?', answer: 'No', site: 'lever' });
-assert.ok(!fake.shared.saved.some((s) => /aws/i.test(s.question) && s.answer === 'No'), 'a technical question is never saved');
-copy = await defaults.addSaved(P, { question: 'Do you have a valid passport?', answer: 'No', site: 'lever' });
-assert.deepEqual(fake.shared.saved.filter((s) => /passport/i.test(s.question)).map((s) => s.answer), ['No'], 'one saved answer per question');
-copy = await defaults.deleteSaved(P, copy.saved.find((s) => /passport/i.test(s.question)).id);
-assert.ok(!fake.shared.saved.some((s) => /passport/i.test(s.question)) && !copy.saved.some((s) => /passport/i.test(s.question)));
-copy = await defaults.setPassword(P, 'New!Pass-34');
-assert.equal(fake.shared.password, 'New!Pass-34');
-assert.equal((await defaults.answersForSite(P, 'workday')).account.password, 'New!Pass-34');
 // Another computer (nothing here yet): romva.space's version, nothing sent.
 const puts = fake.shared.puts.length;
 store.local.sharedDefaults = {};
 copy = await defaults.load(P, { force: true });
-assert.equal(copy.version, 7);
+assert.equal(copy.version, fake.shared.version);
 assert.equal(fake.shared.puts.length, puts);
-assert.equal(copy.password, 'New!Pass-34');
+assert.equal(copy.password, 'Local!Pass-12');
 assert.equal((await defaults.answersForSite(P, 'jobvite')).questions.howDidYouHear, 'Company website');
-console.log('ok   sync: load, save, merged by itself, a clash to choose, an older copy, offline, saved answers, the password, a second computer');
+console.log('ok   sync: a hidden copy (load, the Job sites switch, an older betaR’s change sent, a clash → romva.space’s, offline, a second computer); answers saved to the Profile’s Questions');
 
 // --- The Autofill's calls (bridge): the page's site, Save to profile.
 const bridge = await import('../apply/bridge.js');
@@ -433,16 +401,16 @@ const onJobvite = await asked('http://jobs.jobvite.com:1/jobvite/11');
 assert.equal(onJobvite.application_answers.site, 'jobvite');
 assert.deepEqual(onJobvite.application_answers.siteSet, ['questions.howDidYouHear']);
 assert.equal(onJobvite.application_answers.questions.howDidYouHear, 'Company website');
-assert.equal(onJobvite.application_answers.questions.defaultPassword, 'New!Pass-34');
+assert.equal(onJobvite.application_answers.questions.defaultPassword, 'Local!Pass-12');
 assert.ok(onJobvite.application_answers.siteQa.some((e) => e.id === 'u-jv1'));
 const elsewhere = await asked('https://acme.com/careers');
 assert.equal(elsewhere.application_answers.site, 'other');
 assert.equal(elsewhere.application_answers.questions.howDidYouHear, 'Jobright AI');
 const saveToProfile = { application_answers: { saved: [{ question: 'Can you start in two weeks?', answer: 'Yes' }, { question: 'An older one', answer: 'x' }] } };
 await bridge.handle({ url: 'https://local.test/api/profiles/prof-1', method: 'PATCH', body: JSON.stringify(saveToProfile) }, { url: 'https://job-boards.greenhouse.io/acme/jobs/1' });
-assert.ok(fake.shared.saved.some((s) => s.question === 'Can you start in two weeks?' && s.site === 'greenhouse'), 'Save to profile goes to romva.space, with the site');
-assert.ok(!fake.shared.saved.some((s) => s.question === 'An older one'), 'only the new one');
-console.log("ok   the Autofill's calls: each page gets its site's answers; Save to profile goes to romva.space");
+const toProfile = fake.shared.questionSaves.at(-1);
+assert.deepEqual([toProfile.site, toProfile.origin, toProfile.items.map((i) => i.question)], ['greenhouse', 'edited', ['Can you start in two weeks?']], 'Save to profile: the Profile’s Questions, with the site, only the new one');
+console.log("ok   the Autofill's calls: each page gets its site's answers; Save to profile goes to the Profile's Questions");
 
 // --- A Profile with nothing on romva.space: this Chrome's 1.2.0 Answers go up as version 1.
 fake.shared.version = 0;
@@ -473,11 +441,6 @@ assert.equal(copy.serverMissing, true);
 assert.equal(copy.error, '');
 const meanwhile = await defaults.answersForSite(P, 'other');
 assert.deepEqual([meanwhile.questions.desiredSalary, meanwhile.account.password], ['175000', 'Local!Pass-12'], "this Chrome's own answers meanwhile");
-const local = structuredClone((await defaults.view(P)).working);
-local.allSites.questions.noticePeriod = '4 weeks';
-copy = await defaults.save(P, { doc: local });
-assert.ok(copy.serverMissing && copy.pending, 'a save waits here');
-assert.equal((await defaults.answersForSite(P, 'other')).questions.noticePeriod, '4 weeks');
 fake.shared.missing = false;
 fake.close();
 console.log('ok   first answers: 1.2.0’s go up as version 1, unless another computer’s came first; an older romva.space: kept here');

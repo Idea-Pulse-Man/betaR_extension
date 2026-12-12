@@ -416,8 +416,8 @@
         </div>
         <div class="confirm-bar study-bar" id="studyBar" hidden>
           <span class="confirm-msg" id="studyMsg"></span>
-          <button type="button" class="mini-btn primary" id="studySite">This site</button>
-          <button type="button" class="mini-btn primary" id="studyAll">All sites</button>
+          <button type="button" class="mini-btn primary" id="studySite" hidden>This site</button>
+          <button type="button" class="mini-btn primary" id="studyAll">Save</button>
           <button type="button" class="mini-btn" id="studyCancel">Cancel</button>
         </div>
         <div class="confirm-bar" id="confirmBar" hidden>
@@ -3264,15 +3264,13 @@
       setStatus(`Study: pick or type the answer first for “${clip(missing[0].question, 60)}”${missing.length > 1 ? ` (and ${missing.length - 1} more)` : ""}.`);
       return;
     }
-    const where = await toBackground({ type: "study-where" }).catch(() => null);
-    state.studySite = where?.name || "this site";
-    $("studySite").textContent = `Only ${state.studySite}`;
-    $("studyMsg").textContent = `Study ${list.length} question${list.length === 1 ? "" : "s"}: betaR answers ${list.length === 1 ? "it" : "them"} this way from now on, for every bidder on the Profile.`;
+    // betaR 3.0.0: the Profile's own answers on romva.space (Edit Profile → Questions), every site.
+    $("studyMsg").textContent = `Study ${list.length} question${list.length === 1 ? "" : "s"}: saved as the Profile's answer${list.length === 1 ? "" : "s"} on romva.space (Edit Profile → Questions), so betaR answers ${list.length === 1 ? "it" : "them"} this way on every site, for every bidder on the Profile.`;
     $("studyBar").hidden = false;
   }
 
-  /** Keeps the ticked questions with their answers in the Q&A ('site': this job site, 'all': every site). */
-  async function studyChosen(scope) {
+  /** Saves the ticked questions with their answers as the Profile's own answers on romva.space (every site). */
+  async function studyChosen() {
     const ticked = state.questions.filter((question) => state.chosen.has(question.id) && studyableKind(question));
     // Technical questions are never kept (the user, 2026-12-01): ChatGPT answers them for each job.
     const list = ticked.filter((question) => !isTech(question));
@@ -3285,11 +3283,11 @@
     if (!list.length || state.studying) return;
     state.studying = true;
     renderAskBar();
-    const where = scope === "all" ? "all sites" : state.studySite || "this site";
-    setStatus(`Study: keeping ${list.length} question${list.length === 1 ? "" : "s"} for ${where}…`, true);
+    const where = "every site";
+    setStatus(`Study: saving ${list.length} answer${list.length === 1 ? "" : "s"} on the Profile's Questions…`, true);
     try {
-      const items = list.map((question) => ({ question: question.question, answer: studyAnswerOf(question), options: question.options || [] }));
-      const result = await toBackground({ type: "study-add", scope, items });
+      const items = list.map((question) => ({ question: question.question, answer: studyAnswerOf(question), options: question.options || [], element: question.element || "" }));
+      const result = await toBackground({ type: "study-add", items, job: state.source?.application?.company || "" });
       if (!result?.ok) throw new Error(result?.error || "betaR did not answer");
       // The answers this site gets now: used at once on this page and the next ones.
       const kept = state.source?.profile?.application_answers;
@@ -3298,6 +3296,7 @@
         if (Array.isArray(result.answers.siteQa)) kept.siteQa = result.answers.siteQa;
         if (Array.isArray(result.answers.siteSet)) kept.siteSet = result.answers.siteSet;
         if (Array.isArray(result.answers.saved)) kept.saved = result.answers.saved;
+        if (Array.isArray(result.answers.profileQa)) kept.profileQa = result.answers.profileQa;
       }
       for (const question of list) question.studied = result.where || where;
       // An answer picked or typed here (not on the page yet) goes onto the page now.
@@ -3305,9 +3304,11 @@
       if (toFill.size) await applyAnswers({ only: (question) => toFill.has(question.id), replace: true, quiet: true });
       for (const question of list) state.chosen.delete(question.id);
       renderList();
-      const how = result.saved === "sent" ? "saved on romva.space" : result.saved === "clash" ? "another bidder changed the answers too: choose on betaR's Defaults tab" : "kept in this Chrome, sent when romva.space answers";
+      const saved = Number(result.saved) || 0;
+      const fromProfile = (result.skipped || []).filter((item) => item.why === "from the Profile").length;
       const techNote = techSkipped ? ` ${techSkipped} technical question${techSkipped === 1 ? " was" : "s were"} not kept (ChatGPT answers those for each job).` : "";
-      setStatus(`Studied ${list.length} for ${result.where || where} (${how}). The next forms fill ${list.length === 1 ? "it" : "them"} by themselves.${techNote}`);
+      const profileNote = fromProfile ? ` ${fromProfile} come${fromProfile === 1 ? "s" : ""} from the Profile itself: change ${fromProfile === 1 ? "it" : "them"} on romva.space → Edit Profile.` : "";
+      setStatus(`Studied ${saved} of ${list.length}: saved on romva.space (Edit Profile → Questions) for every site. The next forms fill ${saved === 1 ? "it" : "them"} by themselves.${profileNote}${techNote}`);
     } catch (error) {
       setStatus(`Study failed: ${error?.message || error}`);
     } finally {
@@ -4212,7 +4213,7 @@
       return;
     }
     if (question.kind === "eeo" || question.kind === "agreement") {
-      setStatus(`“${clip(question.question, 70)}”: set this on the Defaults tab (EEO and agreements are never asked of ChatGPT).`);
+      setStatus(`“${clip(question.question, 70)}”: set this on romva.space → Edit Profile (EEO and agreements are never asked of ChatGPT).`);
       return;
     }
     if (!state.match?.ok) {
@@ -4897,8 +4898,7 @@
   });
   $("askChosen").addEventListener("click", () => void askChosen());
   $("studyChosen").addEventListener("click", () => void openStudy());
-  $("studySite").addEventListener("click", () => void studyChosen("site"));
-  $("studyAll").addEventListener("click", () => void studyChosen("all"));
+  $("studyAll").addEventListener("click", () => void studyChosen());
   $("studyCancel").addEventListener("click", () => {
     $("studyBar").hidden = true;
   });

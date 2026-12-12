@@ -184,7 +184,6 @@
     <button data-tab="resume" class="on">Resume</button>
     <button data-tab="manual">Manual apply</button>
     <button data-tab="auto">Auto apply</button>
-    <button data-tab="defaults">Defaults</button>
     <button data-tab="settings">Settings</button>
   </nav>
 
@@ -315,7 +314,7 @@
 
       <h3>Options</h3>
       <div class="options">
-        <label class="check" title="Only on the sites set to Auto-submit on the Defaults tab"><input type="checkbox" id="optSubmit" /> Submit by itself (sites on Auto-submit)</label>
+        <label class="check" title="Only on the sites set to Auto-submit on romva.space (Edit Profile → Job sites)"><input type="checkbox" id="optSubmit" /> Submit by itself (sites on Auto-submit)</label>
         <label>Applications per run <input type="number" id="optLimit" min="1" max="500" /></label>
         <label>Pause between jobs <input type="number" id="optPause" min="0" max="600" /> s</label>
         <label>Leave a job for you after <input type="number" id="optMinutes" min="2" max="60" /> min</label>
@@ -352,11 +351,6 @@
   </div>
   </div>
 
-  <!-- The Profile's shared answers for application forms (defaults-page.js) -->
-  <div id="tab-defaults" hidden>
-    <div id="defaultsPage"></div>
-  </div>
-
   <div id="tab-settings" hidden>
     <section class="card">
       <h3 style="margin-top:0">Settings</h3>
@@ -374,7 +368,7 @@
         </label>
       </div>
       <div class="muted small" style="margin-top:10px">The application forms' questions go to this AI, in a small window of its own (sign in to it in this Chrome first). The same prompt and the same filling for each.</div>
-      <div class="muted small" style="margin-top:10px">The token acts as one Profile on romva.space: its applications, Resumes and shared answers (Defaults). The Super Admin makes it on romva.space → Tokens.</div>
+      <div class="muted small" style="margin-top:10px">The token acts as one Profile on romva.space: its applications, Resumes and answers. The Super Admin makes it on romva.space → Tokens. The answers to forms' questions and each job site's Auto-submit / Dry run / Off are set on romva.space → Edit Profile → Questions and Job sites; betaR only keeps a hidden copy.</div>
       <div class="row" style="margin-top:14px;gap:10px;align-items:center;flex-wrap:wrap">
         <span>Profile questions: <span id="questionsLine" class="muted">…</span></span>
         <button id="questionsReload" title="Download this Profile's questions and answers from romva.space now (else betaR checks every hour)">Reload questions</button>
