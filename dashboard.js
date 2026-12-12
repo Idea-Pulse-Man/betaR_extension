@@ -874,7 +874,28 @@ $('token').addEventListener('change', async (event) => {
   await saveSettings({ token: event.target.value.trim() });
   await loadServer();
   void tokenChanged();
+  void reloadQuestions();
 });
+
+// betaR 2.9.1: the Profile's question list (romva.space Edit Profile → Questions): how many answers betaR
+// holds and when it last checked; "Reload questions" downloads it again now (else every hour).
+const atTime = (ms) => (ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never');
+function showQuestions(info) {
+  if (!info?.ok && !info?.checkedAt) {
+    $('questionsLine').textContent = info?.error || 'no Profile token yet';
+    return;
+  }
+  const parts = [`${info.answers} answer${info.answers === 1 ? '' : 's'}`, `${info.technical} technical (AI each job)`, `checked ${atTime(info.checkedAt)}`];
+  $('questionsLine').textContent = `${parts.join(' · ')}${info.error ? ` — ${info.error}` : ''}`;
+}
+async function reloadQuestions() {
+  $('questionsReload').disabled = true;
+  $('questionsLine').textContent = 'downloading…';
+  showQuestions(await send({ type: 'questions-refresh' }));
+  $('questionsReload').disabled = false;
+}
+$('questionsReload').addEventListener('click', () => void reloadQuestions());
+void send({ type: 'questions-summary' }).then(showQuestions);
 // The AI that answers the application forms' questions (apply/ai-answers.js reads settings.qaAi).
 $('qaAi').addEventListener('change', async (event) => {
   await saveSettings({ qaAi: event.target.value });

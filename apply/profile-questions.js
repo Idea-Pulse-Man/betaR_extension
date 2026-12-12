@@ -1,10 +1,13 @@
 /**
  * betaR 2.9.0 — the Profile's question list (QUESTION-GROUPS-PLAN.md, phase 1): every question Study
  * met, grouped on romva.space, with this Profile's answers (Edit Profile → Questions). Downloaded
- * with the Profile's token and kept only in betaR's own storage (never shown here, no file): on
- * start, and every few minutes when romva.space says its version changed. The form rules fill from
+ * with the Profile's token and kept only in betaR's own storage (never shown here, no file). The form rules fill from
  * it first (autofill/betar-rules.js, `profileQa`); a technical question is never on it (AI answers
  * it for each job from the Resume).
+ *
+ * When it is checked (the user, 2026-12-12: "1 hour track and manual track"): on start, every hour
+ * (only the version is asked; the list comes again only when it changed), and at once with the
+ * Settings tab's "Reload questions" button or a new token. Phase 2 adds the live socket.
  *
  *   storage.local `profileQuestions`: { [profileId]: { version, items: [{ question, answer, group }],
  *                                       technical: [question], loadedAt, checkedAt, error } }
@@ -13,8 +16,8 @@
 import { api, within } from './romva.js';
 
 const KEY = 'profileQuestions';
-/** How often the version is asked (the alarm, and a form older than this). */
-export const CHECK_MS = 3 * 60_000;
+/** How often the version is asked (the alarm, and a form older than this): every hour. */
+export const CHECK_MS = 60 * 60_000;
 
 const text = (value) => String(value ?? '').trim();
 
@@ -43,11 +46,12 @@ const cleanItems = (items) =>
  * Asks romva.space for this Profile's list: only its version when nothing changed (same: true),
  * else the whole list. Never throws: on a failure the copy here stays as it was.
  */
-export async function refresh(profileId) {
+export async function refresh(profileId, { force = false } = {}) {
   if (!profileId) return null;
   const copy = await readOne(profileId);
   try {
-    const query = copy.version && copy.loadedAt ? `?version=${encodeURIComponent(copy.version)}` : '';
+    // "Reload questions" (force): the whole list, whatever the version says.
+    const query = !force && copy.version && copy.loadedAt ? `?version=${encodeURIComponent(copy.version)}` : '';
     const result = await api(`/api/profiles/${encodeURIComponent(profileId)}/questions/betar${query}`);
     const now = Date.now();
     const next = result?.same
@@ -57,8 +61,9 @@ export async function refresh(profileId) {
     return next;
   } catch (error) {
     // An older romva.space (no question list yet: 404) or no connection: the copy here as it is.
-    await writeOne(profileId, { ...copy, checkedAt: Date.now(), error: String(error?.message || error).slice(0, 200) });
-    return copy;
+    const failed = { ...copy, checkedAt: Date.now(), error: String(error?.message || error).slice(0, 200) };
+    await writeOne(profileId, failed);
+    return failed;
   }
 }
 

@@ -272,6 +272,12 @@ try {
     return false;
   };
   await dashboard.bringToFront();
+  // betaR 2.9.1: Settings → "Reload questions" downloads the whole list again at once (else every hour).
+  const hitsBefore = fake.shared.questionHits;
+  await dashboard.evaluate(() => document.querySelector('.tabs [data-tab="settings"]').click());
+  await dashboard.evaluate(() => document.getElementById('questionsReload').click());
+  const questionsLine = () => dashboard.evaluate(() => document.getElementById('questionsLine')?.textContent ?? '');
+  check(await until(async () => /^1 answer · 0 technical/.test(await questionsLine())) && fake.shared.questionHits > hitsBefore, `Settings → Reload questions: ${await questionsLine()}`);
   await dashboard.evaluate(() => document.querySelector('.tabs [data-tab="defaults"]').click());
   check(await until(async () => /version 1\b/.test(await bar())), `the Defaults tab loaded version 1 (${(await bar()).split('\n')[0]})`);
   await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-common.png'), fullPage: true });

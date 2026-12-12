@@ -375,6 +375,11 @@
       </div>
       <div class="muted small" style="margin-top:10px">The application forms' questions go to this AI, in a small window of its own (sign in to it in this Chrome first). The same prompt and the same filling for each.</div>
       <div class="muted small" style="margin-top:10px">The token acts as one Profile on romva.space: its applications, Resumes and shared answers (Defaults). The Super Admin makes it on romva.space → Tokens.</div>
+      <div class="row" style="margin-top:14px;gap:10px;align-items:center;flex-wrap:wrap">
+        <span>Profile questions: <span id="questionsLine" class="muted">…</span></span>
+        <button id="questionsReload" title="Download this Profile's questions and answers from romva.space now (else betaR checks every hour)">Reload questions</button>
+      </div>
+      <div class="muted small" style="margin-top:6px">Set on romva.space → Edit Profile → Questions. betaR fills these answers first; it checks for changes when it starts and every hour.</div>
     </section>
   </div>
 </main>

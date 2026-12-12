@@ -178,6 +178,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }),
       );
     }
+    // Settings → "Reload questions": the Profile's whole question list again, now.
+    case 'questions-refresh':
+      return answer(
+        profileIdNow().then(async (id) => {
+          const copy = await profileQuestions.refresh(id, { force: true });
+          return { ok: !copy?.error, ...(await profileQuestions.summary(id)) };
+        }),
+      );
+    case 'questions-summary':
+      return answer(profileIdNow().then(async (id) => ({ ok: true, ...(await profileQuestions.summary(id)) })));
     case 'study-add': {
       const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
       const scope = message.scope === 'all' ? 'all' : 'site';
@@ -222,8 +232,8 @@ chrome.windows.onRemoved.addListener((windowId) => {
 
 const ALARM = 'betar-apply';
 const DEFAULTS_ALARM = 'betar-defaults';
-// betaR 2.9.0: the Profile's question list — its version asked every few minutes, the list
-// downloaded again only when it changed (and at once when betaR starts).
+// betaR 2.9.0: the Profile's question list — its version asked every hour, the list downloaded
+// again only when it changed (and at once when betaR starts, or with Settings → Reload questions).
 const QUESTIONS_ALARM = 'betar-questions';
 const refreshQuestions = () =>
   bridge
