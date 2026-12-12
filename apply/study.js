@@ -1,8 +1,11 @@
 /**
  * betaR — Study: the questions of a filled form page, as kept on romva.space
- * (POST /api/profiles/:id/apply-defaults/learned) for every job site whose
- * Study is not switched off: every question with its step, the answer betaR
- * gave and where it came from (2.6.0). And sharedAnswers: ChatGPT's answers
+ * (POST /api/profiles/:id/apply-defaults/learned) for every job site: every
+ * question with its step, the answer it got and where it came from (2.6.0);
+ * since 2.8.0 (the user, 2026-12-12: "save all questions and answers on
+ * supabase … every platform") whatever the site's Study switch says, technical
+ * questions with their answers, and again when you press Submit / Next with the
+ * answers the form holds then (yours too). And sharedAnswers: ChatGPT's answers
  * that are the same for every job, for the Q&A every site shares. Pure
  * functions: used by the runner and the tests.
  */
@@ -10,7 +13,7 @@
 import '../lib/tech-question.js';
 
 const text = (value) => String(value ?? '').trim();
-/** A technical question is never kept (the user, 2026-12-01): ChatGPT answers it for each job. */
+/** A technical question never goes into the Q&A (the user, 2026-12-01): ChatGPT answers it for each job. */
 export const isTechQuestion = (question) => Boolean(globalThis.BetarTech?.isTech?.(question));
 
 /** A short label that names one of the Profile's details. */
@@ -40,23 +43,23 @@ export function sourceWords(field) {
 /**
  * The page's questions to keep (the Autofill's fields(): { question, kind, element, options,
  * required, value, source, key, status }), as the server takes them: { question, element,
- * options, required, answer, source, step, stepTitle }. 80 at most.
+ * options, required, answer, source, step, stepTitle }. All of them (sent 80 a time: studyBatches).
  *
  * betaR 2.6.0 (the user, 2026-12-01: "save the step and questions … save all case of question if you
  * know"): every question of the page, with the answer betaR gave and where it came from — the
  * Profile's details, EEO and agreements too, so a site's whole form can be read step by step. Never a
- * password or an upload. A technical question is kept without its answer (ChatGPT answers it for each job).
+ * password or an upload. Since 2.8.0 a technical question keeps its answer too (the one for this job).
  */
 export function studyFields(fields, { step = 0, stepTitle = '' } = {}) {
   const out = [];
   const where = { step: Number.isInteger(step) && step > 0 && step <= 50 ? step : 0, stepTitle: text(stepTitle).slice(0, 120) };
   for (const field of Array.isArray(fields) ? fields : []) {
     const question = text(field?.question);
-    if (!question || out.length >= 80) continue;
+    if (!question || out.length >= 400) continue;
     if (['file', 'password'].includes(field.element) || /password/i.test(question)) continue;
     const tech = isTechQuestion({ question, kind: field.kind || 'question', element: field.element });
-    const failed = field.status === 'needs';
-    const value = failed || tech ? '' : field.value;
+    // An answer the form did not take counts as empty (at Submit / Next the form's own value is read).
+    const value = field.status === 'needs' ? '' : field.value;
     const answer = Array.isArray(value) ? value.map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 50) : text(value).slice(0, 4000);
     const empty = Array.isArray(answer) ? !answer.length : !answer;
     out.push({
@@ -65,10 +68,17 @@ export function studyFields(fields, { step = 0, stepTitle = '' } = {}) {
       options: (Array.isArray(field.options) ? field.options : []).map((item) => text(item).slice(0, 300)).filter(Boolean).slice(0, 60),
       required: Boolean(field.required),
       answer,
-      source: (tech ? 'Technical: ChatGPT each job' : empty ? 'Left empty' : sourceWords(field)).slice(0, 60),
+      source: (empty ? 'Left empty' : tech ? `${sourceWords(field)} · technical` : sourceWords(field)).slice(0, 60),
       ...where,
     });
   }
+  return out;
+}
+
+/** The kept questions in batches of 80 (what the server takes at once). */
+export function studyBatches(fields, size = 80) {
+  const out = [];
+  for (let i = 0; i < fields.length; i += size) out.push(fields.slice(i, i + size));
   return out;
 }
 

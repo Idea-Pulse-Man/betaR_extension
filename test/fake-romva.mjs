@@ -1061,12 +1061,10 @@ export function startFake() {
         return json(res, 200, { version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy });
       }
       if (path === '/api/profiles/prof-1/apply-defaults/history') return json(res, 200, shared.history);
-      // Study: the questions betaR met on a site's forms, kept while Study is on for the site.
+      // Study: the questions betaR met on a site's forms (every site).
       if (path === '/api/profiles/prof-1/apply-defaults/learned' && req.method === 'POST') {
         const input = readJson();
-        // As romva.space (2.6.0): on unless switched off; an older document (no studyDefault) is on everywhere.
-        const studyOn = shared.defaults?.studyDefault === 'on' ? shared.defaults?.sites?.[input.site]?.study !== false : true;
-        if (!studyOn) return json(res, 200, { study: false, learned: 0 });
+        // As romva.space (betaR 2.8.0): every site, whatever its Study switch says.
         const now = new Date().toISOString();
         let learned = 0;
         for (const field of input.fields || []) {

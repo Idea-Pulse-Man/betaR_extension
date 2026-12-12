@@ -26,6 +26,7 @@ import * as runner from './apply/runner.js';
 import * as defaults from './apply/defaults.js';
 import { note } from './apply/romva.js';
 import { siteForUrl, siteName } from './apply/site-forms.js';
+import { studyBatches, studyFields } from './apply/study.js';
 
 defaults.useComputerName(workerName);
 // The same name as the Resume maker's: romva.space sends a ChatGPT sign-out once for this computer, whichever saw it.
@@ -37,6 +38,9 @@ async function profileIdNow() {
   if (!owner?.id) throw new Error('No Romva token for a Profile: paste it under Settings.');
   return owner.id;
 }
+
+/** Study pages sent lately (betaR 2.8.0): tab, site, job and fields → when, so a page goes once. */
+const studySent = new Map();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
@@ -143,6 +147,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
       sendResponse({ ok: true, site: siteId, name: siteName(siteId) });
       return false;
+    }
+    // betaR 2.8.0 (the user, 2026-12-12: "save all questions and answers on supabase … every
+    // platform"): the page's questions with the answers the form holds as you press Submit / Next
+    // (yours too), from any application form, kept on romva.space for its site. The same page with
+    // the same answers twice in 30 minutes is sent once.
+    case 'study-page': {
+      // The page's own address (sent again from the next page after a Submit that left at once).
+      const siteId = siteForUrl(/^https?:\/\//i.test(String(message.url || '')) ? String(message.url) : String(sender?.url || sender?.tab?.url || ''));
+      const fields = studyFields(Array.isArray(message.fields) ? message.fields : [], { stepTitle: String(message.stepTitle || '') });
+      const job = String(message.job || '').trim().slice(0, 200);
+      const said = `${siteId}|${job}|${JSON.stringify(fields)}`;
+      const now = Date.now();
+      for (const [key, at] of studySent) if (now - at > 30 * 60_000) studySent.delete(key);
+      if (!fields.length || studySent.has(said)) {
+        sendResponse({ ok: true, learned: 0 });
+        return false;
+      }
+      studySent.set(said, now);
+      return answer(
+        profileIdNow().then(async (id) => {
+          let learned = 0;
+          for (const batch of studyBatches(fields)) learned += (await defaults.addLearned(id, { site: siteId, job, fields: batch }))?.learned || 0;
+          if (learned) void note(`Study: ${learned} question(s) from ${siteName(siteId)} kept as sent${job ? ` — ${job}` : ''}`);
+          return { ok: true, learned, site: siteId };
+        }).catch((error) => {
+          studySent.delete(said);
+          throw error;
+        }),
+      );
     }
     case 'study-add': {
       const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));

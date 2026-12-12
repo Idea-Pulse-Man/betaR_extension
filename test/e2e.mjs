@@ -112,9 +112,21 @@ try {
   await sleep(6000);
   check(!fake.submissions['/jobs/4/submit'], 'job 4 was not submitted by betaR (Apply button: you submit)');
   await jobPage.screenshot({ path: path.join(SHOTS, 'betar-job4-filled.png'), fullPage: true });
+  // betaR 2.8.0: you change an answer, then submit — Study keeps the page with your answer.
+  await jobPage.evaluate(() => {
+    const phone = document.querySelector('#phone');
+    phone.value = '6505550199';
+    phone.dispatchEvent(new Event('input', { bubbles: true }));
+    phone.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   await jobPage.click('button[type=submit]');
   for (let i = 0; i < 20 && [...fake.bids.values()].find((b) => b.number === 104).status !== 'Applied'; i++) await sleep(1000);
   check([...fake.bids.values()].find((b) => b.number === 104).status === 'Applied', 'job 4 became Applied after you submitted it');
+  const mine = () => fake.shared.learned.find((row) => /phone/i.test(row.question) && row.lastAnswer === '6505550199');
+  for (let i = 0; i < 10 && !mine(); i++) await sleep(500);
+  check(mine()?.lastSource === 'You', `Study at Submit kept your phone answer (${JSON.stringify(mine() ?? fake.shared.learned.filter((row) => /phone/i.test(row.question)))})`);
+  const auth4 = fake.shared.learned.find((row) => row.site === mine()?.site && /legally authorized/i.test(row.question));
+  check(auth4?.lastAnswer === 'Yes' && auth4?.lastSource !== 'You', `…and betaR's own answers with where they came from (${auth4?.lastAnswer}, ${auth4?.lastSource})`);
 
   const started = await dashboard.evaluate(() => chrome.runtime.sendMessage({ type: 'auto-start' }));
   check(started?.ok === true, `auto apply started (${JSON.stringify(started)})`);
@@ -213,7 +225,8 @@ try {
   // betaR 2.6.0: every question of the page (the Profile's details too), with its step; never the Resume upload.
   check(learned.some((row) => /first name/i.test(row.question)) && !learned.some((row) => /resume/i.test(row.question) && row.element === 'file'), `Study kept every question but the upload (${learned.map((row) => row.question).join(' | ')})`);
   check(learned.length > 0 && learned.every((row) => row.step >= 1), `each with its step (${[...new Set(learned.map((row) => `${row.step}${row.stepTitle ? ` ${row.stepTitle}` : ''}`))].join(', ')})`);
-  check(!fake.shared.learned.some((row) => row.site !== 'jobvite'), 'Study kept nothing from sites where it is switched off'); 
+  // betaR 2.8.0: every site's questions are kept, whatever its Study switch says.
+  check(new Set(fake.shared.learned.map((row) => row.site)).size >= 2, `Study kept questions from every site (${[...new Set(fake.shared.learned.map((row) => row.site))].join(', ')})`);
 
   // Job 12: Taleo in Dry run.
   check(status(112) === 'Draft' && !fake.submissions['/taleo/12/submit'], `job 12 (Taleo, Dry run) was not submitted — ${status(112)}`);
@@ -299,7 +312,7 @@ try {
     fake.shared.defaults.sites.taleo.autoSubmit === 'on' && fake.shared.defaults.sites.workday.answers['questions.howDidYouHear'] === 'Company Career Site',
     `Taleo on Auto-submit (${fake.shared.defaults.sites.taleo.autoSubmit}); Workday's own How did you hear (${fake.shared.defaults.sites.workday.answers['questions.howDidYouHear']})`,
   );
-  // Study: Jobvite's learned questions on its page; one added to its Q&A; Study enabled on Workday.
+  // Study: Jobvite's learned questions on its page; one added to its Q&A.
   await act('section', 'jobvite');
   check(
     await until(async () => /Learned on Jobvite \(\d+\)/.test(await dashboard.evaluate(() => document.querySelector('#defaultsPage .dcontent')?.innerText ?? ''))),
@@ -308,13 +321,11 @@ try {
   const felonyId = fake.shared.learned.find((row) => row.site === 'jobvite' && /felony/i.test(row.question))?.id;
   check(await act('adoptLearned', `jobvite|${felonyId}`), 'pressed Add to Q&A on the felony question');
   await dashboard.screenshot({ path: path.join(SHOTS, 'betar-defaults-learned.png'), fullPage: true });
-  await act('section', 'workday');
-  await act('study', 'workday');
   await act('save');
   check(await until(() => fake.shared.version === 8), `saved: version ${fake.shared.version}`);
   check(
-    fake.shared.defaults.sites.jobvite.qa?.some((e) => /felony/i.test(e.question) && e.answer === 'No') && fake.shared.defaults.sites.workday.study === true,
-    'the learned question is in Jobvite’s Q&A (No), and Study is on for Workday',
+    fake.shared.defaults.sites.jobvite.qa?.some((e) => /felony/i.test(e.question) && e.answer === 'No'),
+    'the learned question is in Jobvite’s Q&A (No)',
   );
   // A question for every site.
   await act('section', 'qa');

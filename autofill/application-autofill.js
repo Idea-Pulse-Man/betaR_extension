@@ -4960,6 +4960,107 @@
   });
   $("collapse").addEventListener("click", () => { $("body").hidden = !$("body").hidden; });
 
+  /**
+   * betaR 2.8.0 — Study at Submit / Next (the user, 2026-12-12: "save all questions and answers on
+   * supabase … I will bid, so you just save all the questions for every platform"): as a step of an
+   * application form is sent, every question on it goes to romva.space with the answer the form
+   * holds at that moment — yours when you typed or changed it, betaR's otherwise — on every site.
+   */
+  const STUDY_PRESS = /\b(submit|apply|next|continue|review|save|send|finish|complete|proceed|done)\b/i;
+  const STUDY_NOT = /\b(back|previous|prev|cancel|sign ?in|log ?in|sign ?up|register|create account|upload|attach|add( another| more)?|remove|delete|edit|search|filter|close|skip)\b/i;
+  const studySame = (a, b) => {
+    const norm = (value) => (Array.isArray(value) ? value.join(", ") : String(value ?? "")).trim().toLowerCase().replace(/\s+/g, " ");
+    const x = norm(a);
+    const y = norm(b);
+    return Boolean(x && y) && (x === y || x.includes(y) || y.includes(x));
+  };
+  function onStudyPress(event) {
+    // betaR's own clicks while it fills (Add another, a list's button…) are not a step sent; yours always are.
+    if (state.filling && !event.isTrusted) return;
+    const el = event.target?.closest?.("button, [role='button'], input[type='submit'], input[type='button'], a");
+    if (!el || host.contains(el)) return;
+    const words = String(el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").trim().slice(0, 80);
+    if (!words || !STUDY_PRESS.test(words) || STUDY_NOT.test(words)) return;
+    studyThisPage();
+  }
+  let studyAt = 0;
+  function onStudySubmit() {
+    if (!state.filling) studyThisPage();
+  }
+  function studyThisPage() {
+    if (retired || Date.now() - studyAt < 1500) return;
+    try {
+      const docs = collectDocuments();
+      if (!window.JobStrikeFormScan.looksLikeApplication(docs)) return;
+      const scanned = window.JobStrikeFormScan.scan({ docs, tag: false });
+      const asked = scanned.filter((question) => question.element !== "password" && question.element !== "file" && !/password/i.test(question.question || ""));
+      // A sign-in or new-account page (a password and little else) is not a form's step.
+      if (!asked.length || (asked.length < scanned.length && asked.length <= 3)) return;
+      studyAt = Date.now();
+      const mine = new Map(state.questions.map((question) => [String(question.question || "").trim().toLowerCase(), question]));
+      const fields = asked.slice(0, 400).map((question) => {
+        const text = String(question.question || "").trim();
+        const ours = mine.get(text.toLowerCase());
+        const given = ours ? answerFor(ours) : null;
+        const live = String(question.currentValue ?? "").trim().slice(0, 4000);
+        const theirs = given ? (Array.isArray(given.value) ? given.value.map(String) : String(given.value ?? "")) : "";
+        const kept = given && studySame(theirs, live);
+        return {
+          question: text.slice(0, 600),
+          kind: String(question.kind || ""),
+          element: String(question.element || ""),
+          options: (question.options || []).slice(0, 60).map((option) => String(option).slice(0, 300)),
+          required: Boolean(question.required),
+          // What the form holds now; a choice list betaR filled keeps betaR's words for it.
+          value: kept ? theirs : live,
+          source: kept ? String(given.source || "") : live ? "you" : "",
+          key: kept ? String(state.profileAnswers?.[ours.id]?.key || "") : "",
+          status: "",
+        };
+      });
+      const app = state.match?.application;
+      const job = [app?.company, app?.jobTitle].filter(Boolean).join(" — ") || String(document.title || location.hostname).trim();
+      const stepTitle = window.JobStrikeFormScan.workdayStepLabel?.(document) || "";
+      sendStudy({ fields, job: job.slice(0, 200), stepTitle: String(stepTitle).slice(0, 120), url: location.href, at: Date.now() });
+    } catch (_error) {
+      /* Study never stands in the way of sending the form. */
+    }
+  }
+
+  /**
+   * A Submit that leaves the page at once can take the message with it: the page is kept in this
+   * tab's sessionStorage first and sent again from the next page of the same site (the background
+   * keeps one of the two). Gone once betaR answers.
+   */
+  const STUDY_PENDING = "betar-study-pending";
+  function sendStudy(payload) {
+    const saved = JSON.stringify(payload);
+    try {
+      sessionStorage.setItem(STUDY_PENDING, saved);
+    } catch (_error) {
+      /* storage blocked: sent once */
+    }
+    void toBackground({ type: "study-page", ...payload })
+      .then(() => {
+        try {
+          if (sessionStorage.getItem(STUDY_PENDING) === saved) sessionStorage.removeItem(STUDY_PENDING);
+        } catch (_error) {
+          /* nothing kept */
+        }
+      })
+      .catch(() => undefined);
+  }
+  function resendStudy() {
+    let payload = null;
+    try {
+      payload = JSON.parse(sessionStorage.getItem(STUDY_PENDING) || "null");
+      sessionStorage.removeItem(STUDY_PENDING);
+    } catch (_error) {
+      return;
+    }
+    if (payload && Array.isArray(payload.fields) && Date.now() - Number(payload.at || 0) < 10 * 60_000) sendStudy(payload);
+  }
+
   const watchedDocs = new WeakSet();
   function watchDocuments() {
     for (const doc of collectDocuments()) {
@@ -4971,6 +5072,8 @@
         observer.observe(doc.documentElement, { childList: true, subtree: true });
         observers.push(observer);
       }
+      doc.addEventListener("click", onStudyPress, true);
+      doc.addEventListener("submit", onStudySubmit, true);
       doc.addEventListener("focusin", (event) => {
         const id = event.target?.getAttribute?.("data-betar-q");
         // Filling focuses each field: that isn't you choosing a question.
@@ -5243,6 +5346,7 @@
   placeDialog(null);
   ensureMounted();
   watchDocuments();
+  resendStudy();
   window.addEventListener("pageshow", () => {
     ensureMounted();
     scheduleLauncherCheck();

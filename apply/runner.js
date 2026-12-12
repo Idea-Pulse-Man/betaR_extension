@@ -34,7 +34,7 @@ import { bidFor, dataFor, dropData, markApplied, markExpired, numberFor, onAppli
 import { answersFor } from './answers.js';
 import * as defaults from './defaults.js';
 import { siteForUrl, siteName } from './site-forms.js';
-import { sharedAnswers, studyFields } from './study.js';
+import { sharedAnswers, studyBatches, studyFields } from './study.js';
 import { pinOf, setPin } from './pins.js';
 
 const TICK_MS = 2500;
@@ -262,8 +262,8 @@ function stepTitleOnPage() {
 }
 
 /**
- * Study: a filled page's questions go to romva.space, once per page, for every site whose Study
- * is not switched off (betaR 2.6.0, the user 2026-12-01: "save the step and questions … all case
+ * Study: a filled page's questions go to romva.space, once per page, for every site (betaR 2.8.0:
+ * whatever the site's Study switch says; the user 2026-12-12 "save all questions … every platform") (betaR 2.6.0, the user 2026-12-01: "save the step and questions … all case
  * of question if you know"): every question with the step it is on (1, 2, 3… in the order this
  * application met its pages, and the step's title), the answer betaR gave and where it came from.
  * And ChatGPT's answers that are the same for every job go into the Q&A every site shares
@@ -288,15 +288,13 @@ async function studyPage(job, siteId, fingerprint) {
       })
       .catch(() => undefined);
   }
-  if (!(await defaults.studyFor(owner.id, siteId).catch(() => true))) return;
   const fields = studyFields(raw, { step, stepTitle });
   if (!fields.length) return;
-  void defaults
-    .addLearned(owner.id, { site: siteId, job: label(job), fields })
-    .then((result) => {
-      if (result?.learned) void note(`Study: ${result.learned} question(s) from ${siteName(siteId)} kept (step ${step}${stepTitle ? `, ${stepTitle}` : ''}) — ${label(job)}`);
-    })
-    .catch(() => undefined);
+  void (async () => {
+    let learned = 0;
+    for (const batch of studyBatches(fields)) learned += (await defaults.addLearned(owner.id, { site: siteId, job: label(job), fields: batch }))?.learned || 0;
+    if (learned) void note(`Study: ${learned} question(s) from ${siteName(siteId)} kept (step ${step}${stepTitle ? `, ${stepTitle}` : ''}) — ${label(job)}`);
+  })().catch(() => undefined);
 }
 
 /** A site's switch on the Defaults tab ('on', 'dry', 'off'). */

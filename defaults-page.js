@@ -313,7 +313,6 @@ async function loadLearned(siteId) {
 }
 
 function learnedCard(site) {
-  const study = S.doc.sites[site.id].study === true;
   const state = S.learned[site.id];
   if (!state || (state.loading && !state.rows)) {
     if (!state) void loadLearned(site.id);
@@ -339,16 +338,13 @@ function learnedCard(site) {
       return header + row(`${esc(item.question)}${item.dismissed ? ' <span class="muted">(dismissed)</span>' : ''}`, value, side, esc(meta));
     })
     .join('');
-  const note = study
-    ? 'Study is on (unless you switch it off): every question betaR meets on this site’s forms is kept here, step by step, with the answer it gave. Add one to the Q&A to set its answer.'
-    : all.length
-      ? 'Study is off for this site: what it learned before stays here.'
-      : `Study is off: press “Enable study” above (then Save) to collect ${site.name}’s questions.`;
+  // betaR 2.8.0 (the user, 2026-12-12): Study keeps every site's questions, no switch.
+  const note = 'Every question of this site’s forms is kept here (on romva.space), step by step, with the answers it got — yours too, as you press Submit or Next. Add one to the Q&A to set its answer.';
   const more = dismissedCount ? `<div class="dnote">${button(S.showDismissed[site.id] ? 'Hide dismissed' : `Show dismissed (${dismissedCount})`, 'toggleDismissed', site.id, 'link')}</div>` : '';
   return card(
     `Learned on ${site.name}${all.length ? ` (${all.length - dismissedCount})` : ''}`,
     note,
-    `${rows || `<div class="muted small dnote">${study ? 'Nothing yet: the next application on this site adds its questions.' : 'Nothing learned yet.'}</div>`}${more}`,
+    `${rows || '<div class="muted small dnote">Nothing yet: the next application on this site adds its questions.</div>'}${more}`,
   );
 }
 
@@ -404,8 +400,8 @@ function menu() {
     <h4>From the Profile</h4>${item('personal', 'Personal info', missing ? 'warn' : 'ok', missing ? `${missing} missing` : '')}
     <h4>All sites</h4>${item('common', 'Common answers', 'ok')}${item('qa', 'Questions & answers', 'ok', String(S.doc.qa.length))}
     <h4>Job sites</h4>${SITES.map((site) => {
-      const { autoSubmit: mode, study } = S.doc.sites[site.id];
-      return item(site.id, site.name, modeDot(mode), [mode === 'on' ? '' : MODE_WORDS[mode].toLowerCase(), study ? 'study' : ''].filter(Boolean).join(' · '));
+      const { autoSubmit: mode } = S.doc.sites[site.id];
+      return item(site.id, site.name, modeDot(mode), mode === 'on' ? '' : MODE_WORDS[mode].toLowerCase());
     }).join('')}
     <h4>Shared</h4>${item('saved', 'Saved answers', 'busy', String(S.view?.saved?.length ?? 0))}${item('history', 'History', 'busy', S.view?.version ? `v${S.view.version}` : '')}
     <div class="legend muted"><span><span class="dot ok"></span> Auto-submit</span><span><span class="dot warn"></span> Dry run: filled, left for you</span><span><span class="dot"></span> Off: left for you</span></div>
@@ -502,16 +498,15 @@ function header() {
     const mode = S.doc.sites[site.id].autoSubmit;
     title = `${site.name}: default form`;
     note = site.note;
-    const study = S.doc.sites[site.id].study === true;
     extra = `<div class="switch" role="group" aria-label="Auto-submit on ${esc(site.name)}">${['on', 'dry', 'off']
       .map((value) => `<button class="${mode === value ? `on ${value}` : ''}" data-act="mode" data-arg="${esc(site.id)}|${value}" aria-pressed="${mode === value}">${MODE_WORDS[value]}</button>`)
-      .join('')}</div><button class="${study ? 'study-on' : ''}" data-act="study" data-arg="${esc(site.id)}" aria-pressed="${study}" title="Study: auto apply keeps the questions it meets on this site's forms, as possible Q&A">${study ? 'Disable study' : 'Enable study'}</button>`;
+      .join('')}</div>`;
     const words = {
       on: 'Auto apply fills each page and submits by itself.',
       dry: 'Auto apply fills each page, then leaves the application for you at the final Submit, with a report of what went in each field (Needs you). Switch to Auto-submit once its dry runs are right.',
       off: 'Auto apply leaves these applications for you without filling them.',
     }[mode];
-    note = `${site.note}. ${words}${study ? ' Study is on: its forms’ questions are kept below (Learned).' : ''}`;
+    note = `${site.note}. ${words} Study keeps its forms’ questions below (Learned).`;
   } else if (section === 'saved') {
     title = 'Saved answers';
     note = 'Shared by every bidder on this Profile.';
@@ -695,10 +690,6 @@ const ACTIONS = {
   mode: (arg) => {
     const [siteId, value] = arg.split('|');
     S.doc.sites[siteId].autoSubmit = value;
-    render();
-  },
-  study: (siteId) => {
-    S.doc.sites[siteId].study = S.doc.sites[siteId].study !== true;
     render();
   },
   adoptLearned: (arg) => {

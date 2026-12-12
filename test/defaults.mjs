@@ -182,7 +182,12 @@ assert.deepEqual([kept[0].answer, kept[0].source, kept[2].answer, kept[3].source
 assert.deepEqual([kept[5].source, kept[6].source, kept[7].answer, kept[7].source, kept[8].source], ['Q&A (betaR rule)', 'ChatGPT', '', 'Left empty', 'Left empty'], 'an answer the form did not take counts as empty');
 assert.equal(studyFields(page)[0].step, 0, 'no step given: 0');
 assert.equal(sourceWords({ from: 'application' }), 'Each application');
-assert.equal(studyFields(Array.from({ length: 120 }, (_, i) => ({ question: `Question number ${i}?`, kind: 'question', element: 'text', value: 'x', source: 'chatgpt' }))).length, 80);
+{
+  const many = studyFields(Array.from({ length: 120 }, (_, i) => ({ question: `Question number ${i}?`, kind: 'question', element: 'text', value: 'x', source: 'chatgpt' })));
+  assert.equal(many.length, 120, 'every question kept (2.8.0)');
+  const { studyBatches } = await import('../apply/study.js');
+  assert.deepEqual(studyBatches(many).map((batch) => batch.length), [80, 40], 'sent 80 a time');
+}
 console.log('ok   Study: every question of the page with its step, the answer and where it came from');
 
 // --- The rules with the Q&A and a site's own answers
@@ -254,7 +259,7 @@ assert.equal(ask({ question: 'Do you have a passport?', ...yn }, ps).value, 'Yes
 // A technical question never takes a saved answer (the user, 2026-12-01): ChatGPT answers it for each job.
 assert.equal(ask({ question: 'How many years of Python experience do you have?', element: 'text' }, ps), null, 'a saved technical answer is not used');
 assert.equal(ask({ question: 'How many years of Python experience do you have with Django in production?', element: 'text' }, ps), null, 'a saved answer only for the same question');
-assert.deepEqual(studyFields([{ question: 'How many years of Python experience do you have?', kind: 'question', element: 'text', value: '6', source: 'you' }]).map((f) => [f.answer, f.source]), [['', 'Technical: ChatGPT each job']], 'a technical question is kept without its answer');
+assert.deepEqual(studyFields([{ question: 'How many years of Python experience do you have?', kind: 'question', element: 'text', value: '6', source: 'you' }]).map((f) => [f.answer, f.source]), [['6', 'You · technical']], 'a technical question is kept with its answer (2.8.0)');
 assert.equal(studyFields([{ question: 'Do you have a passport?', kind: 'question', element: 'radio group', value: 'Yes', source: 'you' }]).length, 1);
 // betaR 2.6.0: ChatGPT's answers the same for every job go into the Q&A every site shares, once.
 {
@@ -328,10 +333,9 @@ assert.equal(copy.profileInfo.city, 'Millbrae');
 const forJobvite = await defaults.answersForSite(P, 'jobvite');
 assert.deepEqual([forJobvite.questions.howDidYouHear, forJobvite.account.password, forJobvite.saved[0].answer], ['Company website', 'Local!Pass-12', 'Yes']);
 assert.deepEqual([await defaults.autoSubmitFor(P, 'taleo'), await defaults.autoSubmitFor(P, 'other'), await defaults.autoSubmitFor(P, 'greenhouse')], ['dry', 'on', 'dry']);
-// Study: switched off everywhere but Jobvite here; what is sent for another site is not kept.
-assert.deepEqual([await defaults.studyFor(P, 'jobvite'), await defaults.studyFor(P, 'workday')], [true, false]);
+// Study (betaR 2.8.0): every site's questions are kept, even where the old switch says off.
 assert.deepEqual(await defaults.addLearned(P, { site: 'jobvite', job: 'Wayne — Frontend', fields: kept }), { study: true, learned: 9 });
-assert.deepEqual(await defaults.addLearned(P, { site: 'workday', job: 'Acme', fields: kept }), { study: false, learned: 0 });
+assert.deepEqual(await defaults.addLearned(P, { site: 'workday', job: 'Acme', fields: kept }), { study: true, learned: 9 });
 const learnedRows = await defaults.learned(P, 'jobvite');
 assert.equal(learnedRows.length, 9);
 assert.deepEqual([learnedRows[0].step, learnedRows[0].stepTitle], [2, 'My Information'], 'kept with its step');
@@ -339,7 +343,7 @@ assert.equal(learnedRows.find((row) => /license/.test(row.question)).lastAnswer,
 const dismissedRow = await defaults.setLearnedDismissed(P, learnedRows[8].id, true);
 assert.equal(dismissedRow.dismissed, true);
 await defaults.deleteLearned(P, learnedRows[8].id);
-assert.equal((await defaults.learned(P)).length, 8);
+assert.equal((await defaults.learned(P)).length, 17, 'Jobvite 8 + Workday 9');
 // Save: version 2.
 const v1 = (await defaults.view(P)).working;
 const v2 = structuredClone(v1);
