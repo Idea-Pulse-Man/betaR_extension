@@ -143,6 +143,52 @@
     return false;
   }
 
+  /** "Where are you located?", "Your location", "Where do you live?": where the applicant is (not relocation, an office). */
+  function whereLocated(q) {
+    return (
+      /where are you (currently |presently )?(located|based|living|residing)\b|where do you (currently |presently )?(live|reside)\b|^(your |current |present )?(location|home location|location of residence|place of residence)\b|what is your (current |present )?location\b|which (of (these|the following) )?(locations?|regions?|areas?|cities|countries) (are|do) you (currently )?(in|located|based|live|reside)\b/.test(q) &&
+      !/relocat|willing|\boffice\b|on[- ]?site|hybrid|in[- ]person|commut|prefer|open to|\bhire\b|hiring/.test(q)
+    );
+  }
+
+  /**
+   * The applicant's own place among a list's choices (the user 2026-12-17): a US remote choice first ("US Remote",
+   * "Remote - United States", "Remote (California)"), then their city, their metro area ("Mountain View, California"
+   * for a Bay Area city), their state, a North America / Americas remote, the United States, North America / the
+   * Americas, and last a bare "Remote".
+   * Null when the list has none of these (a list of other countries' cities).
+   */
+  function homePlaceOption(options, profile) {
+    const city = norm(profile?.city);
+    const code = homeStateCode(profile).toLowerCase();
+    const stateName = Object.keys(STATES).find((name) => STATES[name].toLowerCase() === code) || '';
+    const bay = Boolean(city && BAY_AREA.test(city));
+    const plain = (option) => ` ${norm(option).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim()} `;
+    const parts = (option) => norm(option).split(/\s*[,()/|•·–—-]\s*/).map((s) => s.trim()).filter(Boolean);
+    const US = /\b(us|usa|u\.s\.a?\.?|united states( of america)?|america)\b/;
+    const notUs = /\b(outside|non|except|excluding|other than)\b/;
+    const inState = (raw, o) => Boolean((stateName && new RegExp(`\\b${stateName}\\b`).test(o)) || (code && parts(raw).slice(1).includes(code)) || (code && o.trim() === code));
+    const inCity = (o) => Boolean(city && new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(o));
+    const inBay = (raw, o) => bay && (parts(raw).some((part) => BAY_AREA.test(part)) || /\b(san francisco|sf|bay area|silicon valley)\b/.test(o));
+    const remote = (o) => /\bremote\b/.test(o);
+    const tests = [
+      (raw, o) => remote(o) && US.test(o) && !/\bamericas\b|north america|latin|south america/.test(o) && !notUs.test(o),
+      (raw, o) => remote(o) && (inState(raw, o) || inCity(o) || inBay(raw, o)) && !notUs.test(o),
+      (raw, o) => inCity(o),
+      (raw, o) => inBay(raw, o),
+      (raw, o) => inState(raw, o),
+      (raw, o) => remote(o) && /\b(north america|americas)\b/.test(o) && !notUs.test(o),
+      (raw, o) => /^ (united states( of america)?|usa|us|u\.s\.a?\.?) $/.test(o) || (US.test(o) && !/\bamericas\b|north america|latin|south america/.test(o) && !notUs.test(o) && !remote(o)),
+      (raw, o) => /^ (north america|the americas|americas) $/.test(o),
+      (raw, o) => /^ (fully )?remote( anywhere| worldwide| global(ly)?)? $|^ anywhere( remote)? $/.test(o),
+    ];
+    for (const test of tests) {
+      const hit = options.find((option) => test(String(option), plain(option)));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   /**
    * The U.S. states a question names, as two-letter codes: full names ("Arizona, California") and lists of
    * codes ("AZ, CA, CO … WA or WV"). A lone two-letter word ("in", "or", "me") is not a state: codes count only
@@ -645,6 +691,13 @@
     // Travel for work (any %).
     if (/\btravel(l?ing|l?ed)?\b/.test(q) && /(willing|able|open|comfortable|ok|okay|available|travel (up to|requirement|is required|of up to)|\d+ ?%|percent|of the time|customer sites|client sites)/.test(q) && !/travel (time|distance) to|commut/.test(q) && ctx.yesNoLike) {
       return answer('No', 'travel', ['No, I am not able to travel', 'No, I am not', 'No, I cannot']);
+    }
+    // "Where are you located?" as a list of places (radio buttons US Remote / Mountain View, California / India
+    // Remote / Bengaluru, India / London, United Kingdom / Australia / Sydney, the user 2026-12-17: "you must select
+    // US Remote or California (US remote prefer)"): the place choice that is the applicant's, never ChatGPT's guess.
+    if (choice && !ctx.yesNoLike && options.length >= 2 && whereLocated(q)) {
+      const place = homePlaceOption(options, profile);
+      if (place) return answer(place, 'homeLocation');
     }
     // The country you live / will work in: the Profile's (United States).
     // Never a yes / no question whose list isn't read yet ("Are you legally authorized to work in the country where

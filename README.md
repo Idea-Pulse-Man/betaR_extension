@@ -379,6 +379,12 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 3.1.1 (2026-12-17, "Where are you located?"): a list of places (radio
+  buttons US Remote / Mountain View, California / India Remote / Bengaluru,
+  India / London / Australia / Sydney) gets **US Remote**; without one, the
+  Profile's city, a Bay Area place, then California, then the United States.
+  Never another country's place; no such choice → the old way (Profile place,
+  else ChatGPT). Not for relocation or office questions. test/unit.mjs.
 - 3.1.0 (2026-12-16, JobDiva): auto apply and Apply press the job post's
   **Apply Now**, then **Quick Apply (No Account)** in the pop-up "How would you
   like to apply?", then fill the form and (auto apply, Other sites on
