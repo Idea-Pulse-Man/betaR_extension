@@ -1,7 +1,9 @@
 /**
- * betaR on a JobDiva Quick Apply (No Account) form (the user, 2026-12-10): the phone box has its own flag and
- * "+1" in front of it, so the number goes in without "+1" (it showed "+1 +1 (213) 555-0100"); the consent tick
- * box at the end ("By proceeding, you acknowledge and consent …") is ticked. Nothing is submitted.
+ * betaR on a JobDiva job (the user, 2026-12-10 and 12-16): the job post's "Apply Now" is pressed, then
+ * "Quick Apply (No Account)" in its pop-up (never Sign Into My Account / Create an Account + Apply). On the
+ * form, the phone box has its own flag and "+1" in front of it, so the number goes in without "+1" (it
+ * showed "+1 +1 (213) 555-0100"); the consent tick box ("By proceeding, you acknowledge and consent …") is
+ * ticked. Nothing is submitted.
  *
  *   node test/jobdiva.mjs            (CHROME=…\chrome.exe and PUPPETEER_CORE=… to override)
  */
@@ -64,6 +66,8 @@ try {
         phone: document.getElementById('jd-phone')?.value || '',
         consent: Boolean(document.getElementById('jd-consent')?.checked),
         sent: /Thank you for applying/.test(document.body.innerText),
+        quick: window.__jdQuick || 0,
+        wrong: window.__jdWrong || '',
       }))
       .catch(() => ({}));
   let got = {};
@@ -76,6 +80,7 @@ try {
   got = await read();
   console.log(JSON.stringify(got));
   await job.screenshot({ path: path.join(SHOTS, 'betar-jobdiva-filled.png'), fullPage: true });
+  check(got.quick === 1 && !got.wrong, `"Apply Now", then "Quick Apply (No Account)" pressed (quick ${got.quick}, wrong choice: ${got.wrong || 'none'})`);
   check(got.first === 'Jordan' && /@/.test(got.email), `name and email (${got.first}, ${got.email})`);
   check(got.phone.replace(/\D/g, '') === '2135550100' && !/\+/.test(got.phone), `the phone without +1: the box has its own +1 (${got.phone})`);
   check(got.consent, 'the "By proceeding, you acknowledge and consent" box ticked');

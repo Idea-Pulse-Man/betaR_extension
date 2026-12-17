@@ -716,6 +716,8 @@ async function tickJob(job) {
     job.lastUrl = probe.url;
     job.pageAt = Date.now();
     job.applyPresses = 0;
+    job.applySame = 0;
+    job.applyLabel = '';
   }
 
   if (probe.sent) {
@@ -827,9 +829,13 @@ async function tickJob(job) {
       await runAutofill(job.tabId);
       return;
     }
-    // No form on this page: a job post's Apply button, if it has one.
-    if (probe.apply && job.applyPresses < 2 && Date.now() - job.applyAt > 8000) {
+    // No form on this page: a job post's Apply button, if it has one. A new button after it (JobDiva:
+    // "Apply Now", then "Quick Apply (No Account)" in its pop-up) is pressed soon; the same one twice at most.
+    const sameButton = probe.apply === job.applyLabel;
+    if (probe.apply && job.applyPresses < 4 && (!sameButton || (job.applySame ?? 0) < 2) && Date.now() - job.applyAt > (sameButton ? 8000 : 2500)) {
       job.applyPresses += 1;
+      job.applySame = sameButton ? (job.applySame ?? 0) + 1 : 1;
+      job.applyLabel = probe.apply;
       job.applyAt = Date.now();
       setStep(job, `Pressed “${probe.apply}”`);
       await press(job.tabId, 'apply');

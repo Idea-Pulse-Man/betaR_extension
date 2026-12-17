@@ -810,10 +810,26 @@ ${next('Save and Continue')}`,
  * box has its own flag + "+1" in front of it, and a styled tick box at the end ("By proceeding, you
  * acknowledge and consent to … collecting and processing your personal data …") must be ticked. Used by
  * test/jobdiva.mjs.
+ *
+ * The page opens as the job post (the user, 2026-12-16): "Apply Now" opens a pop-up "How would you like
+ * to apply?" with Sign Into My Account / Create an Account + Apply / Quick Apply (No Account) / Cancel.
+ * Only Quick Apply shows the form; the other two write window.__jdWrong.
  */
 export const JOBDIVA_PAGE = page(
   'Senior Data Scientist - Akraya',
-  `<h1>Senior Data Scientist, Product Analytics and Partnerships : 26-03616</h1>
+  `<header><a href="#">Search Jobs</a> <a href="#" onclick="window.__jdWrong='header sign in'">Sign In</a> <a href="#">Register With Us</a></header>
+<h1>Senior Data Scientist, Product Analytics and Partnerships : 26-03616</h1>
+<p>Herndon, VA · Remote · Contract</p>
+<button id="jd-apply" type="button" class="btn btn-primary"><span>✓</span> Apply Now</button>
+<h2>Job Description</h2><p>Architect, build and provision cloud infrastructure.</p>
+<div id="jd-choose" class="modal" role="dialog" hidden><p><b>You're almost there!</b><br>How would you like to apply?</p>
+  <button type="button" class="btn" onclick="window.__jdWrong='Sign Into My Account'">Sign Into My Account</button>
+  <button type="button" class="btn" onclick="window.__jdWrong='Create an Account + Apply'">Create an Account + Apply</button>
+  <button type="button" class="btn" id="jd-quick">Quick Apply (No Account)</button>
+  <button type="button" class="btn" onclick="document.getElementById('jd-choose').hidden=true">Cancel</button>
+</div>
+<template id="jd-form">
+<h2>My Application</h2>
 <style>.tel{display:flex;align-items:center;gap:8px;border:1px solid #888;width:420px;padding:2px 6px}.tel input{border:0;margin:0}.cc{display:flex;gap:4px;align-items:center;cursor:pointer}.box{display:flex;gap:10px;margin-top:18px;max-width:600px}.box input{position:absolute;opacity:0;width:1px;height:1px}.mark{width:18px;height:18px;border:2px solid #e8623a;flex:none}.box input:checked+.mark{background:#e8623a}</style>
 <form action="/jobdiva/14/submit" method="post">
   <label for="jd-first">First Name *</label><input id="jd-first" name="first" required>
@@ -823,8 +839,19 @@ export const JOBDIVA_PAGE = page(
     <div class="tel"><div class="cc" role="button" aria-haspopup="listbox"><span class="fi">🇺🇸</span><span>˅</span><span class="dial">+1</span></div><input id="jd-phone" name="phone" type="tel" placeholder="(201) 555-0123"></div>
   </div>
   <label class="box"><input id="jd-consent" type="checkbox" name="consent" required><span class="mark"></span><span>By proceeding, you acknowledge and consent to Akraya Inc. collecting and processing your personal data solely for recruitment purposes. We are committed to protecting your information and handle it securely in full compliance with privacy laws. <a href="#">Read More</a></span></label>
-  <button type="submit">Submit</button>
-</form>`,
+  <label for="jd-resume">Upload Your Resume *</label><input id="jd-resume" name="resume" type="file" required>
+  <button type="button">Cancel</button> <button type="submit">Submit Application</button>
+</form>
+</template>
+<script>
+document.getElementById('jd-apply').addEventListener('click', () => { document.getElementById('jd-choose').hidden = false; });
+document.getElementById('jd-quick').addEventListener('click', () => {
+  document.getElementById('jd-choose').hidden = true;
+  document.getElementById('jd-apply').hidden = true;
+  document.body.appendChild(document.getElementById('jd-form').content.cloneNode(true));
+  window.__jdQuick = (window.__jdQuick || 0) + 1;
+});
+</script>`,
 );
 
 /**
