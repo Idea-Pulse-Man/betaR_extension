@@ -379,6 +379,16 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 3.2.0 (2026-12-17, search lists typed slowly): a "Start typing…" list
+  (location, school, state…) is typed **one key at a time, 0.3 s apart**, and
+  the list the site shows after each key is read; as soon as it holds the
+  answer, that choice is picked ("C" already shows "California, USA"). The
+  first 16 keys go slowly, the rest quickly; Workday pickers still search on
+  Enter. A **Location** box whose grey help line asks for the US state
+  ("Please confirm the US state you are based", Ashby) gets the Profile's
+  state (California / CA), not the city. Help lines under a field are now
+  kept for every field (the scan read them, then dropped them), so the rules
+  and ChatGPT see them too. `node test/closed.mjs` (/state/23).
 - 3.1.1 (2026-12-17, "Where are you located?"): a list of places (radio
   buttons US Remote / Mountain View, California / India Remote / Bengaluru,
   India / London / Australia / Sydney) gets **US Remote**; without one, the

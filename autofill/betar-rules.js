@@ -321,6 +321,14 @@
     if (element === 'dropdown' && !onWorkday() && !yesNoList && ((/phone|mobile|\bcell\b|dial(ing)? code|calling code/.test(q) && !/type|device|extension|e-?mail|consent|\bsms\b|text message|\bagree\b|by selecting/.test(q) && q.length <= 80) || dialCodes(options))) {
       return answer('United States +1', 'phoneCountry', DIAL_US);
     }
+    // A "Location" box whose help asks for the US state (Ashby, the user 2026-12-17: "Location — Please confirm
+    // the US state you are based", a "Start typing…" list showing "California, USA"): the state, not the city.
+    const helpWords = `${norm(question.help)} ${norm(question.placeholder)}`;
+    const homeState = Object.keys(STATES).find((key) => STATES[key] === homeStateCode(profile));
+    if (/^(your |current )?location\b|where are you (currently )?(located|based)/.test(q) && /\bstate\b/.test(helpWords) && !/\bcity\b|\bstatement\b/.test(helpWords) && !yesNo && homeState) {
+      const name = homeState.replace(/\b\w/g, (c) => c.toUpperCase());
+      return answer(name, 'state', [STATES[homeState], `${name}, USA`, `${name}, United States`, `${name}, US`]);
+    }
     // State: the Profile's, by its name or its two letters, whichever the list has ("CA" ↔ "California").
     if ((/^state\b|state\/province|state of residence|^province|what state/.test(q) || /^states$|\b(which|what) state\b|\bstate ?\/ ?province\b|\bstate\b[^?]{0,40}\b(live|reside|located|based|work|working)\b/.test(q)) && !/statement|united states/.test(q) && !yesNo && text(profile.state)) {
       const state = text(profile.state);

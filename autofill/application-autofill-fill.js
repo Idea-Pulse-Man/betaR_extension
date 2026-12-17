@@ -1023,16 +1023,54 @@
     let built = "";
     for (const ch of String(text)) {
       built += ch;
-      el.dispatchEvent(
-        new view.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }),
-      );
-      setValue(el, built);
-      typed(el, ch);
-      el.dispatchEvent(
-        new view.KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }),
-      );
+      typeKey(el, view, built, ch);
       await wait(18);
     }
+  }
+
+  /** One key as a person types it: keydown, the box's new text, input, keyup. */
+  function typeKey(el, view, built, ch) {
+    el.dispatchEvent(new view.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }));
+    setValue(el, built);
+    typed(el, ch);
+    el.dispatchEvent(new view.KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }));
+  }
+
+  // A search box is typed slowly, as a person types, so the list the site shows after each key can be read
+  // (the user, 2026-12-17: "type slowly, so you can get the info for selecting: you write CA, you can see
+  // California USA"). The keys after the first SLOW_KEYS go in quickly.
+  const SLOW_KEY_MS = 300;
+  const SLOW_KEYS = 16;
+
+  /**
+   * Types a search box's words a key at a time, a moment apart, and reads the site's list after each key.
+   * Once the list holds a choice that fits (`fits(list)` gives its index, -1 for none), typing stops there:
+   * resolves to { choices, index, typed }. When the whole text went in without one, null (the caller then
+   * waits for the site's last search as before).
+   */
+  async function typeWatching(el, text, fits) {
+    setValue(el, "");
+    typed(el, "");
+    const view = el.ownerDocument.defaultView || window;
+    let built = "";
+    let count = 0;
+    for (const ch of String(text)) {
+      built += ch;
+      count += 1;
+      typeKey(el, view, built, ch);
+      if (count > SLOW_KEYS || !ch.trim()) {
+        await wait(18);
+        continue;
+      }
+      await wait(SLOW_KEY_MS);
+      // The site still looking it up ("Loading…"): a little longer, then its list is read.
+      await until(() => !searching(el), 1500, 60);
+      const list = menuOptions(el);
+      if (!list.length) continue;
+      const index = fits(list);
+      if (index >= 0) return { choices: list, index, typed: built };
+    }
+    return null;
   }
 
   /**
@@ -1045,23 +1083,28 @@
     const current = String(el.value || "").trim();
     if (current && !options.replace && score(current, wanted) >= 3) return result("skipped", "already this answer");
     el.focus?.();
-    await typeChars(el, wanted);
-    const choices = await until(() => {
-      if (searching(el)) return null;
-      const list = menuOptions(el);
-      return list.length ? list : null;
-    }, 2500, 120);
-    if (choices) {
-      let index = matchIndex(choices.map(rawText), wanted, options.alternatives);
-      if (index < 0) {
-        index = choices.findIndex((option) => {
-          const label = norm(rawText(option));
-          return [wanted, ...(options.alternatives || [])].some((candidate) => {
-            const c = norm(candidate);
-            return c.length > 2 && (label.startsWith(c) || label.includes(`${c},`) || label.includes(`, ${c}`));
-          });
+    const placeIndex = (choices) => {
+      const index = matchIndex(choices.map(rawText), wanted, options.alternatives);
+      if (index >= 0) return index;
+      return choices.findIndex((option) => {
+        const label = norm(rawText(option));
+        return [wanted, ...(options.alternatives || [])].some((candidate) => {
+          const c = norm(candidate);
+          return c.length > 2 && (label.startsWith(c) || label.includes(`${c},`) || label.includes(`, ${c}`));
         });
-      }
+      });
+    };
+    // Typed slowly: the place is picked as soon as the site's list shows it.
+    const early = await typeWatching(el, wanted, placeIndex);
+    const choices =
+      early?.choices ||
+      (await until(() => {
+        if (searching(el)) return null;
+        const list = menuOptions(el);
+        return list.length ? list : null;
+      }, 2500, 120));
+    if (choices) {
+      const index = early ? early.index : placeIndex(choices);
       if (index >= 0) {
         const shown = () => String(el.value || "").trim();
         const ok = await pickOption(el, choices[index], wanted, shown);
@@ -1229,15 +1272,38 @@
     const tries = (searches && searches.length ? searches : [wanted, ...alternatives])
       .map((text) => String(text || "").trim())
       .filter((text, index, all) => text && all.indexOf(text) === index);
+    // Never a school's Extension, summer session or a City College for the school itself (altv's
+    // schoolOption: UC Berkeley, never "UC Berkeley Extension" or "Berkeley City College").
+    const offTarget = (label, text) => /\b(extension|summer (session|sessions|program)|city college)\b/i.test(label) && !/\b(extension|summer|city college)\b/i.test(`${wanted} ${text}`);
+    /** The choice that fits the answer in a list the site shows for `text` typed, or -1. */
+    const fitIndex = (choices, text) => {
+      const labels = choices.map((option) => (offTarget(rawText(option), text) ? "" : rawText(option)));
+      const index = matchIndex(labels, wanted, alternatives);
+      if (index >= 0) return index;
+      // Prefer the first suggestion when the typed city is a prefix of it (Ashby "Austin, TX, USA").
+      return choices.findIndex((option) => {
+        if (offTarget(rawText(option), text)) return false;
+        const label = norm(rawText(option));
+        // Typed search words (a school's "Berkeley") are not answers: only the answer's own wordings count here.
+        return [wanted, ...(searches && searches.length ? [] : [text]), ...(alternatives || [])].some((candidate) => {
+          const c = norm(candidate);
+          return c && (label.startsWith(c) || label.includes(`, ${c}`) || label.includes(`${c},`));
+        });
+      });
+    };
     let last = null;
     for (const text of tries.slice(0, 4)) {
       await openSearchCombo(el);
       await wait(80);
-      await typeChars(el, text);
-      // Workday searches when Enter is pressed (typing alone keeps the category list).
       if (workdayPicker(el)) {
+        // Workday searches when Enter is pressed (typing alone keeps the category list).
+        await typeChars(el, text);
         await wait(150);
         key(el, "Enter");
+      } else {
+        // Typed slowly, reading the list after each key: "C" or "Ca" already shows "California, USA".
+        const early = await typeWatching(el, text, (list) => fitIndex(list, text));
+        if (early) return { choices: early.choices, index: early.index, text };
       }
       // Let "Loading..." show, then wait it out (Ashby location can be slow on remote browsers).
       await wait(300);
@@ -1275,23 +1341,8 @@
         last = { choices: null, text };
         continue;
       }
-      // Never a school's Extension, summer session or a City College for the school itself (altv's
-      // schoolOption: UC Berkeley, never "UC Berkeley Extension" or "Berkeley City College").
-      const offTarget = (label) => /\b(extension|summer (session|sessions|program)|city college)\b/i.test(label) && !/\b(extension|summer|city college)\b/i.test(`${wanted} ${text}`);
-      const labels = choices.map((option) => (offTarget(rawText(option)) ? "" : rawText(option)));
-      const index = matchIndex(labels, wanted, alternatives);
+      const index = fitIndex(choices, text);
       if (index >= 0) return { choices, index, text };
-      // Prefer the first suggestion when the typed city is a prefix of it (Ashby "Austin, TX, USA").
-      const prefix = choices.findIndex((option) => {
-        if (offTarget(rawText(option))) return false;
-        const label = norm(rawText(option));
-        // Typed search words (a school's "Berkeley") are not answers: only the answer's own wordings count here.
-        return [wanted, ...(searches && searches.length ? [] : [text]), ...(alternatives || [])].some((candidate) => {
-          const c = norm(candidate);
-          return c && (label.startsWith(c) || label.includes(`, ${c}`) || label.includes(`${c},`));
-        });
-      });
-      if (prefix >= 0) return { choices, index: prefix, text };
       last = { choices, index: -1, text };
     }
     return last || { choices: null, text: wanted };
@@ -1487,12 +1538,14 @@
     // A long list may need typing to show the right choice.
     if (choices && matchIndex(choices.map(rawText), wanted, options.alternatives) < 0 && typeable && !search) {
       const all = choices;
-      setValue(el, wanted);
-      typed(el, wanted);
-      const narrowed = await until(() => {
-        const list = menuOptions(el);
-        return list.length && bestMatch(list.map(rawText), wanted) >= 0 ? list : null;
-      }, 2500);
+      // Typed slowly: the list after each key is read, and typing stops once it shows the answer.
+      const early = await typeWatching(el, wanted, (list) => matchIndex(list.map(rawText), wanted, options.alternatives));
+      const narrowed =
+        early?.choices ||
+        (await until(() => {
+          const list = menuOptions(el);
+          return list.length && bestMatch(list.map(rawText), wanted) >= 0 ? list : null;
+        }, 2500));
       // Typing found nothing better: the full list stands, and says what's missing.
       choices = narrowed || all;
       if (!narrowed) {

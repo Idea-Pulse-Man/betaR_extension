@@ -914,6 +914,8 @@
           ...(question.multiple ? { multiple: true } : {}),
           ...(question.rich ? { rich: true } : {}),
           ...(question.accept ? { accept: question.accept } : {}),
+          // The grey line under the label (read by helpText, but never kept until 2026-12-17).
+          ...(question.help ? { help: question.help } : {}),
           kind: agreement ? "agreement" : eeo ? "eeo" : "question",
           eeo: eeo || "",
           section: question.section || "",
@@ -956,6 +958,7 @@
                       : "one option label",
                 options: yesNo ? (isYesNoList(recorded) ? recorded : ["Yes", "No"]) : longList ? [] : recorded,
                 currentValue: comboValue(el),
+                help: helpText(el),
                 section: sectionOf(el),
               },
               [el, ...partners],
@@ -1083,6 +1086,8 @@
                     ? ""
                     : textOf(el.selectedOptions?.[0])
                   : comboValue(el),
+              // The grey line under the label ("Please confirm the US state you are based", Ashby 2026-12-17).
+              help: helpText(el),
               section: sectionOf(el),
             },
             [el, ...partners],

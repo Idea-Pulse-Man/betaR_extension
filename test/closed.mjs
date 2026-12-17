@@ -125,6 +125,29 @@ try {
     if (/millbrae/i.test(place)) break;
   }
   check(place === 'Millbrae, California, United States', `Location: the site's guess replaced by Millbrae, California, United States (${place})`);
+  // "Location — Please confirm the US state you are based": the state, typed slowly, picked once the list shows it.
+  const STATE = '23232323-2323-4232-8232-232323232323';
+  fake.bids.set(STATE, { id: STATE, number: 123, company: 'Hooli', role: 'Designer', path: '/state/23', status: 'Draft', createdAt: new Date().toISOString() });
+  await dashboard.evaluate((bidId) => chrome.runtime.sendMessage({ type: 'apply-one', bidId }), STATE);
+  let statePage = null;
+  let us = {};
+  for (let i = 0; i < 45; i++) {
+    await sleep(1000);
+    statePage ??= (await browser.pages()).find((p) => p.url().includes('/state/23'));
+    us = statePage ? await statePage.evaluate(() => ({ picked: document.getElementById('state_value')?.value || '', typed: document.getElementById('typed_at_pick')?.value || '' })).catch(() => ({})) : {};
+    if (us.picked) break;
+  }
+  if (!us.picked) {
+    const row = await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url: '*://*/state/23*' });
+      if (!tab) return null;
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { const api = window.JobStrikeApplicationAutofill; return { row: (api?.report?.() || []).find((r) => /location/i.test(r.q)), field: (api?.fields?.() || []).find((f) => /location/i.test(f.question)) }; } });
+      return r?.result ?? null;
+    });
+    console.log('    state row:', JSON.stringify(row));
+  }
+  check(us.picked === 'California, USA', `US state Location: California, USA (${us.picked || 'nothing picked'})`);
+  check(Boolean(us.typed) && us.typed.length <= 3, `picked while typing slowly, after "${us.typed}" (not the whole word)`);
   // Two other menus stuck open (Gender, Veteran): the visa sponsorship list still gets its own "No".
   const STUCK = '22222222-2222-4222-8222-222222222222';
   fake.bids.set(STUCK, { id: STUCK, number: 122, company: 'Hooli', role: 'Enterprise Solutions Engineer', path: '/stuck/22', status: 'Draft', createdAt: new Date().toISOString() });

@@ -339,6 +339,46 @@ const show = () => {
 box.addEventListener('input', show);
 </script>`,
 );
+// Ashby's "Location — Please confirm the US state you are based" (2026-12-17): a "Start typing…" list of
+// "<State>, USA" that searches 150 ms after each key. betaR answers the state and types slowly, so
+// "C" already shows "California, USA" (#typed_at_pick keeps what was typed when it was picked).
+JOB_PAGES['/state/23'] = page(
+  'Designer at Hooli',
+  `<h1>Designer</h1><form id="application" action="/state/23/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <div class="ashby-application-form-field-entry"><label for="state" class="ashby-application-form-question-title">Location*</label>
+  <p class="ashby-application-form-question-description">Please confirm the US state you are based</p>
+  <input id="state" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="state-list" placeholder="Start typing..." autocomplete="off" required>
+  <ul id="state-list" role="listbox" hidden></ul></div>
+  <input type="hidden" id="state_value" name="state_value"><input type="hidden" id="typed_at_pick">
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+const STATES = ['Alabama', 'Arizona', 'California', 'Colorado', 'Connecticut', 'Florida', 'New York', 'North Carolina', 'South Carolina', 'Texas'].map((s) => s + ', USA');
+const box = document.getElementById('state');
+const list = document.getElementById('state-list');
+let timer = 0;
+const show = () => {
+  const q = box.value.trim().toLowerCase();
+  list.innerHTML = '';
+  const hits = q ? STATES.filter((s) => s.toLowerCase().includes(q)) : [];
+  for (const name of hits) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.textContent = name;
+    const pick = () => { document.getElementById('typed_at_pick').value ||= box.value; box.value = name; document.getElementById('state_value').value = name; list.hidden = true; box.setAttribute('aria-expanded', 'false'); };
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); pick(); });
+    li.addEventListener('click', pick);
+    list.appendChild(li);
+  }
+  list.hidden = !hits.length;
+  box.setAttribute('aria-expanded', String(Boolean(hits.length)));
+};
+box.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
+</script>`,
+);
 // Greenhouse-style lists where two menus stay open (Verkada, 2026-12-03: the visa sponsorship list read
 // the Gender / Veteran menus' Male, Female… as its own choices → Needs you). The visa list names its own
 // menu (aria-controls) only once opened, as react-select does.
