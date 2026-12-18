@@ -37,6 +37,7 @@ here too (2.5.0), on other letters so they never clash with altv's:
 | **Alt+U** | Alt+R | put this application's Resume, cover letter and photo in the page's upload boxes **now** (also boxes that have a file, and a page with a password box); a box that wants the Resume or cover letter as text gets it pasted; a "My Computer" / "Upload" / "Browse" button or a "Choose a file or drop it here" area is pressed and handed the file |
 | **Alt+Q** | Alt+A | answer the question you clicked into, replacing what it shows: a rule or the Profile at once, else ChatGPT |
 | **Alt+X** | Alt+S | stop filling this tab at once (what is in the form stays; auto apply leaves it for you and goes on); on a stopped or finished tab, fill it again |
+| **Alt+G** | – | read this page's questions again into the Autofill window (also its **Get questions** button); nothing is filled. A key of the page, not of Chrome (Chrome lets an extension suggest only 4), so it works while the page has the focus |
 
 If a key says *not set* (another extension has it), set it at
 `chrome://extensions/shortcuts` → betaR.
@@ -379,6 +380,16 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 3.3.0 (2026-12-18, JobDiva's Quick Apply pop-up, Apolis): Autofill had run on
+  the job post (or under the "Quick security check"), read no question and
+  marked the page done; the form then opened at the same address, so the window
+  kept "No application questions on this page" and nothing was filled. Now a
+  read with no question never counts as filled; when questions come on the same
+  address the open window lists them by itself, and Apply / auto apply fill them
+  at once (the runner kicks again without the 45 s wait). The window reads the
+  page's questions again when the window or tab gets the focus back, with the
+  new **Get questions** button and **Alt+G**. JobDiva's "Quick security check —
+  Please confirm you're human" counts as a Cloudflare page. test/jobdiva.mjs.
 - 3.2.0 (2026-12-17, search lists typed slowly): a "Start typing…" list
   (location, school, state…) is typed **one key at a time, 0.3 s apart**, and
   the list the site shows after each key is read; as soon as it holds the

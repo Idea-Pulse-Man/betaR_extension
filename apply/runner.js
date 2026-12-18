@@ -815,10 +815,18 @@ async function tickJob(job) {
 
   // A later page with nothing to fill (Review and submit): straight to its Submit / Next button.
   const reviewPage = !autofill.hasQuestions && !probe.form && job.presses > 0 && Boolean(probe.submit);
-  if (!autofill.filledPage && !reviewPage) {
+  // A page that looks like a form where Autofill read no question, twice (none of its boxes is a question
+  // betaR reads): it goes on as a filled page. Before 3.3.0 one empty read counted as filled.
+  const readNothing = !autofill.hasQuestions && autofill.questions === 0 && job.kickedFingerprint === autofill.fingerprint && job.kicks >= 2;
+  if (!autofill.filledPage && !reviewPage && !readNothing) {
     if (autofill.hasQuestions || probe.form) {
-      if (job.kickedFingerprint === autofill.fingerprint && Date.now() - job.kickAt < 45_000) return;
-      job.kicks = job.kickedFingerprint === autofill.fingerprint ? job.kicks + 1 : 1;
+      // The last fill here read no question (the job post, a security check, a pop-up still opening) and the
+      // form's questions are on the page now (JobDiva's Quick Apply, same address; the user 2026-12-18):
+      // filled at once, not after 45 s, and not counted as a failed try.
+      const cameLater = job.kickedFingerprint === autofill.fingerprint && autofill.questions === 0 && autofill.hasQuestions && (job.lateKicks ?? 0) < 3;
+      if (cameLater) job.lateKicks = (job.lateKicks ?? 0) + 1;
+      else if (job.kickedFingerprint === autofill.fingerprint && Date.now() - job.kickAt < 45_000) return;
+      job.kicks = job.kickedFingerprint === autofill.fingerprint && !cameLater ? job.kicks + 1 : 1;
       if (job.kicks > MAX_KICKS) {
         if (job.mode === 'auto') await needsYou(job, `Autofill could not finish this page (${autofill.status || 'no reason given'})`);
         return;

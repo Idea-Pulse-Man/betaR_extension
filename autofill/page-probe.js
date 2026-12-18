@@ -185,7 +185,8 @@
     if (/^just a moment/i.test(document.title)) return 'page';
     if (document.querySelector('#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running')) return 'page';
     const head = norm((document.body?.innerText || '').slice(0, 2000));
-    if (fields().length < 2 && /verify you are (a )?human|checking (if the site connection is secure|your browser)|performing security verification|needs to review the security of your connection/.test(head)) {
+    // JobDiva's own "Quick security check — Please confirm you're human to continue." over the job post (2026-12-18).
+    if (fields().length < 2 && /verify you are (a )?human|checking (if the site connection is secure|your browser)|performing security verification|needs to review the security of your connection|quick security check|confirm you['’]?re (a )?human/.test(head)) {
       return 'page';
     }
     const tokens = Array.from(document.querySelectorAll('input[name="cf-turnstile-response"]'));

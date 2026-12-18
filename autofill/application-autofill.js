@@ -257,6 +257,8 @@
       .menu input[type=range] { flex: 1; min-width: 0; }
       .body { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
       .summary { color: #c3cbdd; font-size: 11.5px; }
+      .summary-row { display: flex; align-items: center; gap: 8px; }
+      .summary-row .summary { flex: 1; min-width: 0; }
       .filters { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: rgba(255,255,255,.06); }
       .filters button { flex: 1; border: 0; border-radius: 7px; padding: 4px 6px; background: transparent; color: #c9d1e3; }
       .filters button[aria-pressed=true] { background: #2d4aa3; color: #ffffff; }
@@ -381,7 +383,10 @@
         <label title="Dialog opacity">Opacity <input id="opacity" type="range" min="35" max="100" value="94" aria-label="Dialog opacity"></label>
       </div>
       <div class="body" id="body">
-        <div class="summary" id="summary">Reading the form…</div>
+        <div class="summary-row">
+          <div class="summary" id="summary">Reading the form…</div>
+          <button type="button" class="mini-btn" id="getQs" title="Read this page's questions again (Alt+G). Nothing is filled: Autofill (Alt+B) fills.">Get questions</button>
+        </div>
         <div class="filters" id="filters" role="group" aria-label="Show">
           <button type="button" data-filter="all" aria-pressed="true">All<span class="n" data-count="all"></span></button>
           <button type="button" data-filter="you" aria-pressed="false">Needs you<span class="n" data-count="you"></span></button>
@@ -4521,17 +4526,98 @@
     const samePage = fingerprint === state.lastFingerprint;
     // Confirmation SPAs often keep a similar fingerprint — still detect thank-you copy.
     checkSubmitConfirmation();
-    if (samePage) return;
+    // Same address, but the form came on it after the window read nothing (JobDiva's Quick Apply pop-up
+    // over the job post): its questions are read now, as on a new page.
+    const formCame = samePage && !$("dlg").hidden && !state.filledPages.has(fingerprint) && !state.questions.some((question) => !question.extra) && hasQuestions(1);
+    if (samePage && !formCame) return;
     state.lastFingerprint = fingerprint;
     state.newPage = !state.filledPages.has(fingerprint);
     if (!state.newPage) return renderLauncher();
-    if (!$("dlg").hidden && state.questions.length) {
+    if (formCame) readQuestions({ quiet: true });
+    else if (!$("dlg").hidden && state.questions.length) {
       rescanKeeping();
       renderList();
       setStatus("New page. Press Autofill to fill it.");
     }
     renderLauncher();
     await maybeAutoRun();
+  }
+
+  const realQuestions = () => state.questions.filter((question) => !question.extra).length;
+
+  /**
+   * Get questions (its button, Alt+G) and the window getting the focus back (the user, 2026-12-18: "whenever
+   * you get the focus … get the question, button or short key"): the page's questions are read again into
+   * the list. What is known about each one stays; nothing is typed or picked (Autofill / Alt+B fills).
+   * `quiet`: a focus or page check — the status changes only when questions came or went.
+   */
+  function readQuestions({ quiet = false } = {}) {
+    if (retired) return 0;
+    if (state.running || state.waiting || state.filling) {
+      if (!quiet) setStatus("Still filling this page: its questions are read again when it is done.");
+      return realQuestions();
+    }
+    const before = realQuestions();
+    const added = before ? rescanKeeping().length : 0;
+    if (!before) state.questions = withExtras(scan());
+    const now = realQuestions();
+    // A focus check that changed nothing leaves the list as it is (an answer you are typing in it stays open).
+    if (!quiet || added || now !== before) renderList();
+    if (now && (!before || added)) {
+      void loadMenuChoices();
+      void showKnownAnswers();
+    }
+    const fill = matchedJobIsApplied() ? "" : " Press Autofill (Alt+B) to fill them.";
+    if (now && !before) setStatus(`${now} question${now === 1 ? "" : "s"} on this page.${fill}`);
+    else if (added) setStatus(`${added} new question${added === 1 ? "" : "s"} read (${now} in all).${fill}`);
+    else if (!now && (before || !quiet)) setStatus("No application questions on this page yet. They are read when the form opens, or press Get questions (Alt+G).");
+    else if (!quiet) setStatus(`${now} question${now === 1 ? "" : "s"} on this page: none new.`);
+    if (!quiet) renderLauncher();
+    return now;
+  }
+
+  /** What the Profile, the agreements and earlier answers already give, shown in the list (as on opening the window). */
+  async function showKnownAnswers() {
+    if (state.waiting || state.running) return;
+    await loadSource();
+    if (state.waiting || state.running) return;
+    const fromProfile = takeProfileAnswers();
+    const fromAgreements = takeAgreementAnswers();
+    const fromBefore = await loadSavedAnswers();
+    if (fromProfile || fromAgreements || fromBefore) renderList();
+  }
+
+  /** Get questions (the button, Alt+G): the window opens if closed, and the page's questions are read. */
+  function getQuestions() {
+    if ($("dlg").hidden || $("body").hidden) {
+      // Opening the window reads the page.
+      openDialog();
+      if (!state.running && !state.waiting && !retired) {
+        const now = realQuestions();
+        setStatus(now ? `${now} question${now === 1 ? "" : "s"} on this page.${matchedJobIsApplied() ? "" : " Press Autofill (Alt+B) to fill them."}` : "No application questions on this page yet. They are read when the form opens, or press Get questions (Alt+G).");
+      }
+      return;
+    }
+    readQuestions();
+  }
+
+  let focusTimer = 0;
+  /** The window or tab came back to the front: its questions are read again (the open window only). */
+  function onFocusBack(event) {
+    if (event?.type === "focus" && event.target !== window) return;
+    if (event?.type === "visibilitychange" && document.hidden) return;
+    if (retired || $("dlg").hidden || state.running || state.waiting || state.filling) return;
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => readQuestions({ quiet: true }), 300);
+  }
+
+  /** Alt+G on the page: Get questions (Chrome lets an extension suggest 4 keys, taken by Alt+B/U/Q/X). */
+  function onGetKey(event) {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+    if (event.code !== "KeyG") return;
+    event.preventDefault();
+    event.stopPropagation();
+    getQuestions();
   }
 
   async function runAutofill() {
@@ -4602,9 +4688,15 @@
         }
         throw error;
       }
-      state.filledPages.add(pageFingerprint());
+      // A page read with no question on it (a job post, a security check, a pop-up still opening) is not
+      // filled: JobDiva's Quick Apply form opens over the job post at the same address (the user, 2026-12-18:
+      // the panel kept "No application questions" over the open form, and nothing was filled). Its questions
+      // are read when they come (onPageChange), and Apply fills them.
       state.lastFingerprint = pageFingerprint();
-      state.newPage = false;
+      if (state.questions.some((question) => !question.extra)) {
+        state.filledPages.add(state.lastFingerprint);
+        state.newPage = false;
+      }
     } catch (error) {
       stopProgress();
       if (state.cancelled || error?.name === "AbortError" || /cancelled/i.test(String(error?.message || ""))) {
@@ -4896,6 +4988,7 @@
       });
     }
   });
+  $("getQs").addEventListener("click", () => getQuestions());
   $("askChosen").addEventListener("click", () => void askChosen());
   $("studyChosen").addEventListener("click", () => void openStudy());
   $("studyAll").addEventListener("click", () => void studyChosen());
@@ -5074,6 +5167,7 @@
       }
       doc.addEventListener("click", onStudyPress, true);
       doc.addEventListener("submit", onStudySubmit, true);
+      doc.addEventListener("keydown", onGetKey, true);
       doc.addEventListener("focusin", (event) => {
         const id = event.target?.getAttribute?.("data-betar-q");
         // Filling focuses each field: that isn't you choosing a question.
@@ -5352,6 +5446,8 @@
     scheduleLauncherCheck();
   });
   document.addEventListener("visibilitychange", scheduleLauncherCheck);
+  document.addEventListener("visibilitychange", onFocusBack);
+  window.addEventListener("focus", onFocusBack);
   // Same-origin iframes can load content without changing the top document.
   document.addEventListener("load", (event) => {
     if (event.target?.tagName === "IFRAME") scheduleLauncherCheck();

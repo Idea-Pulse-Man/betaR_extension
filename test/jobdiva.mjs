@@ -85,6 +85,43 @@ try {
   check(got.phone.replace(/\D/g, '') === '2135550100' && !/\+/.test(got.phone), `the phone without +1: the box has its own +1 (${got.phone})`);
   check(got.consent, 'the "By proceeding, you acknowledge and consent" box ticked');
   check(!got.sent, 'not submitted (Apply: you submit)');
+
+  // 3.3.0 (the user, 2026-12-18, Apolis): Autofill ran on the job post and read nothing, then the Quick Apply
+  // form opened at the same address: its questions are listed without pressing Autofill, and Alt+G reads them.
+  const post = await browser.newPage();
+  await post.setViewport({ width: 1280, height: 1000 });
+  await post.goto(`${fake.url}/jobdiva/14`);
+  await sleep(2500);
+  const inPost = (name) =>
+    worker.evaluate(async (n) => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [n], func: (x) => (x === 'run' ? (window.JobStrikeApplicationAutofill.run(), true) : window.JobStrikeApplicationAutofill?.[x]?.() ?? null) });
+      return r?.result ?? null;
+    }, name);
+  await inPost('run');
+  let empty = null;
+  for (let i = 0; i < 30; i++) {
+    empty = await inPost('summary');
+    if (empty && !empty.running && /No application questions/i.test(empty.status)) break;
+    await sleep(500);
+  }
+  check(empty?.questions === 0 && !empty.filledPage, `the job post read empty is not "filled" (${empty?.questions} questions, filled ${empty?.filledPage})`);
+  await post.click('#jd-apply');
+  await sleep(300);
+  await post.click('#jd-quick');
+  let came = null;
+  for (let i = 0; i < 20; i++) {
+    await sleep(500);
+    came = await inPost('summary');
+    if (came?.questions > 0) break;
+  }
+  check(came?.questions >= 5 && /questions? on this page/i.test(came.status), `the pop-up's questions listed by themselves (${came?.questions}: ${came?.status})`);
+  await post.keyboard.down('Alt');
+  await post.keyboard.press('KeyG');
+  await post.keyboard.up('Alt');
+  await sleep(500);
+  const key = await inPost('summary');
+  check(/none new|questions? on this page/i.test(key?.status || ''), `Alt+G reads the questions (${key?.status})`);
 } catch (error) {
   console.error(error);
   failed = true;
