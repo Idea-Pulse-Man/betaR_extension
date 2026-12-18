@@ -1,33 +1,30 @@
 /**
- * betaR — the Profile's shared answer defaults, kept in step with romva.space
- * (the background only; the dashboard asks through messages).
+ * betaR — the Profile's shared answer defaults, as kept on romva.space (the background only).
  *
- * romva.space keeps one document per Profile (apply/defaults-doc.js), its
- * History, the saved answers and the job-site password (encrypted, apart). This
- * Chrome keeps a copy (chrome.storage.local "sharedDefaults", by Profile), so
- * forms are filled at once and while romva.space cannot be reached:
+ * betaR 3.0.0 (QUESTION-GROUPS-PLAN phase 2, the user 2026-12-12: "remove all before qa on betaR, and
+ * get them from the server"): betaR keeps no Q&A of its own and edits none. romva.space keeps, per
+ * Profile, one document (apply/defaults-doc.js: the common answers, the default questions, each job
+ * site's Auto-submit / Dry run / Off — set on romva.space → Edit Profile → Job sites), the saved
+ * answers and the job-site password; the Questions tab keeps the Profile's own answers
+ * (apply/profile-questions.js). This Chrome keeps only a hidden copy (chrome.storage.local
+ * "sharedDefaults", by Profile), so forms are filled at once and while romva.space cannot be reached:
  *
- * - Loaded when the token is pasted, every 15 minutes, before each auto-apply
- *   job, and when the dashboard's Defaults tab opens.
- * - A save names the version it was made on. Saved meanwhile by someone else
- *   (409): what only one of the two changed is merged and saved again by
- *   itself; answers both changed wait for a choice on the Defaults tab
- *   (`conflict`). Not reachable: the change waits here (`pending`, "not sent
- *   yet") and is used meanwhile.
- * - Saved answers ("Save to profile" in the Autofill window) go up at once,
- *   apart from the document (never a clash); the password too.
- * - The first time (romva.space has none): this Chrome's betaR 1.2.0 Answers
- *   (or the confirmed answers with the Profile's own) go up as version 1, with
- *   1.2.0's password and saved answers.
- * - An older romva.space without these calls (`serverMissing`): everything is
- *   kept in this Chrome, as in 1.2.0, and goes up once it has them.
+ * - Loaded when the token is pasted, when romva.space says it changed (the live stream,
+ *   apply/question-live.js), every 15 minutes, and before each auto-apply job.
+ * - What a bidder saves in the Autofill window (Study, "Save to profile") and ChatGPT's answers that
+ *   are the same for every job go to the Profile's Questions (saveAnswers), never into this copy.
+ * - Kept from before, so nothing is lost on the way: a Profile with no document yet gets its first one
+ *   (this Chrome's 1.2.0 Answers or the confirmed answers with the Profile's own), and a change or a
+ *   saved answer an older betaR could not send yet goes up. A change refused because the document
+ *   changed meanwhile is dropped: romva.space's is the Profile's.
  */
 
 import { api, within } from './romva.js';
 import { localAnswers } from './answers.js';
-import { applyPicks, cleanAnswer, docFromLocal, effectiveAnswers, normalizeDoc, questionKey, reviewClash, studyInto, summarize } from './defaults-doc.js';
+import { applyPicks, cleanAnswer, docFromLocal, effectiveAnswers, normalizeDoc, questionKey, reviewClash } from './defaults-doc.js';
 import { personalFromProfile, SITE_IDS } from './site-forms.js';
 import { isTechQuestion } from './study.js';
+import * as profileQuestions from './profile-questions.js';
 
 const KEY = 'sharedDefaults';
 /** A copy older than this is loaded again (and before each auto-apply job). */
@@ -115,6 +112,11 @@ async function loadNow(profileId, force) {
   const due = force || !copy.loadedAt || Date.now() - copy.loadedAt > REFRESH_MS;
   if (!due || (!force && Date.now() - copy.triedAt < RETRY_MS)) return copy;
   copy.triedAt = Date.now();
+  // A clash an older betaR left for its Defaults tab: romva.space's answers are the Profile's.
+  if (copy.conflict) {
+    copy.conflict = null;
+    copy.pending = null;
+  }
   let data;
   try {
     data = await api(path(profileId, '/apply-defaults'));
@@ -205,8 +207,8 @@ async function current(profileId) {
   return within(load(profileId), 8000).catch(() => copy);
 }
 
-// ---------------------------------------------------------------------------- saving
-/** Sends the change waiting here. A 409: merged and sent again when nothing clashes, else `conflict`. */
+// ---------------------------------------------------------------------------- left from an older betaR
+/** Sends a change an older betaR left waiting here. A 409: merged and sent again when nothing clashes, else dropped. */
 async function pushNow(profileId, copy, retried = false) {
   const pending = copy.pending;
   if (!pending) return copy;
@@ -247,7 +249,9 @@ async function pushNow(profileId, copy, retried = false) {
           copy.pending = { ...pending, doc: applyPicks(clash), base: theirs, baseVersion: copy.version };
           return pushNow(profileId, copy, true);
         }
-        copy.conflict = { version: copy.version, savedAt: copy.savedAt, savedBy: copy.savedBy, doc: theirs };
+        // Both changed the same answers: romva.space's are the Profile's (betaR has no Defaults tab to choose on).
+        copy.pending = null;
+        copy.conflict = null;
       }
     } else if (missingServer(error)) {
       copy.serverMissing = true;
@@ -258,98 +262,6 @@ async function pushNow(profileId, copy, retried = false) {
   }
   await writeCopy(profileId, copy);
   return copy;
-}
-
-/**
- * The Defaults tab's Save: `doc` as changed from `base` (what the tab showed). When the
- * answers changed underneath meanwhile, the two are merged; answers both changed are a
- * `conflict` to choose from.
- */
-export function save(profileId, { doc, base, summary = '' }) {
-  return locked(profileId, () => saveNow(profileId, doc, base, summary));
-}
-
-async function saveNow(profileId, doc, base, summary) {
-  const copy = await readCopy(profileId);
-  const local = await localAnswers(profileId);
-  const now = workingDoc(copy, local);
-  const from = copy.pending ? { base: copy.pending.base, baseVersion: copy.pending.baseVersion } : { base: copy.doc, baseVersion: copy.version };
-  let mine = normalizeDoc(doc);
-  const edited = base ? normalizeDoc(base) : now;
-  if (J(edited) !== J(now)) {
-    const clash = reviewClash(edited, mine, now);
-    if (clash.both.length) {
-      copy.conflict = { version: from.baseVersion, savedAt: copy.savedAt, savedBy: copy.savedBy, doc: now, here: true, previous: copy.pending ?? null };
-      copy.pending = { doc: mine, base: edited, baseVersion: from.baseVersion, summary: text(summary) || summarize(edited, mine), at: Date.now() };
-      await writeCopy(profileId, copy);
-      return copy;
-    }
-    mine = applyPicks(clash);
-  }
-  copy.pending = { doc: mine, base: from.base, baseVersion: from.baseVersion, summary: (text(summary) || summarize(now, mine)).slice(0, 300), at: Date.now() };
-  copy.conflict = null;
-  await writeCopy(profileId, copy);
-  return pushNow(profileId, copy);
-}
-
-/**
- * The Autofill window's Study: the ticked questions and their answers go into the Q&A, for
- * this site only (`scope` 'site') or for every site ('all'), saved on romva.space as a new
- * version for every betaR on the Profile. For every site, a saved answer to the same question
- * ("Save to profile", asked before the Q&A) goes, so it cannot answer otherwise.
- * { added, updated, saved: 'sent' | 'waiting' | 'clash', error }.
- */
-export async function study(profileId, { siteId, scope, items }) {
-  await current(profileId);
-  const result = await locked(profileId, async () => {
-    const copy = await readCopy(profileId);
-    const now = workingDoc(copy, await localAnswers(profileId));
-    const made = studyInto(now, { siteId, scope, items });
-    if (!made.added && !made.updated) return { added: 0, updated: 0, tech: made.tech, saved: 'sent', error: '' };
-    const after = await saveNow(profileId, made.doc, now, made.summary);
-    const saved = after.conflict ? 'clash' : after.pending ? 'waiting' : 'sent';
-    return { added: made.added, updated: made.updated, tech: made.tech, saved, error: after.error || '' };
-  });
-  if (scope === 'all' && (result.added || result.updated)) {
-    const keys = new Set((items ?? []).map((item) => questionKey(item?.question)).filter(Boolean));
-    const copy = await readCopy(profileId);
-    for (const row of copy.saved.filter((item) => keys.has(questionKey(item.question)))) await deleteSaved(profileId, row.id).catch(() => undefined);
-  }
-  return result;
-}
-
-/** After a clash: `doc` (the answers chosen) is saved; `drop` keeps romva.space's and drops the change made here. */
-export function resolve(profileId, { doc = null, drop = false } = {}) {
-  return locked(profileId, async () => {
-    const copy = await readCopy(profileId);
-    const conflict = copy.conflict;
-    if (!conflict) return copy;
-    if (drop) {
-      copy.pending = conflict.here ? conflict.previous ?? null : null;
-      copy.conflict = null;
-      await writeCopy(profileId, copy);
-      return copy;
-    }
-    const from = conflict.here
-      ? { base: conflict.previous?.base ?? copy.doc, baseVersion: conflict.previous?.baseVersion ?? copy.version }
-      : { base: conflict.doc, baseVersion: conflict.version };
-    const chosen = normalizeDoc(doc ?? copy.pending?.doc);
-    copy.pending = { doc: chosen, base: from.base, baseVersion: from.baseVersion, summary: `After a clash: ${summarize(conflict.doc, chosen)}`.slice(0, 300), at: Date.now() };
-    copy.conflict = null;
-    await writeCopy(profileId, copy);
-    return pushNow(profileId, copy);
-  });
-}
-
-/** Tries again to send what waits here (the dashboard's Retry). */
-export function retry(profileId) {
-  return locked(profileId, async () => {
-    let copy = await readCopy(profileId);
-    copy.triedAt = 0;
-    await writeCopy(profileId, copy);
-    copy = await loadNow(profileId, true);
-    return copy;
-  });
 }
 
 // ---------------------------------------------------------------------------- saved answers, password
@@ -364,72 +276,6 @@ async function flushSaved(profileId, copy, computer) {
       copy.savedQueue.push(entry);
     }
   }
-}
-
-/** "Save to profile" in the Autofill window: one question and its answer, for every betaR on the Profile. */
-export function addSaved(profileId, { question, answer, site = '' }) {
-  return locked(profileId, async () => {
-    const copy = await readCopy(profileId);
-    const entry = { question: text(question).slice(0, 600), answer: cleanAnswer(answer), site: text(site).slice(0, 40) };
-    // A technical question is never saved (the user, 2026-12-01): ChatGPT answers it for each job.
-    if (!entry.question || isTechQuestion(entry.question)) return copy;
-    const same = (item) => questionKey(item.question) === questionKey(entry.question);
-    try {
-      const row = await api(path(profileId, '/apply-defaults/saved'), { method: 'POST', body: { ...entry, computer: await computerName() } });
-      copy.saved = [row, ...copy.saved.filter((item) => item.id !== row.id && !same(item))];
-    } catch (error) {
-      // Used here at once, sent when romva.space answers.
-      copy.savedQueue = [...(copy.savedQueue ?? []).filter((item) => !same(item)), entry];
-      copy.saved = [{ id: `local-${Date.now()}`, ...entry, savedBy: 'this computer (not sent yet)', at: new Date().toISOString() }, ...copy.saved.filter((item) => !same(item))];
-      if (missingServer(error)) copy.serverMissing = true;
-      else copy.error = error.message;
-    }
-    await writeCopy(profileId, copy);
-    return copy;
-  });
-}
-
-export function deleteSaved(profileId, id) {
-  return locked(profileId, async () => {
-    const copy = await readCopy(profileId);
-    const item = copy.saved.find((row) => row.id === id);
-    if (!item) return copy;
-    if (!String(id).startsWith('local-')) {
-      try {
-        await api(path(profileId, `/apply-defaults/saved/${encodeURIComponent(id)}`), { method: 'DELETE' });
-      } catch (error) {
-        if (error.status !== 404) throw error;
-      }
-    }
-    copy.saved = copy.saved.filter((row) => row.id !== id);
-    copy.savedQueue = (copy.savedQueue ?? []).filter((row) => questionKey(row.question) !== questionKey(item.question));
-    await writeCopy(profileId, copy);
-    return copy;
-  });
-}
-
-/** The job-site password ("" removes it): on romva.space, encrypted; here until it can be sent. */
-export function setPassword(profileId, password) {
-  return locked(profileId, async () => {
-    const copy = await readCopy(profileId);
-    const value = String(password ?? '').slice(0, 128);
-    copy.password = value;
-    try {
-      await api(path(profileId, '/job-site-password'), { method: 'PUT', body: { password: value } });
-      copy.hasPassword = Boolean(value);
-      copy.passwordPending = false;
-    } catch (error) {
-      copy.passwordPending = true;
-      if (missingServer(error)) copy.serverMissing = true;
-      else copy.error = error.message;
-    }
-    await writeCopy(profileId, copy);
-    return copy;
-  });
-}
-
-export async function history(profileId) {
-  return api(path(profileId, '/apply-defaults/history'));
 }
 
 // ---------------------------------------------------------------------------- what forms get
@@ -447,6 +293,8 @@ export async function answersForSite(profileId, siteId) {
   answers.account = { password: copy.password || localPassword };
   const localSaved = !copy.migrated && Array.isArray(local?.saved) ? local.saved : [];
   answers.saved = [...copy.saved, ...localSaved].map((item) => ({ question: item.question, answer: item.answer }));
+  // betaR 2.9.0: the Profile's question list from romva.space (Edit Profile → Questions), filled first.
+  answers.profileQa = await profileQuestions.answersFor(profileId).catch(() => []);
   return answers;
 }
 
@@ -457,34 +305,33 @@ export async function autoSubmitFor(profileId, siteId) {
   return doc.sites[SITE_IDS.includes(siteId) ? siteId : 'other'].autoSubmit;
 }
 
-/** Study on a site: the questions auto apply meets on its forms go to romva.space. */
-export async function studyFor(profileId, siteId) {
-  const copy = await current(profileId);
-  const doc = workingDoc(copy, await localAnswers(profileId));
-  return doc.sites[SITE_IDS.includes(siteId) ? siteId : 'other'].study === true;
-}
-
 /** One page's questions (Study): romva.space keeps them while Study is on for the site there too. */
 export function addLearned(profileId, { site, job = '', fields }) {
   return api(path(profileId, '/apply-defaults/learned'), { method: 'POST', body: { site, job: text(job).slice(0, 200), fields } });
 }
 
-/** The questions Study kept (one site's, or every site's). */
-export function learned(profileId, site = '') {
-  return api(path(profileId, `/apply-defaults/learned${site ? `?site=${encodeURIComponent(site)}` : ''}`));
-}
-
-export function setLearnedDismissed(profileId, id, dismissed) {
-  return api(path(profileId, `/apply-defaults/learned/${encodeURIComponent(id)}`), { method: 'PATCH', body: { dismissed: Boolean(dismissed) } });
-}
-
-export function deleteLearned(profileId, id) {
-  return api(path(profileId, `/apply-defaults/learned/${encodeURIComponent(id)}`), { method: 'DELETE' });
-}
-
-/** For the dashboard's Defaults tab: the copy, the document forms get now, and this computer's name. */
-export async function view(profileId, { force = false } = {}) {
-  const copy = force ? await load(profileId, { force: true }) : await current(profileId);
-  const local = await localAnswers(profileId);
-  return { ...copy, working: workingDoc(copy, local), hasLocal: Boolean(local), computer: await computerName() };
+/**
+ * Answers a bidder chose in the Autofill window (Study, "Save to profile": `edited`, over any answer)
+ * or ChatGPT's answers that are the same for every job (`forms`: only where the Profile has none):
+ * they become the Profile's own answers on romva.space (Edit Profile → Questions), and this Chrome's
+ * copy of that list is loaded again at once. → { saved, skipped }
+ */
+export async function saveAnswers(profileId, { site = 'other', job = '', origin = 'edited', items = [] }) {
+  const list = (Array.isArray(items) ? items : [])
+    .map((item) => ({
+      question: text(item?.question).slice(0, 600),
+      answer: cleanAnswer(item?.answer),
+      element: text(item?.element).slice(0, 40),
+      options: (Array.isArray(item?.options) ? item.options : []).map((option) => text(option).slice(0, 300)).filter(Boolean).slice(0, 60),
+    }))
+    // A technical question is never saved (the user, 2026-12-01): AI answers it for each job.
+    .filter((item) => item.question && (Array.isArray(item.answer) ? item.answer.length : item.answer) && !isTechQuestion(item.question))
+    .slice(0, 50);
+  if (!list.length) return { saved: 0, skipped: [] };
+  const result = await api(path(profileId, '/questions/save'), {
+    method: 'POST',
+    body: { site: text(site) || 'other', job: text(job).slice(0, 200), origin: origin === 'forms' ? 'forms' : 'edited', worker: await computerName(), items: list },
+  });
+  await profileQuestions.refresh(profileId).catch(() => undefined);
+  return { saved: Number(result?.saved) || 0, skipped: Array.isArray(result?.skipped) ? result.skipped : [] };
 }

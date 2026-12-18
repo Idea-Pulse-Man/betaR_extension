@@ -339,6 +339,46 @@ const show = () => {
 box.addEventListener('input', show);
 </script>`,
 );
+// Ashby's "Location — Please confirm the US state you are based" (2026-12-17): a "Start typing…" list of
+// "<State>, USA" that searches 150 ms after each key. betaR answers the state and types slowly, so
+// "C" already shows "California, USA" (#typed_at_pick keeps what was typed when it was picked).
+JOB_PAGES['/state/23'] = page(
+  'Designer at Hooli',
+  `<h1>Designer</h1><form id="application" action="/state/23/submit" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <div class="ashby-application-form-field-entry"><label for="state" class="ashby-application-form-question-title">Location*</label>
+  <p class="ashby-application-form-question-description">Please confirm the US state you are based</p>
+  <input id="state" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="state-list" placeholder="Start typing..." autocomplete="off" required>
+  <ul id="state-list" role="listbox" hidden></ul></div>
+  <input type="hidden" id="state_value" name="state_value"><input type="hidden" id="typed_at_pick">
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+const STATES = ['Alabama', 'Arizona', 'California', 'Colorado', 'Connecticut', 'Florida', 'New York', 'North Carolina', 'South Carolina', 'Texas'].map((s) => s + ', USA');
+const box = document.getElementById('state');
+const list = document.getElementById('state-list');
+let timer = 0;
+const show = () => {
+  const q = box.value.trim().toLowerCase();
+  list.innerHTML = '';
+  const hits = q ? STATES.filter((s) => s.toLowerCase().includes(q)) : [];
+  for (const name of hits) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.textContent = name;
+    const pick = () => { document.getElementById('typed_at_pick').value ||= box.value; box.value = name; document.getElementById('state_value').value = name; list.hidden = true; box.setAttribute('aria-expanded', 'false'); };
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); pick(); });
+    li.addEventListener('click', pick);
+    list.appendChild(li);
+  }
+  list.hidden = !hits.length;
+  box.setAttribute('aria-expanded', String(Boolean(hits.length)));
+};
+box.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
+</script>`,
+);
 // Greenhouse-style lists where two menus stay open (Verkada, 2026-12-03: the visa sponsorship list read
 // the Gender / Veteran menus' Male, Female… as its own choices → Needs you). The visa list names its own
 // menu (aria-controls) only once opened, as react-select does.
@@ -806,6 +846,55 @@ ${next('Save and Continue')}`,
 }
 
 /**
+ * JobDiva's Quick Apply (No Account) form (www1.jobdiva.com/portal, Akraya, the user 2026-12-10): the phone
+ * box has its own flag + "+1" in front of it, and a styled tick box at the end ("By proceeding, you
+ * acknowledge and consent to … collecting and processing your personal data …") must be ticked. Used by
+ * test/jobdiva.mjs.
+ *
+ * The page opens as the job post (the user, 2026-12-16): "Apply Now" opens a pop-up "How would you like
+ * to apply?" with Sign Into My Account / Create an Account + Apply / Quick Apply (No Account) / Cancel.
+ * Only Quick Apply shows the form; the other two write window.__jdWrong.
+ */
+export const JOBDIVA_PAGE = page(
+  'Senior Data Scientist - Akraya',
+  `<header><a href="#">Search Jobs</a> <a href="#" onclick="window.__jdWrong='header sign in'">Sign In</a> <a href="#">Register With Us</a></header>
+<h1>Senior Data Scientist, Product Analytics and Partnerships : 26-03616</h1>
+<p>Herndon, VA · Remote · Contract</p>
+<button id="jd-apply" type="button" class="btn btn-primary"><span>✓</span> Apply Now</button>
+<h2>Job Description</h2><p>Architect, build and provision cloud infrastructure.</p>
+<div id="jd-choose" class="modal" role="dialog" hidden><p><b>You're almost there!</b><br>How would you like to apply?</p>
+  <button type="button" class="btn" onclick="window.__jdWrong='Sign Into My Account'">Sign Into My Account</button>
+  <button type="button" class="btn" onclick="window.__jdWrong='Create an Account + Apply'">Create an Account + Apply</button>
+  <button type="button" class="btn" id="jd-quick">Quick Apply (No Account)</button>
+  <button type="button" class="btn" onclick="document.getElementById('jd-choose').hidden=true">Cancel</button>
+</div>
+<template id="jd-form">
+<h2>My Application</h2>
+<style>.tel{display:flex;align-items:center;gap:8px;border:1px solid #888;width:420px;padding:2px 6px}.tel input{border:0;margin:0}.cc{display:flex;gap:4px;align-items:center;cursor:pointer}.box{display:flex;gap:10px;margin-top:18px;max-width:600px}.box input{position:absolute;opacity:0;width:1px;height:1px}.mark{width:18px;height:18px;border:2px solid #e8623a;flex:none}.box input:checked+.mark{background:#e8623a}</style>
+<form action="/jobdiva/14/submit" method="post">
+  <label for="jd-first">First Name *</label><input id="jd-first" name="first" required>
+  <label for="jd-last">Last Name *</label><input id="jd-last" name="last" required>
+  <label for="jd-email">Email *</label><input id="jd-email" name="email" type="email" required>
+  <div class="field"><label for="jd-phone">Phone</label>
+    <div class="tel"><div class="cc" role="button" aria-haspopup="listbox"><span class="fi">🇺🇸</span><span>˅</span><span class="dial">+1</span></div><input id="jd-phone" name="phone" type="tel" placeholder="(201) 555-0123"></div>
+  </div>
+  <label class="box"><input id="jd-consent" type="checkbox" name="consent" required><span class="mark"></span><span>By proceeding, you acknowledge and consent to Akraya Inc. collecting and processing your personal data solely for recruitment purposes. We are committed to protecting your information and handle it securely in full compliance with privacy laws. <a href="#">Read More</a></span></label>
+  <label for="jd-resume">Upload Your Resume *</label><input id="jd-resume" name="resume" type="file" required>
+  <button type="button">Cancel</button> <button type="submit">Submit Application</button>
+</form>
+</template>
+<script>
+document.getElementById('jd-apply').addEventListener('click', () => { document.getElementById('jd-choose').hidden = false; });
+document.getElementById('jd-quick').addEventListener('click', () => {
+  document.getElementById('jd-choose').hidden = true;
+  document.getElementById('jd-apply').hidden = true;
+  document.body.appendChild(document.getElementById('jd-form').content.cloneNode(true));
+  window.__jdQuick = (window.__jdQuick || 0) + 1;
+});
+</script>`,
+);
+
+/**
  * Dayforce's Personal Information step (jobs.dayforcehcm.com), built like the real one with Ant
  * Design 5 selects (loaded from unpkg: this page needs the internet). Its lists open on mousedown,
  * draw only the rows in view, and keep a hidden role=listbox of values. Used by test/dayforce.mjs.
@@ -898,6 +987,20 @@ export function startFake() {
     conflicts: 0,
     missing: false, // true: answers as an older romva.space (403 for these calls)
     learned: [], // Study: the questions betaR met (one per site and question)
+    // betaR 2.9.0: the Profile's question list (Edit Profile → Questions) betaR downloads.
+    questions: { version: 'q1', items: [{ question: 'Primary language', answer: 'Spanish', group: 'q:primary language' }], technical: [] },
+    questionHits: 0,
+    // betaR 3.0.0 (QUESTION-GROUPS-PLAN phase 2): the live streams open now, answers betaR saved
+    // (Study / Save to profile / ChatGPT's), and Generate parts for betaR's AI tab.
+    liveStreams: [],
+    liveOpened: 0,
+    questionSaves: [],
+    generateJobs: [], // { id, provider, site, name, prompt, items, status, result }
+  };
+  /** romva.space's live signal to every betaR connected ('questions', 'defaults', 'generate'). */
+  const signal = (...signals) => {
+    for (const res of shared.liveStreams) res.write(`event: questions\ndata: ${JSON.stringify({ signals })}\n\n`);
+    return shared.liveStreams.length;
   };
   /** Another bidder saves (a new version), as from another computer. */
   const otherSave = (change, summary = 'Another bidder’s change') => {
@@ -1039,12 +1142,61 @@ export function startFake() {
         return json(res, 200, { version: shared.version, savedAt: shared.savedAt, savedBy: shared.savedBy });
       }
       if (path === '/api/profiles/prof-1/apply-defaults/history') return json(res, 200, shared.history);
-      // Study: the questions betaR met on a site's forms, kept while Study is on for the site.
+      // betaR 2.9.0: the Profile's question list, only its version when betaR has it already.
+      if (path === '/api/profiles/prof-1/questions/betar' && req.method === 'GET') {
+        shared.questionHits += 1;
+        const known = new URL(req.url, 'http://x').searchParams.get('version');
+        return json(res, 200, known === shared.questions.version ? { version: known, same: true } : shared.questions);
+      }
+      // betaR 3.0.0: the live stream (Server-Sent Events), held open.
+      if (path === '/api/profiles/prof-1/questions/live' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' });
+        res.write('retry: 5000\n\n: connected\n\n');
+        shared.liveStreams.push(res);
+        shared.liveOpened += 1;
+        const ping = setInterval(() => res.write(': ping\n\n'), 20_000);
+        res.on('close', () => {
+          clearInterval(ping);
+          shared.liveStreams = shared.liveStreams.filter((item) => item !== res);
+        });
+        return undefined;
+      }
+      // betaR 3.0.0: answers from the Autofill window / ChatGPT's become the Profile's answers.
+      if (path === '/api/profiles/prof-1/questions/save' && req.method === 'POST') {
+        const input = readJson();
+        shared.questionSaves.push(input);
+        let saved = 0;
+        for (const item of input.items ?? []) {
+          const key = String(item.question).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+          const has = shared.questions.items.find((row) => row.group === `q:${key}`);
+          if (has && input.origin === 'forms') continue;
+          shared.questions.items = [...shared.questions.items.filter((row) => row.group !== `q:${key}`), { question: item.question, answer: item.answer, group: `q:${key}` }];
+          saved += 1;
+        }
+        if (saved) shared.questions.version = `q${Date.now()}`;
+        return json(res, 200, { saved, skipped: [] });
+      }
+      // betaR 3.0.0: Generate parts for its AI tab.
+      if (path === '/api/profiles/prof-1/questions/generate/next' && req.method === 'GET') {
+        const job = shared.generateJobs.find((item) => item.status === 'queued');
+        if (!job) return json(res, 200, { job: null });
+        job.status = 'taken';
+        job.takenBy = new URL(req.url, 'http://x').searchParams.get('worker') || '';
+        const { id, provider, site, name, prompt, items } = job;
+        return json(res, 200, { job: { id, provider, site, name, prompt, items } });
+      }
+      const generateResult = path.match(/^\/api\/profiles\/prof-1\/questions\/generate\/([^/]+)\/result$/);
+      if (generateResult && req.method === 'POST') {
+        const job = shared.generateJobs.find((item) => item.id === generateResult[1]);
+        if (!job) return json(res, 404, { error: { message: 'No such Generate part.' } });
+        job.result = readJson();
+        job.status = job.result.answers?.length ? 'done' : 'failed';
+        return json(res, 200, { saved: job.result.answers?.length ?? 0, status: job.status });
+      }
+      // Study: the questions betaR met on a site's forms (every site).
       if (path === '/api/profiles/prof-1/apply-defaults/learned' && req.method === 'POST') {
         const input = readJson();
-        // As romva.space (2.6.0): on unless switched off; an older document (no studyDefault) is on everywhere.
-        const studyOn = shared.defaults?.studyDefault === 'on' ? shared.defaults?.sites?.[input.site]?.study !== false : true;
-        if (!studyOn) return json(res, 200, { study: false, learned: 0 });
+        // As romva.space (betaR 2.8.0): every site, whatever its Study switch says.
         const now = new Date().toISOString();
         let learned = 0;
         for (const field of input.fields || []) {
@@ -1189,6 +1341,7 @@ export function startFake() {
       }
       if (path === '/jobs/8') return html(res, COMPANY_FRAME_PAGE(base));
       if (path === '/dayforce/13') return html(res, DAYFORCE_PAGE);
+      if (path === '/jobdiva/14') return html(res, JOBDIVA_PAGE);
       if (/\/submit$/.test(path) && req.method === 'POST') {
         submissions[path] = body.toString('latin1');
         return html(res, THANKS);
@@ -1203,7 +1356,7 @@ export function startFake() {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, control, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, close: () => server.close() });
+      resolve({ url: base, profile: PROFILE_DETAIL.profile, bids, control, submissions, mailAsks, calls, accounts, accountLog, shared, otherSave, signal, close: () => { for (const res of shared.liveStreams) res.destroy(); server.close(); } });
     });
   });
 }

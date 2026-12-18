@@ -75,7 +75,10 @@ On the dashboard's **Auto apply** tab, press **Start**.
      page and left for you at its final Submit, with a report of what went in
      each field; a site that is **Off** is left for you without filling it.
 - A job post with no form yet: betaR presses its **Apply** button first
-  (Workday: **Apply Manually**). A form that opens in a new tab is followed
+  (Workday: **Apply Manually**). When the site then asks how to apply, the
+  choice **without an account** is always taken: JobDiva's **Apply Now** →
+  **Quick Apply (No Account)** (never "Sign Into My Account" or "Create an
+  Account + Apply"), "Continue as guest", "Apply without an account". A form that opens in a new tab is followed
   there; a company page that shows the form in a frame from the job site
   (iCIMS, an embedded Greenhouse…) gets the form opened in the tab itself.
 - When the site says the application was sent ("Thank you for applying"…),
@@ -87,6 +90,7 @@ On the dashboard's **Auto apply** tab, press **Start**.
 | Site | What auto apply does |
 | --- | --- |
 | **Greenhouse**, **Lever**, **Ashby**, **Workable**, **BambooHR**, **Breezy**, **JazzHR**, **SmartRecruiters**, **Recruitee**, **Rippling**… (no account) | fills the form (Apply / "I'm interested" first when the page has none yet) and submits |
+| **JobDiva** (www1.jobdiva.com/portal) | Apply Now → **Quick Apply (No Account)** → fills the form (name, email, phone without a second +1, text-message / consent boxes, Resume) and presses **Submit Application** when **Other sites** is on Auto-submit |
 | **Workday** (and iCIMS, Taleo, SuccessFactors… that want an account) | Apply → Apply Manually → signs in, or creates the account, with the Profile's email and the **job-site password** (dashboard → Defaults → Common answers); then each step (Save and Continue) and Submit. A sign-in that asks for the email first and the password on the next page (iCIMS) too. Without a password: left for you |
 | remote job boards (**We Work Remotely**, **Remote OK**, **Remotive**, **Himalayas**) and job search sites (**Jobright**, **HiringCafe**) | presses the board's Apply button and follows it to the company's form, then as above |
 | a site that **emails a code or a link** (Greenhouse's security code, a new account's email check) | romva.space reads the Profile's Outlook (Edit Profile → Email there) and hands it over: the code is typed in and the button pressed; a link is opened in a background tab, then the form reloaded. None in 3 minutes, or Outlook not connected: left for you |
@@ -375,6 +379,54 @@ them apart.
     choice with "This field is required": the choice is picked again. A field
     the page marks required or invalid is never "already filled". "GDPR …" lists
     get the agreeing choice even before it is read (altv 3.7.5 too).
+- 3.2.0 (2026-12-17, search lists typed slowly): a "Start typing…" list
+  (location, school, state…) is typed **one key at a time, 0.3 s apart**, and
+  the list the site shows after each key is read; as soon as it holds the
+  answer, that choice is picked ("C" already shows "California, USA"). The
+  first 16 keys go slowly, the rest quickly; Workday pickers still search on
+  Enter. A **Location** box whose grey help line asks for the US state
+  ("Please confirm the US state you are based", Ashby) gets the Profile's
+  state (California / CA), not the city. Help lines under a field are now
+  kept for every field (the scan read them, then dropped them), so the rules
+  and ChatGPT see them too. `node test/closed.mjs` (/state/23).
+- 3.1.1 (2026-12-17, "Where are you located?"): a list of places (radio
+  buttons US Remote / Mountain View, California / India Remote / Bengaluru,
+  India / London / Australia / Sydney) gets **US Remote**; without one, the
+  Profile's city, a Bay Area place, then California, then the United States.
+  Never another country's place; no such choice → the old way (Profile place,
+  else ChatGPT). Not for relocation or office questions. test/unit.mjs.
+- 3.1.0 (2026-12-16, JobDiva): auto apply and Apply press the job post's
+  **Apply Now**, then **Quick Apply (No Account)** in the pop-up "How would you
+  like to apply?", then fill the form and (auto apply, Other sites on
+  Auto-submit) press **Submit Application**. A choice without an account
+  ("No account", "without an account", "as a guest") always comes first; a new
+  button after a press is pressed within 2.5 s. Button names lose icons at
+  either end ("✓ Apply Now" was not read as Apply). test/jobdiva.mjs.
+- 2.7.6 (2026-12-10, Greenhouse): "Please select all locations where you could
+  work onsite at least 2 days per week … If you prefer or require a fully remote
+  arrangement, select 'Remote only'" (tick boxes San Francisco / New York City /
+  Seattle / London / Remote only) → only **Remote only** is ticked. A base Q&A
+  question for every site (`officeHubs`, Defaults tab); any list of office
+  locations with a remote choice takes that choice. Emptied → ChatGPT.
+- 2.7.5 (2026-12-10, Lever): Lever reads the uploaded Resume and overwrites
+  every box not changed by hand (Current company "Apple", location…). betaR now
+  waits while Lever shows it is reading the Resume (up to 25 s), its typed
+  answers count as changed by hand (Current company stays **Airbnb**), and
+  Current location is picked after the read, so Lever's hidden place stays
+  "Millbrae, CA, USA" (`node test/lever-company.mjs`, Lever's read faked).
+- 2.7.4 (2026-12-10, JobDiva's Quick Apply (No Account)): a **phone box with its
+  own "+1" / flag / dial-code list beside it** gets the number only ("(213)
+  555-0100"), never "+1" a second time (it showed "+1 +1 …"). Tick boxes worded
+  **"By proceeding, you acknowledge and consent …"** (personal data, privacy
+  laws, data protection) are agreements and get ticked; newsletters, marketing
+  and job alerts stay unticked. test/jobdiva.mjs.
+- 2.7.3 (2026-12-10, a form's "Current company" got Apple): **Current company**
+  is now a Q&A question on the Defaults tab, "What is your current company
+  (current employer)?" = **Airbnb**, used for every Current company / Current
+  employer / Most recent employer field and told to ChatGPT. It beats the
+  Profile's first work entry (where Apple came from). Emptied there → the
+  Profile's current job (no end date). Personal info has no Current company row
+  any more (an old value there is no longer used).
 - 2.6.9 (2026-12-03):
   - **A list read another list's choices** (Verkada: "Will you now or at any
     point in the future require employer visa sponsorship" in Needs you with
@@ -438,7 +490,10 @@ them apart.
   romva.space (the Resume JSON has none); never the availability date.
 - A country list without the United States: **Other**, and its "please
   specify" box gets United States. A metro list without Millbrae: San Francisco
-  Bay Area, else San Francisco. X / Twitter and Facebook links (Defaults →
+  Bay Area, else San Francisco. Lever's **Current location**: the city
+  ("Millbrae") is typed key by key and Lever's own row ("Millbrae, CA, USA")
+  picked, so its hidden place is set too (Lever empties a box left with its
+  list open; `node test/lever-location.mjs`). X / Twitter and Facebook links (Defaults →
   Personal info) go only into a box that asks for that site.
 - Not brought over (on purpose): altv's banner (betaR has the Autofill window),
   and "I don't wish to answer" for every unknown question (betaR's confirmed

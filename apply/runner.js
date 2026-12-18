@@ -13,12 +13,12 @@
  *   by page and submitted by itself. On the way: a job post's Apply button
  *   (Workday: "Apply Manually"), a form shown in a frame from the job site
  *   (opened itself), and a sign-in or new account (Workday, iCIMS…) with the
- *   Profile's email and the job-site password (the dashboard's Defaults tab).
+ *   Profile's email and the job-site password (kept on romva.space).
  *   One that needs a person — no password set, an emailed code or link, a
  *   captcha, a required question nobody could answer, a form the site would
  *   not take, no Submit button, LinkedIn / Indeed's own Easy Apply — is left
  *   open for you under "Needs you", and the next one starts.
- *   Each job site has its own switch on the Defaults tab: Auto-submit; Dry run
+ *   Each job site has its own switch on romva.space (Edit Profile → Job sites): Auto-submit; Dry run
  *   (filled page by page, then left for you at the final Submit, with a report
  *   of what went in each field); Off (left for you, not filled).
  *
@@ -34,7 +34,7 @@ import { bidFor, dataFor, dropData, markApplied, markExpired, numberFor, onAppli
 import { answersFor } from './answers.js';
 import * as defaults from './defaults.js';
 import { siteForUrl, siteName } from './site-forms.js';
-import { sharedAnswers, studyFields } from './study.js';
+import { sharedAnswers, studyBatches, studyFields } from './study.js';
 import { pinOf, setPin } from './pins.js';
 
 const TICK_MS = 2500;
@@ -262,12 +262,12 @@ function stepTitleOnPage() {
 }
 
 /**
- * Study: a filled page's questions go to romva.space, once per page, for every site whose Study
- * is not switched off (betaR 2.6.0, the user 2026-12-01: "save the step and questions … all case
+ * Study: a filled page's questions go to romva.space, once per page, for every site (betaR 2.8.0:
+ * whatever the site's Study switch says; the user 2026-12-12 "save all questions … every platform") (betaR 2.6.0, the user 2026-12-01: "save the step and questions … all case
  * of question if you know"): every question with the step it is on (1, 2, 3… in the order this
  * application met its pages, and the step's title), the answer betaR gave and where it came from.
- * And ChatGPT's answers that are the same for every job go into the Q&A every site shares
- * ("Save at once, all sites"), so the next form anywhere fills them without asking ChatGPT.
+ * And ChatGPT's answers that are the same for every job become the Profile's own answers on romva.space
+ * (Edit Profile → Questions, "From forms"), so the next form anywhere fills them without asking ChatGPT.
  * Never holds the job up.
  */
 async function studyPage(job, siteId, fingerprint) {
@@ -280,26 +280,24 @@ async function studyPage(job, siteId, fingerprint) {
   const stepTitle = await exec(job.tabId, stepTitleOnPage, [], 3000).catch(() => '');
   const share = sharedAnswers(raw, { company: job.company });
   if (share.length) {
+    // betaR 3.0.0: the Profile's own answers on romva.space ("From forms"), only where it has none.
     void defaults
-      .study(owner.id, { siteId, scope: 'all', items: share })
+      .saveAnswers(owner.id, { site: siteId, job: label(job), origin: 'forms', items: share })
       .then((result) => {
-        const made = (result?.added || 0) + (result?.updated || 0);
-        if (made) void note(`Shared ${made} ChatGPT answer(s) with every site's Q&A — ${label(job)}`);
+        if (result?.saved) void note(`Kept ${result.saved} ChatGPT answer(s) on the Profile's Questions (romva.space), for every site — ${label(job)}`);
       })
       .catch(() => undefined);
   }
-  if (!(await defaults.studyFor(owner.id, siteId).catch(() => true))) return;
   const fields = studyFields(raw, { step, stepTitle });
   if (!fields.length) return;
-  void defaults
-    .addLearned(owner.id, { site: siteId, job: label(job), fields })
-    .then((result) => {
-      if (result?.learned) void note(`Study: ${result.learned} question(s) from ${siteName(siteId)} kept (step ${step}${stepTitle ? `, ${stepTitle}` : ''}) — ${label(job)}`);
-    })
-    .catch(() => undefined);
+  void (async () => {
+    let learned = 0;
+    for (const batch of studyBatches(fields)) learned += (await defaults.addLearned(owner.id, { site: siteId, job: label(job), fields: batch }))?.learned || 0;
+    if (learned) void note(`Study: ${learned} question(s) from ${siteName(siteId)} kept (step ${step}${stepTitle ? `, ${stepTitle}` : ''}) — ${label(job)}`);
+  })().catch(() => undefined);
 }
 
-/** A site's switch on the Defaults tab ('on', 'dry', 'off'). */
+/** A site's switch, set on romva.space → Edit Profile → Job sites ('on', 'dry', 'off'). */
 async function siteSwitch(siteId) {
   const owner = await tokenProfile().catch(() => null);
   if (!owner?.id) return 'on';
@@ -460,7 +458,7 @@ export const bigBoard = (url) => siteOf(url, BIG_BOARDS);
 /** The talent platform a page is on (Toptal, Turing…), or ''. */
 export const talentPlatform = (url) => siteOf(url, TALENT_SITES);
 
-/** The sign-in for job-site accounts: the Profile's email and the job-site password (the Defaults tab). */
+/** The sign-in for job-site accounts: the Profile's email and the job-site password (romva.space → Edit Profile → Job sites). */
 async function credentialsFor(job) {
   const data = await dataFor(job.bidId).catch(() => null);
   const owner = await tokenProfile().catch(() => null);
@@ -718,6 +716,8 @@ async function tickJob(job) {
     job.lastUrl = probe.url;
     job.pageAt = Date.now();
     job.applyPresses = 0;
+    job.applySame = 0;
+    job.applyLabel = '';
   }
 
   if (probe.sent) {
@@ -762,11 +762,11 @@ async function tickJob(job) {
     await needsYou(job, `${talent} is a talent platform (one profile, tests and interviews, not a form per job): apply there yourself`);
     return;
   }
-  // The job site's switch on the Defaults tab: Off is left for you (once there is something to fill).
+  // The job site's switch (romva.space → Edit Profile → Job sites): Off is left for you (once there is something to fill).
   const siteId = siteForUrl(probe.url);
   const siteMode = job.mode === 'auto' ? await siteSwitch(siteId) : 'on';
   if (siteMode === 'off' && (probe.form || probe.account || probe.emailFirst || autofill?.hasQuestions)) {
-    await needsYou(job, `${siteName(siteId)} is Off on the Defaults tab: apply there yourself`);
+    await needsYou(job, `${siteName(siteId)} is Off on romva.space (Edit Profile → Job sites): apply there yourself`);
     return;
   }
   // The site emailed a code or a link (Greenhouse's security code, a new account's check): romva.space reads the Profile's Outlook.
@@ -829,9 +829,13 @@ async function tickJob(job) {
       await runAutofill(job.tabId);
       return;
     }
-    // No form on this page: a job post's Apply button, if it has one.
-    if (probe.apply && job.applyPresses < 2 && Date.now() - job.applyAt > 8000) {
+    // No form on this page: a job post's Apply button, if it has one. A new button after it (JobDiva:
+    // "Apply Now", then "Quick Apply (No Account)" in its pop-up) is pressed soon; the same one twice at most.
+    const sameButton = probe.apply === job.applyLabel;
+    if (probe.apply && job.applyPresses < 4 && (!sameButton || (job.applySame ?? 0) < 2) && Date.now() - job.applyAt > (sameButton ? 8000 : 2500)) {
       job.applyPresses += 1;
+      job.applySame = sameButton ? (job.applySame ?? 0) + 1 : 1;
+      job.applyLabel = probe.apply;
       job.applyAt = Date.now();
       setStep(job, `Pressed “${probe.apply}”`);
       await press(job.tabId, 'apply');
@@ -1017,7 +1021,7 @@ export async function startAuto() {
   await writeAuto({ running: true, startedAt: Date.now(), count: 0, failed: 0, tried: [], note: '', nextAt: 0 });
   const { submit, limit } = await autoSettings();
   await note(
-    `Auto apply started: up to ${limit} applications, ${submit ? 'submitted by itself on the sites set to Auto-submit (Defaults tab; Dry run: filled, left for you)' : 'each left for you to submit'}.`,
+    `Auto apply started: up to ${limit} applications, ${submit ? 'submitted by itself on the sites set to Auto-submit (romva.space → Edit Profile → Job sites; Dry run: filled, left for you)' : 'each left for you to submit'}.`,
     'ok',
   );
   void pump();

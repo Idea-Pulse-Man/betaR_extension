@@ -77,7 +77,12 @@ function publicTask(task, ahead = 0) {
   };
 }
 
-export async function enqueue({ applicationId, prompt, questions, label = '' }) {
+/**
+ * A question set for the AI's chat. `site` asks that AI's tab whatever Settings says (Generate on
+ * romva.space names its AI); `generate` ({ profileId, jobId }) marks a Generate part, whose answers
+ * go back to romva.space when the chat ends (useFinished).
+ */
+export async function enqueue({ applicationId, prompt, questions, label = '', site = '', generate = null }) {
   const all = await load();
   const id = all.next++;
   all.tasks[id] = {
@@ -86,6 +91,8 @@ export async function enqueue({ applicationId, prompt, questions, label = '' }) 
     prompt: String(prompt || ''),
     questions: Array.isArray(questions) ? questions : [],
     label,
+    siteWanted: OTHER_SITES[site] || site === 'chatgpt' ? site : '',
+    generate: generate && typeof generate === 'object' ? generate : null,
     status: 'queued',
     createdAt: new Date().toISOString(),
     answers: null,
@@ -110,13 +117,26 @@ export async function busyFor(applicationId) {
   return Object.values(all.tasks).some((t) => t.applicationId === applicationId && (t.status === 'queued' || t.status === 'generating'));
 }
 
+/** Called with each finished task (completed, failed or cancelled): Generate parts go back to romva.space. */
+let onFinished = async () => undefined;
+export function useFinished(fn) {
+  onFinished = fn;
+}
+
 async function finish(task, changes) {
   Object.assign(task, changes, { finishedAt: Date.now() });
   const windowId = task.windowId;
   task.windowId = null; // first, so closing it is not taken for a closed window
   if (windowId) await chrome.windows.remove(windowId).catch(() => undefined);
   await store();
+  await Promise.resolve(onFinished(publicTask(task), task)).catch(() => undefined);
   void pump();
+}
+
+/** A Generate part waiting or being asked here (only one at a time is taken from romva.space). */
+export async function generateBusy() {
+  const all = await load();
+  return Object.values(all.tasks).some((t) => t.generate && (t.status === 'queued' || t.status === 'generating'));
 }
 
 export async function cancel(id) {
@@ -169,8 +189,8 @@ export async function qaSite() {
   return OTHER_SITES[settings?.qaAi] ? settings.qaAi : 'chatgpt';
 }
 
-async function startChat(message, requestId) {
-  const site = await qaSite();
+async function startChat(message, requestId, wanted = '') {
+  const site = wanted || (await qaSite());
   if (site !== 'chatgpt') {
     // ai-ask.js (the Resume maker's hands on each site) types it, waits for the whole reply and reads
     // only the reply; its maker-answer / maker-error comes back through background.js to onChatMessage.
@@ -217,13 +237,13 @@ export async function pump() {
     const next = tasks.filter((t) => t.status === 'queued').sort((a, b) => a.id - b.id)[0];
     if (!next) return;
     next.status = 'generating';
-    next.site = await qaSite();
+    next.site = next.siteWanted || (await qaSite());
     next.claimedAt = new Date().toISOString();
     next.startedAt = Date.now();
     next.requestId = `betar-answer-${next.id}-${crypto.randomUUID()}`;
     await store();
     try {
-      const windowId = await startChat(next.prompt, next.requestId);
+      const windowId = await startChat(next.prompt, next.requestId, next.site);
       if (next.status === 'generating') {
         next.windowId = windowId;
         await store();

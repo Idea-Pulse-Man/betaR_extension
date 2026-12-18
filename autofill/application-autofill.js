@@ -416,8 +416,8 @@
         </div>
         <div class="confirm-bar study-bar" id="studyBar" hidden>
           <span class="confirm-msg" id="studyMsg"></span>
-          <button type="button" class="mini-btn primary" id="studySite">This site</button>
-          <button type="button" class="mini-btn primary" id="studyAll">All sites</button>
+          <button type="button" class="mini-btn primary" id="studySite" hidden>This site</button>
+          <button type="button" class="mini-btn primary" id="studyAll">Save</button>
           <button type="button" class="mini-btn" id="studyCancel">Cancel</button>
         </div>
         <div class="confirm-bar" id="confirmBar" hidden>
@@ -1957,10 +1957,17 @@
       collectDocuments()
         .flatMap((doc) => [...doc.querySelectorAll("input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].map((el) => el.value || ""))
         .join("\u0001");
+    // Lever shows "parsing" (.resume-upload-working) while it reads the Resume; its answer then overwrites
+    // every box not yet changed by hand: Current company ("Apple"), location, phone… So betaR waits it out
+    // (up to 25 s) before filling (2026-12-10).
+    const reading = () =>
+      collectDocuments().some((doc) =>
+        [...doc.querySelectorAll(".resume-upload-working")].some((node) => node.getClientRects().length > 0 && getComputedStyle(node).display !== "none"),
+      );
     const started = Date.now();
     let last = values();
     let changedAt = 0;
-    while (Date.now() - started < 8000) {
+    while (Date.now() - started < (reading() ? 25000 : 8000)) {
       await sleep(500);
       if (state.cancelled) return false;
       const now = values();
@@ -1969,6 +1976,7 @@
         changedAt = Date.now();
         continue;
       }
+      if (reading()) continue;
       if (!changedAt && Date.now() - started >= 3000) return false;
       if (changedAt && Date.now() - changedAt >= 1500) return true;
     }
@@ -3256,15 +3264,13 @@
       setStatus(`Study: pick or type the answer first for “${clip(missing[0].question, 60)}”${missing.length > 1 ? ` (and ${missing.length - 1} more)` : ""}.`);
       return;
     }
-    const where = await toBackground({ type: "study-where" }).catch(() => null);
-    state.studySite = where?.name || "this site";
-    $("studySite").textContent = `Only ${state.studySite}`;
-    $("studyMsg").textContent = `Study ${list.length} question${list.length === 1 ? "" : "s"}: betaR answers ${list.length === 1 ? "it" : "them"} this way from now on, for every bidder on the Profile.`;
+    // betaR 3.0.0: the Profile's own answers on romva.space (Edit Profile → Questions), every site.
+    $("studyMsg").textContent = `Study ${list.length} question${list.length === 1 ? "" : "s"}: saved as the Profile's answer${list.length === 1 ? "" : "s"} on romva.space (Edit Profile → Questions), so betaR answers ${list.length === 1 ? "it" : "them"} this way on every site, for every bidder on the Profile.`;
     $("studyBar").hidden = false;
   }
 
-  /** Keeps the ticked questions with their answers in the Q&A ('site': this job site, 'all': every site). */
-  async function studyChosen(scope) {
+  /** Saves the ticked questions with their answers as the Profile's own answers on romva.space (every site). */
+  async function studyChosen() {
     const ticked = state.questions.filter((question) => state.chosen.has(question.id) && studyableKind(question));
     // Technical questions are never kept (the user, 2026-12-01): ChatGPT answers them for each job.
     const list = ticked.filter((question) => !isTech(question));
@@ -3277,11 +3283,11 @@
     if (!list.length || state.studying) return;
     state.studying = true;
     renderAskBar();
-    const where = scope === "all" ? "all sites" : state.studySite || "this site";
-    setStatus(`Study: keeping ${list.length} question${list.length === 1 ? "" : "s"} for ${where}…`, true);
+    const where = "every site";
+    setStatus(`Study: saving ${list.length} answer${list.length === 1 ? "" : "s"} on the Profile's Questions…`, true);
     try {
-      const items = list.map((question) => ({ question: question.question, answer: studyAnswerOf(question), options: question.options || [] }));
-      const result = await toBackground({ type: "study-add", scope, items });
+      const items = list.map((question) => ({ question: question.question, answer: studyAnswerOf(question), options: question.options || [], element: question.element || "" }));
+      const result = await toBackground({ type: "study-add", items, job: state.source?.application?.company || "" });
       if (!result?.ok) throw new Error(result?.error || "betaR did not answer");
       // The answers this site gets now: used at once on this page and the next ones.
       const kept = state.source?.profile?.application_answers;
@@ -3290,6 +3296,7 @@
         if (Array.isArray(result.answers.siteQa)) kept.siteQa = result.answers.siteQa;
         if (Array.isArray(result.answers.siteSet)) kept.siteSet = result.answers.siteSet;
         if (Array.isArray(result.answers.saved)) kept.saved = result.answers.saved;
+        if (Array.isArray(result.answers.profileQa)) kept.profileQa = result.answers.profileQa;
       }
       for (const question of list) question.studied = result.where || where;
       // An answer picked or typed here (not on the page yet) goes onto the page now.
@@ -3297,9 +3304,11 @@
       if (toFill.size) await applyAnswers({ only: (question) => toFill.has(question.id), replace: true, quiet: true });
       for (const question of list) state.chosen.delete(question.id);
       renderList();
-      const how = result.saved === "sent" ? "saved on romva.space" : result.saved === "clash" ? "another bidder changed the answers too: choose on betaR's Defaults tab" : "kept in this Chrome, sent when romva.space answers";
+      const saved = Number(result.saved) || 0;
+      const fromProfile = (result.skipped || []).filter((item) => item.why === "from the Profile").length;
       const techNote = techSkipped ? ` ${techSkipped} technical question${techSkipped === 1 ? " was" : "s were"} not kept (ChatGPT answers those for each job).` : "";
-      setStatus(`Studied ${list.length} for ${result.where || where} (${how}). The next forms fill ${list.length === 1 ? "it" : "them"} by themselves.${techNote}`);
+      const profileNote = fromProfile ? ` ${fromProfile} come${fromProfile === 1 ? "s" : ""} from the Profile itself: change ${fromProfile === 1 ? "it" : "them"} on romva.space → Edit Profile.` : "";
+      setStatus(`Studied ${saved} of ${list.length}: saved on romva.space (Edit Profile → Questions) for every site. The next forms fill ${saved === 1 ? "it" : "them"} by themselves.${profileNote}${techNote}`);
     } catch (error) {
       setStatus(`Study failed: ${error?.message || error}`);
     } finally {
@@ -4204,7 +4213,7 @@
       return;
     }
     if (question.kind === "eeo" || question.kind === "agreement") {
-      setStatus(`“${clip(question.question, 70)}”: set this on the Defaults tab (EEO and agreements are never asked of ChatGPT).`);
+      setStatus(`“${clip(question.question, 70)}”: set this on romva.space → Edit Profile (EEO and agreements are never asked of ChatGPT).`);
       return;
     }
     if (!state.match?.ok) {
@@ -4889,8 +4898,7 @@
   });
   $("askChosen").addEventListener("click", () => void askChosen());
   $("studyChosen").addEventListener("click", () => void openStudy());
-  $("studySite").addEventListener("click", () => void studyChosen("site"));
-  $("studyAll").addEventListener("click", () => void studyChosen("all"));
+  $("studyAll").addEventListener("click", () => void studyChosen());
   $("studyCancel").addEventListener("click", () => {
     $("studyBar").hidden = true;
   });
@@ -4952,6 +4960,107 @@
   });
   $("collapse").addEventListener("click", () => { $("body").hidden = !$("body").hidden; });
 
+  /**
+   * betaR 2.8.0 — Study at Submit / Next (the user, 2026-12-12: "save all questions and answers on
+   * supabase … I will bid, so you just save all the questions for every platform"): as a step of an
+   * application form is sent, every question on it goes to romva.space with the answer the form
+   * holds at that moment — yours when you typed or changed it, betaR's otherwise — on every site.
+   */
+  const STUDY_PRESS = /\b(submit|apply|next|continue|review|save|send|finish|complete|proceed|done)\b/i;
+  const STUDY_NOT = /\b(back|previous|prev|cancel|sign ?in|log ?in|sign ?up|register|create account|upload|attach|add( another| more)?|remove|delete|edit|search|filter|close|skip)\b/i;
+  const studySame = (a, b) => {
+    const norm = (value) => (Array.isArray(value) ? value.join(", ") : String(value ?? "")).trim().toLowerCase().replace(/\s+/g, " ");
+    const x = norm(a);
+    const y = norm(b);
+    return Boolean(x && y) && (x === y || x.includes(y) || y.includes(x));
+  };
+  function onStudyPress(event) {
+    // betaR's own clicks while it fills (Add another, a list's button…) are not a step sent; yours always are.
+    if (state.filling && !event.isTrusted) return;
+    const el = event.target?.closest?.("button, [role='button'], input[type='submit'], input[type='button'], a");
+    if (!el || host.contains(el)) return;
+    const words = String(el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").trim().slice(0, 80);
+    if (!words || !STUDY_PRESS.test(words) || STUDY_NOT.test(words)) return;
+    studyThisPage();
+  }
+  let studyAt = 0;
+  function onStudySubmit() {
+    if (!state.filling) studyThisPage();
+  }
+  function studyThisPage() {
+    if (retired || Date.now() - studyAt < 1500) return;
+    try {
+      const docs = collectDocuments();
+      if (!window.JobStrikeFormScan.looksLikeApplication(docs)) return;
+      const scanned = window.JobStrikeFormScan.scan({ docs, tag: false });
+      const asked = scanned.filter((question) => question.element !== "password" && question.element !== "file" && !/password/i.test(question.question || ""));
+      // A sign-in or new-account page (a password and little else) is not a form's step.
+      if (!asked.length || (asked.length < scanned.length && asked.length <= 3)) return;
+      studyAt = Date.now();
+      const mine = new Map(state.questions.map((question) => [String(question.question || "").trim().toLowerCase(), question]));
+      const fields = asked.slice(0, 400).map((question) => {
+        const text = String(question.question || "").trim();
+        const ours = mine.get(text.toLowerCase());
+        const given = ours ? answerFor(ours) : null;
+        const live = String(question.currentValue ?? "").trim().slice(0, 4000);
+        const theirs = given ? (Array.isArray(given.value) ? given.value.map(String) : String(given.value ?? "")) : "";
+        const kept = given && studySame(theirs, live);
+        return {
+          question: text.slice(0, 600),
+          kind: String(question.kind || ""),
+          element: String(question.element || ""),
+          options: (question.options || []).slice(0, 60).map((option) => String(option).slice(0, 300)),
+          required: Boolean(question.required),
+          // What the form holds now; a choice list betaR filled keeps betaR's words for it.
+          value: kept ? theirs : live,
+          source: kept ? String(given.source || "") : live ? "you" : "",
+          key: kept ? String(state.profileAnswers?.[ours.id]?.key || "") : "",
+          status: "",
+        };
+      });
+      const app = state.match?.application;
+      const job = [app?.company, app?.jobTitle].filter(Boolean).join(" — ") || String(document.title || location.hostname).trim();
+      const stepTitle = window.JobStrikeFormScan.workdayStepLabel?.(document) || "";
+      sendStudy({ fields, job: job.slice(0, 200), stepTitle: String(stepTitle).slice(0, 120), url: location.href, at: Date.now() });
+    } catch (_error) {
+      /* Study never stands in the way of sending the form. */
+    }
+  }
+
+  /**
+   * A Submit that leaves the page at once can take the message with it: the page is kept in this
+   * tab's sessionStorage first and sent again from the next page of the same site (the background
+   * keeps one of the two). Gone once betaR answers.
+   */
+  const STUDY_PENDING = "betar-study-pending";
+  function sendStudy(payload) {
+    const saved = JSON.stringify(payload);
+    try {
+      sessionStorage.setItem(STUDY_PENDING, saved);
+    } catch (_error) {
+      /* storage blocked: sent once */
+    }
+    void toBackground({ type: "study-page", ...payload })
+      .then(() => {
+        try {
+          if (sessionStorage.getItem(STUDY_PENDING) === saved) sessionStorage.removeItem(STUDY_PENDING);
+        } catch (_error) {
+          /* nothing kept */
+        }
+      })
+      .catch(() => undefined);
+  }
+  function resendStudy() {
+    let payload = null;
+    try {
+      payload = JSON.parse(sessionStorage.getItem(STUDY_PENDING) || "null");
+      sessionStorage.removeItem(STUDY_PENDING);
+    } catch (_error) {
+      return;
+    }
+    if (payload && Array.isArray(payload.fields) && Date.now() - Number(payload.at || 0) < 10 * 60_000) sendStudy(payload);
+  }
+
   const watchedDocs = new WeakSet();
   function watchDocuments() {
     for (const doc of collectDocuments()) {
@@ -4963,6 +5072,8 @@
         observer.observe(doc.documentElement, { childList: true, subtree: true });
         observers.push(observer);
       }
+      doc.addEventListener("click", onStudyPress, true);
+      doc.addEventListener("submit", onStudySubmit, true);
       doc.addEventListener("focusin", (event) => {
         const id = event.target?.getAttribute?.("data-betar-q");
         // Filling focuses each field: that isn't you choosing a question.
@@ -5235,6 +5346,7 @@
   placeDialog(null);
   ensureMounted();
   watchDocuments();
+  resendStudy();
   window.addEventListener("pageshow", () => {
     ensureMounted();
     scheduleLauncherCheck();

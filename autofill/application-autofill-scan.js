@@ -51,6 +51,13 @@
    */
   const AGREEMENT =
     /\b(i (agree|acknowledge|consent|certify|attest)|agree to|privacy (notice|policy)|terms (of|and)|sms|text messages?)\b/i;
+  /**
+   * A tick box that speaks to "you" or says "by proceeding" (JobDiva's Quick Apply, the user 2026-12-10: "By
+   * proceeding, you acknowledge and consent to Akraya Inc. collecting and processing your personal data…" —
+   * "you must check all check box"): an agreement too.
+   */
+  const AGREEMENT_BOX =
+    /\b(you (hereby )?(agree|acknowledge|consent|accept|certify|attest|confirm|understand|authori[sz]e)|by (proceeding|submitting|continuing|checking|clicking|ticking|applying|selecting)|acknowledge and (agree|consent|accept)|consent to\b[^.]{0,60}\b(collect|process|stor|retain|us(e|ing))\w*|(personal|my) (data|information)\b[^.]{0,40}\b(collect|process)\w*|privacy (laws?|statement)|data protection)\b/i;
   /** "Do you / Are you / Have you …?" — never mark as agreement even if the word consent appears. */
   const AGREEMENT_QUESTION = /^(do|are|have|will|would|can|could|is|were|was|did)\b/i;
   const SIGNATURE = /\b(signature|e-?sign|sign here)\b/i;
@@ -888,6 +895,7 @@
             choice &&
             AGREEMENT.test(kindText) &&
             (question.element !== "radio group" || /\b(sms|text messages?|privacy|terms|agree|consent)\b/i.test(kindText))) ||
+          (!AGREEMENT_QUESTION.test(agreementLabel) && /checkbox/.test(question.element) && AGREEMENT_BOX.test(kindText)) ||
           (question.element === "text" && SIGNATURE.test(tidyText.text));
         const eeo = agreement ? "" : eeoOf(tidyText.text);
         // One tick box with no question over it ("Current role" in Greenhouse's Employment block): its own words.
@@ -906,6 +914,8 @@
           ...(question.multiple ? { multiple: true } : {}),
           ...(question.rich ? { rich: true } : {}),
           ...(question.accept ? { accept: question.accept } : {}),
+          // The grey line under the label (read by helpText, but never kept until 2026-12-17).
+          ...(question.help ? { help: question.help } : {}),
           kind: agreement ? "agreement" : eeo ? "eeo" : "question",
           eeo: eeo || "",
           section: question.section || "",
@@ -948,6 +958,7 @@
                       : "one option label",
                 options: yesNo ? (isYesNoList(recorded) ? recorded : ["Yes", "No"]) : longList ? [] : recorded,
                 currentValue: comboValue(el),
+                help: helpText(el),
                 section: sectionOf(el),
               },
               [el, ...partners],
@@ -1075,6 +1086,8 @@
                     ? ""
                     : textOf(el.selectedOptions?.[0])
                   : comboValue(el),
+              // The grey line under the label ("Please confirm the US state you are based", Ashby 2026-12-17).
+              help: helpText(el),
               section: sectionOf(el),
             },
             [el, ...partners],

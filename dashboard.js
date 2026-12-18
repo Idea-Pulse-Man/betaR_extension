@@ -12,15 +12,14 @@
  *   submits), the tabs being filled that way, and the Alt+B key.
  * - Auto apply: Start / Stop, its options, the next Ready applications, the tabs
  *   being filled and the ones that need you (apply/runner.js keeps them).
- * - Defaults (its own tab, defaults-page.js): the Profile's shared answers for
- *   application forms — each job site's default form, the Q&A for every site,
- *   saved answers, the job-site password, History (apply/defaults.js).
+ * - No Defaults tab since 3.0.0 (QUESTION-GROUPS-PLAN phase 2): the answers and each job site's
+ *   Auto-submit / Dry run / Off are romva.space's (Edit Profile → Questions / Job sites); betaR keeps a
+ *   hidden copy (apply/defaults.js, apply/profile-questions.js), live from romva.space's stream.
  * - Settings (its own tab): the Romva token and romva.space's address.
  * Two logs with Clear: Resume (maker.js "makerEvents") and Apply ("events", shown
  * on both apply tabs).
  */
 
-import { mountDefaults, showDefaults, tokenChanged } from './defaults-page.js';
 import { sourceWords } from './apply/study.js';
 
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
@@ -395,7 +394,7 @@ function reportItem(report) {
     el('div', {
       class: 'muted',
       textContent: report.dry
-        ? `Dry run on ${report.siteName ?? report.site}: what went in each field. Switch the site to Auto-submit on the Defaults tab once these are right.`
+        ? `Dry run on ${report.siteName ?? report.site}: what went in each field. Switch the site to Auto-submit on romva.space (Edit Profile → Job sites) once these are right.`
         : `What went in each field before betaR stopped (${report.siteName ?? report.site}).`,
     }),
     el('table', {}, el('tbody', {}, ...rows)),
@@ -417,7 +416,7 @@ let optionsTouched = false; // a number being typed: not overwritten meanwhile
 function renderOptNote(s) {
   $('optNote').textContent =
     s.submit !== false
-      ? 'Each form is filled and submitted by itself on the sites set to Auto-submit (Defaults tab); on a site in Dry run it is filled and left for you at the final Submit, with a report. One that needs you (a sign-in, a captcha, a question nobody could answer, a form the site would not take) stays open under Needs you, and the next one starts.'
+      ? 'Each form is filled and submitted by itself on the sites set to Auto-submit (romva.space → Edit Profile → Job sites); on a site in Dry run it is filled and left for you at the final Submit, with a report. One that needs you (a sign-in, a captcha, a question nobody could answer, a form the site would not take) stays open under Needs you, and the next one starts.'
       : 'Each form is filled, then left open for you to check and submit; the next one starts.';
 }
 
@@ -648,9 +647,9 @@ async function renderTallies() {
 }
 
 // ---------------------------------------------------------------------------- the tabs
-const TABS = ['resume', 'manual', 'auto', 'defaults', 'settings'];
-/** Before 1.6.0 Resume and Auto apply shared one tab, "main". */
-const OLD_TABS = { main: 'resume' };
+const TABS = ['resume', 'manual', 'auto', 'settings'];
+/** Before 1.6.0 Resume and Auto apply shared one tab, "main"; the Defaults tab went in 3.0.0. */
+const OLD_TABS = { main: 'resume', defaults: 'settings' };
 
 function showTab(name) {
   const wanted = OLD_TABS[name] ?? name;
@@ -663,7 +662,6 @@ function showTab(name) {
     // a page without storage
   }
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
-  if (tab === 'defaults') void showDefaults();
   if (tab === 'manual') void renderReady();
 }
 
@@ -873,8 +871,30 @@ for (const node of document.querySelectorAll('[data-tab]')) node.addEventListene
 $('token').addEventListener('change', async (event) => {
   await saveSettings({ token: event.target.value.trim() });
   await loadServer();
-  void tokenChanged();
+  void reloadQuestions();
 });
+
+// betaR 2.9.1: the Profile's question list (romva.space Edit Profile → Questions): how many answers betaR
+// holds and when it last checked; "Reload questions" downloads it again now (else every hour).
+const atTime = (ms) => (ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never');
+function showQuestions(info) {
+  if (!info?.ok && !info?.checkedAt) {
+    $('questionsLine').textContent = info?.error || 'no Profile token yet';
+    return;
+  }
+  // betaR 3.0.0: "live" while romva.space's stream is open (changes arrive at once).
+  const liveWord = info.live?.connected ? 'live' : info.live?.error ? `not live (${info.live.error})` : '';
+  const parts = [`${info.answers} answer${info.answers === 1 ? '' : 's'}`, `${info.technical} technical (AI each job)`, `checked ${atTime(info.checkedAt)}`, ...(liveWord ? [liveWord] : [])];
+  $('questionsLine').textContent = `${parts.join(' · ')}${info.error ? ` — ${info.error}` : ''}`;
+}
+async function reloadQuestions() {
+  $('questionsReload').disabled = true;
+  $('questionsLine').textContent = 'downloading…';
+  showQuestions(await send({ type: 'questions-refresh' }));
+  $('questionsReload').disabled = false;
+}
+$('questionsReload').addEventListener('click', () => void reloadQuestions());
+void send({ type: 'questions-summary' }).then(showQuestions);
 // The AI that answers the application forms' questions (apply/ai-answers.js reads settings.qaAi).
 $('qaAi').addEventListener('change', async (event) => {
   await saveSettings({ qaAi: event.target.value });
@@ -882,7 +902,7 @@ $('qaAi').addEventListener('change', async (event) => {
 $('apiUrl').addEventListener('change', async (event) => {
   await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });
   await loadServer();
-  void tokenChanged();
+  void reloadQuestions();
 });
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.maker) void renderResume();
@@ -891,9 +911,10 @@ chrome.storage.onChanged.addListener((changes) => {
   if (changes.autoApplySettings) void renderOptions();
   if (changes.events || changes.makerEvents) void renderLogs();
   if (changes.makerCounts || changes.autoApply) void renderTallies();
+  // A change from romva.space's live stream (or the hourly check): the Settings line follows.
+  if (changes.profileQuestions) void send({ type: 'questions-summary' }).then(showQuestions);
 });
 
-mountDefaults($('defaultsPage'));
 showTab(firstTab());
 renderOrder();
 renderParallel();

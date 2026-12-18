@@ -234,16 +234,32 @@
   const SUBMIT_WORDS = /^(submit|submit (my |your |the )?application|submit & apply|submit and apply|send( my| your)? application|send|apply|apply now|complete( my| your)? application|finish( application)?|submit and finish|review and submit|submit application now)$/i;
   const NEXT_WORDS = /^(next|next step|next page|continue|save (and|&) continue|save (and|&) next|proceed|continue to (the )?next step|continue application|review|review application|go to review)$/i;
   const NEVER = /linkedin|indeed|google|glassdoor|seek|dice|ziprecruiter|facebook|github|\bback\b|previous|cancel|draft|save for later|sign ?in|log ?in|sign ?up|create account|upload|autofill|browse|add (another|more)|\bremove\b|\bdelete\b|\bedit\b|withdraw|share|refer/i;
-  /** A job post's Apply button. Workday opens a choice: "Apply Manually" is taken (never LinkedIn's or Indeed's own). */
+  /**
+   * A job post's Apply button. Some sites then ask how to apply: the choice without an account is
+   * always taken — JobDiva's "Quick Apply (No Account)" (never "Sign Into My Account" or "Create an
+   * Account + Apply"; the user, 2026-12-16), "Continue as guest"… — then Workday's "Apply Manually"
+   * (never LinkedIn's or Indeed's own).
+   */
+  const NO_ACCOUNT = (words) =>
+    words.length <= 40 &&
+    /\bno account\b|without (an |a |creating an )?account|\bas (a )?guest\b|^guest\b/.test(words) &&
+    /apply|continue|proceed|guest/.test(words) &&
+    !/sign ?in|log ?in|create|register|sign ?up/.test(words);
   const APPLY_FIRST = /^apply manually$/i;
   const APPLY_WORDS =
-    /^(apply|apply now|apply manually|apply (for|to) (this |the )?(job|position|role|opening)|apply (for this job )?online|apply on (the )?(company|employer'?s?) (site|website)|apply on company page|apply here|i'?m interested|start (your |my )?application|begin application|continue to (the )?application|go to (the )?application)$/i;
+    /^(apply|apply now|apply manually|apply (for|to) (this |the )?(job|position|role|opening)|apply (for this job )?online|apply on (the )?(company|employer'?s?) (site|website)|apply on company page|apply here|i'?m interested|start (your |my )?application|begin application|continue to (the )?application|go to (the )?application|submit (my |your )?(resume|cv))$/i;
   const SIGN_UP_WORDS = /^(create account|create an account|create my account|create your account|register|sign ?up|join|continue)$/i;
   const SIGN_IN_WORDS = /^(sign ?in|log ?in|login|continue|next)$/i;
   const GUEST_WORDS = /^(continue as (a )?guest|apply as (a )?guest|apply without (an )?account|guest|skip( sign ?in)?|no,? thanks)$/i;
+  const isGuest = (words) => GUEST_WORDS.test(words) || NO_ACCOUNT(words);
   const SWITCH_WORDS = /^(sign ?in|log ?in|already have an account\??( sign ?in| log ?in)?|i already have an account)$/i;
 
-  const label = (el) => norm(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/[›»→>]+$/, '').trim();
+  // An icon before or after the words ("✓ Apply Now" on JobDiva, "Next ›") is not part of the name.
+  const label = (el) =>
+    norm(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '')
+      .replace(/^[^\p{L}\p{N}(]+/u, '')
+      .replace(/[^\p{L}\p{N})?!.]+$/u, '')
+      .trim();
 
   function buttons() {
     return Array.from(document.querySelectorAll(BUTTON)).filter(
@@ -289,13 +305,22 @@
     return best;
   }
 
-  /** A job post with no form yet: its Apply button ("Apply Manually" before any other). */
+  /** An open pop-up (JobDiva's "You're almost there! How would you like to apply?"). */
+  const inDialog = (el) => {
+    const box = el.closest('[role=dialog], [role=alertdialog], dialog[open], [aria-modal="true"], .modal, [class*="modal" i], [class*="dialog" i]');
+    return Boolean(box && box !== document.body && box !== document.documentElement);
+  };
+
+  /**
+   * A job post with no form yet: its Apply button. A choice without an account first ("Quick Apply
+   * (No Account)"), then "Apply Manually", then one in an open pop-up, then the page's own.
+   */
   function applyButton() {
     const list = clickables().filter((el) => {
       const words = label(el);
-      return words && words.length <= 40 && APPLY_WORDS.test(words) && !/linkedin|indeed|seek|glassdoor|easy apply/i.test(words);
+      return words && words.length <= 40 && (APPLY_WORDS.test(words) || NO_ACCOUNT(words)) && !/linkedin|indeed|seek|glassdoor|easy apply/i.test(words);
     });
-    return list.find((el) => APPLY_FIRST.test(label(el))) ?? list[0] ?? null;
+    return list.find((el) => NO_ACCOUNT(label(el))) ?? list.find((el) => APPLY_FIRST.test(label(el))) ?? list.find(inDialog) ?? list[0] ?? null;
   }
 
   // ------------------------------------------------------------------ job-site accounts
@@ -314,7 +339,7 @@
     if (!boxes.length) return null;
     const all = clickables();
     const words = (el) => label(el);
-    const guest = all.find((el) => GUEST_WORDS.test(words(el))) ?? null;
+    const guest = all.find((el) => isGuest(words(el))) ?? null;
     const signUpButton = all.find((el) => SIGN_UP_WORDS.test(words(el)) && words(el) !== 'continue') ?? null;
     const signInButton = all.find((el) => SIGN_IN_WORDS.test(words(el)) && !/^(continue|next)$/.test(words(el)) && (el.tagName === 'BUTTON' || el.type === 'submit' || el.getAttribute('role') === 'button')) ?? null;
     // Two password boxes (password + verify) is a new account; one is a sign-in, unless only "Create Account" is offered.
@@ -432,11 +457,29 @@
     return found;
   }
 
+  // A page's pattern="…" that Chrome can't compile (it uses the 'v' flag, e.g. Lever's
+  // email box with "[…{|}~-]") makes checkValidity() log a console error on every call —
+  // not a throw, so try/catch can't hide it. Such boxes get a plain "required + empty" check.
+  const badPatterns = new Map();
+  function patternBroken(el) {
+    const p = el.getAttribute && el.getAttribute('pattern');
+    if (!p) return false;
+    if (!badPatterns.has(p)) {
+      let broken = false;
+      try { new RegExp(`^(?:${p})$`, 'v'); } catch { broken = true; }
+      badPatterns.set(p, broken);
+    }
+    return badPatterns.get(p);
+  }
+
   function invalidCount() {
     return Array.from(document.querySelectorAll('input, select, textarea')).filter((el) => {
       if (!visible(el) || isOurs(el)) return false;
       try {
-        return el.getAttribute('aria-invalid') === 'true' || (el.willValidate && !el.checkValidity());
+        if (el.getAttribute('aria-invalid') === 'true') return true;
+        if (!el.willValidate) return false;
+        if (patternBroken(el)) return el.required && !String(el.value || '').trim();
+        return !el.checkValidity();
       } catch {
         return false;
       }

@@ -12,10 +12,13 @@
  *      and submitted by itself; one that needs a person is left for you.
  *    - romva.space's **Apply** button (site-bridge.js) and **Alt+B**: the form
  *      on that tab is filled; you submit.
- * 3. **Defaults** (apply/defaults.js): the Profile's shared answers on
- *    romva.space (each job site's default form, the Q&A for every site, saved
- *    answers, the job-site password), loaded every 15 minutes and before each
- *    auto-apply job; the dashboard's Defaults tab edits them through here.
+ * 3. **The Profile's answers, from romva.space only** (betaR 3.0.0, QUESTION-GROUPS-PLAN
+ *    phase 2): the shared answers and each job site's Auto-submit / Dry run / Off
+ *    (apply/defaults.js) and the Profile's question list (apply/profile-questions.js), kept as a
+ *    hidden copy, edited only on romva.space (Edit Profile → Questions / Job sites). Loaded on
+ *    start, at once when romva.space's live stream says they changed (apply/question-live.js),
+ *    every 15 minutes / every hour as a backup, and with Settings → "Reload questions".
+ *    Generate with no API key is asked in the AI's tab here (apply/profile-generate.js).
  */
 
 import { workerName } from './maker.js';
@@ -26,17 +29,27 @@ import * as runner from './apply/runner.js';
 import * as defaults from './apply/defaults.js';
 import { note } from './apply/romva.js';
 import { siteForUrl, siteName } from './apply/site-forms.js';
+import { studyBatches, studyFields } from './apply/study.js';
+import * as profileQuestions from './apply/profile-questions.js';
+import * as live from './apply/question-live.js';
+import * as generate from './apply/profile-generate.js';
 
 defaults.useComputerName(workerName);
+generate.useComputerName(workerName);
+// A finished chat that was a Generate part: its answers go back to romva.space.
+ai.useFinished(generate.onFinished);
 // The same name as the Resume maker's: romva.space sends a ChatGPT sign-out once for this computer, whichever saw it.
 ai.useComputerName(workerName);
 
-/** The token's Profile id, for the Defaults tab's messages. */
+/** The token's Profile id, for the messages about its answers. */
 async function profileIdNow() {
   const owner = await bridge.tokenProfile();
   if (!owner?.id) throw new Error('No Romva token for a Profile: paste it under Settings.');
   return owner.id;
 }
+
+/** Study pages sent lately (betaR 2.8.0): tab, site, job and fields → when, so a page goes once. */
+const studySent = new Map();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
@@ -110,56 +123,64 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return answer(runner.forgetNeeds(message.bidId).then(() => ({ ok: true })));
     case 'needs-forget-all':
       return answer(runner.forgetNeeds(null).then(() => ({ ok: true })));
-    // The dashboard's Defaults tab.
-    case 'defaults-view':
-      return answer(profileIdNow().then((id) => defaults.view(id, { force: Boolean(message.force) })).then((view) => ({ ok: true, view })));
-    case 'defaults-save':
-      return answer(
-        profileIdNow()
-          .then((id) => defaults.save(id, { doc: message.doc, base: message.base, summary: message.summary }).then(() => defaults.view(id)))
-          .then((view) => ({ ok: true, view })),
-      );
-    case 'defaults-resolve':
-      return answer(
-        profileIdNow()
-          .then((id) => defaults.resolve(id, { doc: message.doc ?? null, drop: Boolean(message.drop) }).then(() => defaults.view(id)))
-          .then((view) => ({ ok: true, view })),
-      );
-    case 'defaults-retry':
-      return answer(profileIdNow().then((id) => defaults.retry(id).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
-    case 'defaults-saved-delete':
-      return answer(profileIdNow().then((id) => defaults.deleteSaved(id, message.id).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
-    case 'defaults-password':
-      return answer(profileIdNow().then((id) => defaults.setPassword(id, message.password).then(() => defaults.view(id))).then((view) => ({ ok: true, view })));
-    case 'defaults-learned':
-      return answer(profileIdNow().then((id) => defaults.learned(id, message.site ?? '')).then((rows) => ({ ok: true, rows: Array.isArray(rows) ? rows : [] })));
-    case 'defaults-learned-dismiss':
-      return answer(profileIdNow().then((id) => defaults.setLearnedDismissed(id, message.id, message.dismissed !== false)).then((row) => ({ ok: true, row })));
-    case 'defaults-learned-delete':
-      return answer(profileIdNow().then((id) => defaults.deleteLearned(id, message.id)).then(() => ({ ok: true })));
-    // The Autofill window's Study: the job site of the page (frame) that asks, and the ticked
-    // questions with their answers into the Q&A (this site only, or every site).
-    case 'study-where': {
-      const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
-      sendResponse({ ok: true, site: siteId, name: siteName(siteId) });
-      return false;
-    }
-    case 'study-add': {
-      const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
-      const scope = message.scope === 'all' ? 'all' : 'site';
+    // betaR 2.8.0 (the user, 2026-12-12: "save all questions and answers on supabase … every
+    // platform"): the page's questions with the answers the form holds as you press Submit / Next
+    // (yours too), from any application form, kept on romva.space for its site. The same page with
+    // the same answers twice in 30 minutes is sent once.
+    case 'study-page': {
+      // The page's own address (sent again from the next page after a Submit that left at once).
+      const siteId = siteForUrl(/^https?:\/\//i.test(String(message.url || '')) ? String(message.url) : String(sender?.url || sender?.tab?.url || ''));
+      const fields = studyFields(Array.isArray(message.fields) ? message.fields : [], { stepTitle: String(message.stepTitle || '') });
+      const job = String(message.job || '').trim().slice(0, 200);
+      const said = `${siteId}|${job}|${JSON.stringify(fields)}`;
+      const now = Date.now();
+      for (const [key, at] of studySent) if (now - at > 30 * 60_000) studySent.delete(key);
+      if (!fields.length || studySent.has(said)) {
+        sendResponse({ ok: true, learned: 0 });
+        return false;
+      }
+      studySent.set(said, now);
       return answer(
         profileIdNow().then(async (id) => {
-          const result = await defaults.study(id, { siteId, scope, items: Array.isArray(message.items) ? message.items.slice(0, 50) : [] });
-          const where = scope === 'all' ? 'all sites' : siteName(siteId);
-          if (result.added || result.updated) void note(`Study: ${result.added + result.updated} question(s) for ${where} — ${result.saved === 'sent' ? 'saved on romva.space' : result.saved === 'clash' ? 'a clash to choose on the Defaults tab' : 'kept here, sent when romva.space answers'}`);
-          // The answers the page's site gets now, so the window uses them at once.
-          const answers = await defaults.answersForSite(id, siteId).catch(() => null);
-          return { ok: true, ...result, site: siteId, name: siteName(siteId), where, answers };
+          let learned = 0;
+          for (const batch of studyBatches(fields)) learned += (await defaults.addLearned(id, { site: siteId, job, fields: batch }))?.learned || 0;
+          if (learned) void note(`Study: ${learned} question(s) from ${siteName(siteId)} kept as sent${job ? ` — ${job}` : ''}`);
+          return { ok: true, learned, site: siteId };
+        }).catch((error) => {
+          studySent.delete(said);
+          throw error;
         }),
       );
     }
-    case 'defaults-history':
-      return answer(profileIdNow().then((id) => defaults.history(id)).then((rows) => ({ ok: true, rows: Array.isArray(rows) ? rows : [] })));
+    // Settings → "Reload questions": the Profile's whole question list again, now.
+    case 'questions-refresh':
+      return answer(
+        profileIdNow().then(async (id) => {
+          const copy = await profileQuestions.refresh(id, { force: true });
+          // The shared answers (each site's Auto-submit / Dry run / Off) too, and the live stream.
+          await defaults.load(id, { force: true }).catch(() => undefined);
+          live.ensure(id);
+          return { ok: !copy?.error, ...(await profileQuestions.summary(id)), live: live.status() };
+        }),
+      );
+    case 'questions-summary':
+      return answer(profileIdNow().then(async (id) => ({ ok: true, ...(await profileQuestions.summary(id)), live: live.status() })));
+    // The Autofill window's Study (ticked questions with their answers): the Profile's own answers on
+    // romva.space (Edit Profile → Questions), for every site and every betaR on the Profile. betaR
+    // keeps no Q&A of its own (3.0.0).
+    case 'study-add': {
+      const siteId = siteForUrl(String(sender?.url || sender?.tab?.url || ''));
+      return answer(
+        profileIdNow().then(async (id) => {
+          const items = Array.isArray(message.items) ? message.items.slice(0, 50) : [];
+          const result = await defaults.saveAnswers(id, { site: siteId, job: String(message.job || ''), origin: 'edited', items });
+          if (result.saved) void note(`Study: ${result.saved} answer(s) saved on the Profile's Questions (romva.space), for every site`);
+          // The answers the page's site gets now, so the window uses them at once.
+          const answers = await defaults.answersForSite(id, siteId).catch(() => null);
+          return { ok: true, ...result, site: siteId, name: siteName(siteId), where: 'every site', answers };
+        }),
+      );
+    }
     default:
       break;
   }
@@ -188,7 +209,47 @@ chrome.windows.onRemoved.addListener((windowId) => {
 
 const ALARM = 'betar-apply';
 const DEFAULTS_ALARM = 'betar-defaults';
+const GENERATE_ALARM = 'betar-generate';
+// betaR 2.9.0: the Profile's question list — its version asked every hour, the list downloaded
+// again only when it changed (and at once when betaR starts, or with Settings → Reload questions).
+const QUESTIONS_ALARM = 'betar-questions';
+const refreshQuestions = () =>
+  bridge
+    .tokenProfile()
+    .then((owner) => (owner?.id ? profileQuestions.refresh(owner.id) : null))
+    .catch(() => undefined);
+const tokenOwnerId = () =>
+  bridge
+    .tokenProfile()
+    .then((owner) => owner?.id || '')
+    .catch(() => '');
+
+// betaR 3.0.0: romva.space's live stream. On each (re)connection the version is asked (anything missed
+// while off or offline); then each signal loads what changed at once.
+live.useHandlers({
+  connected: async (profileId) => {
+    await profileQuestions.refresh(profileId);
+    await defaults.load(profileId).catch(() => undefined);
+    await generate.pump(profileId);
+  },
+  signal: async (signal, profileId) => {
+    if (signal === 'questions') await profileQuestions.refresh(profileId);
+    else if (signal === 'defaults') await defaults.load(profileId, { force: true });
+    else if (signal === 'generate') await generate.pump(profileId);
+  },
+});
+const connectLive = () => tokenOwnerId().then((id) => (id ? live.ensure(id) : live.disconnect()));
+
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === QUESTIONS_ALARM) {
+    void refreshQuestions();
+    return;
+  }
+  if (alarm.name === GENERATE_ALARM) {
+    // The backup for Generate parts (the live stream's "generate" is the quick one).
+    void tokenOwnerId().then((id) => (id ? generate.pump(id) : null));
+    return;
+  }
   if (alarm.name === DEFAULTS_ALARM) {
     // The shared answers, every 15 minutes: a newer version from another bidder.
     void bridge
@@ -200,27 +261,38 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== ALARM) return;
   void runner.pump();
   void ai.checkTimeouts();
+  // The live stream died with a stopped worker: opened again.
+  void connectLive();
 });
 
 function schedule() {
   chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
   chrome.alarms.create(DEFAULTS_ALARM, { periodInMinutes: defaults.REFRESH_MS / 60_000 });
+  chrome.alarms.create(QUESTIONS_ALARM, { periodInMinutes: profileQuestions.CHECK_MS / 60_000 });
+  chrome.alarms.create(GENERATE_ALARM, { periodInMinutes: generate.CHECK_MS / 60_000 });
 }
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 schedule();
 void runner.pump();
+void refreshQuestions();
+void connectLive();
 void ai.pump();
-// The shared answers when the token is pasted or changed (the dashboard's Settings).
+// The shared answers and the live stream when the token is pasted or changed (the dashboard's Settings).
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
   const before = changes.settings.oldValue ?? {};
   const after = changes.settings.newValue ?? {};
   if (before.token === after.token && before.apiUrl === after.apiUrl) return;
   setTimeout(() => {
+    live.disconnect();
     void bridge
       .tokenProfile({ fresh: true })
-      .then((owner) => (owner?.id ? defaults.load(owner.id, { force: true }) : null))
+      .then((owner) => {
+        if (!owner?.id) return null;
+        live.ensure(owner.id);
+        return defaults.load(owner.id, { force: true });
+      })
       .catch(() => undefined);
   }, 500);
 });

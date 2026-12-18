@@ -185,14 +185,44 @@
     return `${national.slice(0, 3)}-${national.slice(3, 6)}-${national.slice(6)}`;
   }
 
+  /**
+   * A country-code picker beside this phone box ("🇺🇸 ˅ +1" in JobDiva's Quick Apply, the user 2026-12-10: "+1 +1
+   * (213) 555-0100"): a "+1" shown next to the box, a dial-code list, or a flag button. The box then wants
+   * the number without the country code.
+   */
+  function codePickerBeside(el) {
+    const shown = (node) => {
+      const box = node.getBoundingClientRect?.();
+      return !box || box.width > 0 || box.height > 0;
+    };
+    let node = el?.parentElement;
+    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parentElement) {
+      // Never past the box around the whole form: one question's own surroundings only.
+      if (node.querySelectorAll("input:not([type=hidden]), textarea").length > 3) break;
+      for (const other of node.querySelectorAll("select, button, [role=combobox], [role=button], span, div")) {
+        if (other === el || other.contains(el) || !shown(other)) continue;
+        if (other.tagName === "SELECT") {
+          if (/\+\s?\d{1,4}\b/.test(other.options[other.selectedIndex]?.text || "")) return true;
+          continue;
+        }
+        if (/^\+\s?\d{1,4}$/.test(String(other.innerText ?? other.textContent ?? "").trim())) return true;
+        const named = `${other.getAttribute("aria-label") || ""} ${typeof other.className === "string" ? other.className : ""}`;
+        if (/country[\s_-]?code|dial[\s_-]?code|calling[\s_-]?code|\bflag\b|iti__|phone[\s_-]?country/i.test(named)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Prefer profile helper: separate country → `(XXX) XXX-XXXX`; else `+1 (XXX) XXX-XXXX`. */
-  function atsPhone(value, questions) {
+  function atsPhone(value, questions, el) {
     const api = typeof window !== "undefined" ? window.JobStrikeProfileAnswers : null;
-    if (api?.formatPhone) return api.formatPhone(value, questions) || String(value ?? "");
     const digits = String(value ?? "").replace(/\D/g, "");
     const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-    if (national.length !== 10) return String(value ?? "");
-    const local = `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}`;
+    const local = national.length === 10 ? `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}` : "";
+    // The box has its own country code beside it: the number only, never "+1" a second time.
+    if (local && el && codePickerBeside(el)) return local;
+    if (api?.formatPhone) return api.formatPhone(value, questions) || String(value ?? "");
+    if (!local) return String(value ?? "");
     const separate = Boolean(api?.hasSeparatePhoneCountryCode?.(questions));
     return separate ? local : `+1 ${local}`;
   }
@@ -247,7 +277,7 @@
       let digits = phone ? text.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "") : text.replace(/[^\d.-]/g, "");
       if (!digits) return result("needs", `"${text}" isn't a number`);
       text = digits;
-    } else if (phone) text = ripplingPhone(el, atsPhone(text, options.questions) || text);
+    } else if (phone) text = ripplingPhone(el, atsPhone(text, options.questions, el) || text);
     const max = el.maxLength > 0 && el.maxLength < 100000 ? el.maxLength : null;
     if (max) text = text.slice(0, max);
     if (current && !options.replace) return result("skipped", current === text ? "already this answer" : "already filled");
@@ -993,16 +1023,54 @@
     let built = "";
     for (const ch of String(text)) {
       built += ch;
-      el.dispatchEvent(
-        new view.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }),
-      );
-      setValue(el, built);
-      typed(el, ch);
-      el.dispatchEvent(
-        new view.KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }),
-      );
+      typeKey(el, view, built, ch);
       await wait(18);
     }
+  }
+
+  /** One key as a person types it: keydown, the box's new text, input, keyup. */
+  function typeKey(el, view, built, ch) {
+    el.dispatchEvent(new view.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }));
+    setValue(el, built);
+    typed(el, ch);
+    el.dispatchEvent(new view.KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: ch, keyCode: ch.charCodeAt(0) }));
+  }
+
+  // A search box is typed slowly, as a person types, so the list the site shows after each key can be read
+  // (the user, 2026-12-17: "type slowly, so you can get the info for selecting: you write CA, you can see
+  // California USA"). The keys after the first SLOW_KEYS go in quickly.
+  const SLOW_KEY_MS = 300;
+  const SLOW_KEYS = 16;
+
+  /**
+   * Types a search box's words a key at a time, a moment apart, and reads the site's list after each key.
+   * Once the list holds a choice that fits (`fits(list)` gives its index, -1 for none), typing stops there:
+   * resolves to { choices, index, typed }. When the whole text went in without one, null (the caller then
+   * waits for the site's last search as before).
+   */
+  async function typeWatching(el, text, fits) {
+    setValue(el, "");
+    typed(el, "");
+    const view = el.ownerDocument.defaultView || window;
+    let built = "";
+    let count = 0;
+    for (const ch of String(text)) {
+      built += ch;
+      count += 1;
+      typeKey(el, view, built, ch);
+      if (count > SLOW_KEYS || !ch.trim()) {
+        await wait(18);
+        continue;
+      }
+      await wait(SLOW_KEY_MS);
+      // The site still looking it up ("Loading…"): a little longer, then its list is read.
+      await until(() => !searching(el), 1500, 60);
+      const list = menuOptions(el);
+      if (!list.length) continue;
+      const index = fits(list);
+      if (index >= 0) return { choices: list, index, typed: built };
+    }
+    return null;
   }
 
   /**
@@ -1015,23 +1083,28 @@
     const current = String(el.value || "").trim();
     if (current && !options.replace && score(current, wanted) >= 3) return result("skipped", "already this answer");
     el.focus?.();
-    await typeChars(el, wanted);
-    const choices = await until(() => {
-      if (searching(el)) return null;
-      const list = menuOptions(el);
-      return list.length ? list : null;
-    }, 2500, 120);
-    if (choices) {
-      let index = matchIndex(choices.map(rawText), wanted, options.alternatives);
-      if (index < 0) {
-        index = choices.findIndex((option) => {
-          const label = norm(rawText(option));
-          return [wanted, ...(options.alternatives || [])].some((candidate) => {
-            const c = norm(candidate);
-            return c.length > 2 && (label.startsWith(c) || label.includes(`${c},`) || label.includes(`, ${c}`));
-          });
+    const placeIndex = (choices) => {
+      const index = matchIndex(choices.map(rawText), wanted, options.alternatives);
+      if (index >= 0) return index;
+      return choices.findIndex((option) => {
+        const label = norm(rawText(option));
+        return [wanted, ...(options.alternatives || [])].some((candidate) => {
+          const c = norm(candidate);
+          return c.length > 2 && (label.startsWith(c) || label.includes(`${c},`) || label.includes(`, ${c}`));
         });
-      }
+      });
+    };
+    // Typed slowly: the place is picked as soon as the site's list shows it.
+    const early = await typeWatching(el, wanted, placeIndex);
+    const choices =
+      early?.choices ||
+      (await until(() => {
+        if (searching(el)) return null;
+        const list = menuOptions(el);
+        return list.length ? list : null;
+      }, 2500, 120));
+    if (choices) {
+      const index = early ? early.index : placeIndex(choices);
       if (index >= 0) {
         const shown = () => String(el.value || "").trim();
         const ok = await pickOption(el, choices[index], wanted, shown);
@@ -1048,6 +1121,66 @@
     return kept && (norm(kept) === norm(wanted) || score(kept, wanted) >= 2)
       ? result("filled")
       : result("needs", "the site didn't keep the place");
+  }
+
+  /**
+   * Lever's "Current location" (retrieveLocations.js): a plain box whose list comes from a search run on
+   * each keydown, and only a press on one of its rows (.dropdown-location) counts — it also fills the hidden
+   * selectedLocation. Leaving the box while its list is open empties it. So the city is typed key by key
+   * ("Millbrae"), the list waited for, and its row ("Millbrae, CA, USA") pressed, as the user does
+   * (2026-12-10: "millbrae style need").
+   */
+  const leverPlaceBox = (el) =>
+    Boolean(el?.matches?.("input.location-input") && el.parentElement?.querySelector(".dropdown-results"));
+
+  async function fillLeverPlace(el, value, options) {
+    const wanted = first(value).trim();
+    const field = el.parentElement;
+    const doc = el.ownerDocument;
+    const view = doc.defaultView || window;
+    const picked = () => String(field.querySelector("#selected-location, input[name='selectedLocation']")?.value || "").trim();
+    const current = String(el.value || "").trim();
+    if (current && picked() && !options.replace) return result("skipped", score(current, wanted) >= 3 ? "already this answer" : "already filled");
+    const shownNow = (node) => Boolean(node) && view.getComputedStyle(node).display !== "none" && node.getClientRects().length > 0;
+    // Lever still reading the Resume: its answer would overwrite the hidden selectedLocation (never kept as
+    // yours), so the place is picked once the read is done (up to 25 s).
+    await until(() => ![...doc.querySelectorAll(".resume-upload-working")].some(shownNow), 25000, 200);
+    const city = wanted.split(",")[0].trim();
+    const tries = [city, wanted, ...(options.alternatives || [])].map((t) => String(t || "").trim()).filter((t, i, all) => t && all.indexOf(t) === i).slice(0, 3);
+    for (const text of tries) {
+      el.focus?.();
+      await typeChars(el, text);
+      // Lever searches 0.5 s after the last key; the rows of an earlier search are gone by then.
+      await wait(700);
+      const rows = await until(() => {
+        if (shownNow(field.querySelector(".dropdown-loading-results"))) return null;
+        const list = [...field.querySelectorAll(".dropdown-results .dropdown-location")].filter((row) => rawText(row));
+        return list.length ? list : null;
+      }, 8000, 120);
+      if (!rows) continue;
+      const labels = rows.map(rawText);
+      let index = matchIndex(labels, wanted, options.alternatives || []);
+      if (index < 0) {
+        // The city's own row ("Millbrae, CA, USA"), never a street named after it.
+        const c = norm(city);
+        index = labels.findIndex((label) => c.length > 2 && new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(,|$)`).test(norm(label)));
+      }
+      if (index < 0) continue;
+      press(rows[index]);
+      await wait(200);
+      if (picked() && String(el.value || "").trim()) {
+        // "change" marks the box as yours for Lever (parseResume.js): a Resume read finishing later keeps it.
+        changed(el);
+        leave(el);
+        return result("filled");
+      }
+    }
+    // Nothing fitting on offer: nothing half typed is left behind.
+    setValue(el, "");
+    typed(el, "");
+    key(el, "Escape");
+    leave(el);
+    return result("needs", `no place found for "${wanted}"`);
   }
 
   /** "2 weeks", "11/19/2026", "immediately" → YYYY-MM-DD. "" when it isn't a date. */
@@ -1139,15 +1272,38 @@
     const tries = (searches && searches.length ? searches : [wanted, ...alternatives])
       .map((text) => String(text || "").trim())
       .filter((text, index, all) => text && all.indexOf(text) === index);
+    // Never a school's Extension, summer session or a City College for the school itself (altv's
+    // schoolOption: UC Berkeley, never "UC Berkeley Extension" or "Berkeley City College").
+    const offTarget = (label, text) => /\b(extension|summer (session|sessions|program)|city college)\b/i.test(label) && !/\b(extension|summer|city college)\b/i.test(`${wanted} ${text}`);
+    /** The choice that fits the answer in a list the site shows for `text` typed, or -1. */
+    const fitIndex = (choices, text) => {
+      const labels = choices.map((option) => (offTarget(rawText(option), text) ? "" : rawText(option)));
+      const index = matchIndex(labels, wanted, alternatives);
+      if (index >= 0) return index;
+      // Prefer the first suggestion when the typed city is a prefix of it (Ashby "Austin, TX, USA").
+      return choices.findIndex((option) => {
+        if (offTarget(rawText(option), text)) return false;
+        const label = norm(rawText(option));
+        // Typed search words (a school's "Berkeley") are not answers: only the answer's own wordings count here.
+        return [wanted, ...(searches && searches.length ? [] : [text]), ...(alternatives || [])].some((candidate) => {
+          const c = norm(candidate);
+          return c && (label.startsWith(c) || label.includes(`, ${c}`) || label.includes(`${c},`));
+        });
+      });
+    };
     let last = null;
     for (const text of tries.slice(0, 4)) {
       await openSearchCombo(el);
       await wait(80);
-      await typeChars(el, text);
-      // Workday searches when Enter is pressed (typing alone keeps the category list).
       if (workdayPicker(el)) {
+        // Workday searches when Enter is pressed (typing alone keeps the category list).
+        await typeChars(el, text);
         await wait(150);
         key(el, "Enter");
+      } else {
+        // Typed slowly, reading the list after each key: "C" or "Ca" already shows "California, USA".
+        const early = await typeWatching(el, text, (list) => fitIndex(list, text));
+        if (early) return { choices: early.choices, index: early.index, text };
       }
       // Let "Loading..." show, then wait it out (Ashby location can be slow on remote browsers).
       await wait(300);
@@ -1185,23 +1341,8 @@
         last = { choices: null, text };
         continue;
       }
-      // Never a school's Extension, summer session or a City College for the school itself (altv's
-      // schoolOption: UC Berkeley, never "UC Berkeley Extension" or "Berkeley City College").
-      const offTarget = (label) => /\b(extension|summer (session|sessions|program)|city college)\b/i.test(label) && !/\b(extension|summer|city college)\b/i.test(`${wanted} ${text}`);
-      const labels = choices.map((option) => (offTarget(rawText(option)) ? "" : rawText(option)));
-      const index = matchIndex(labels, wanted, alternatives);
+      const index = fitIndex(choices, text);
       if (index >= 0) return { choices, index, text };
-      // Prefer the first suggestion when the typed city is a prefix of it (Ashby "Austin, TX, USA").
-      const prefix = choices.findIndex((option) => {
-        if (offTarget(rawText(option))) return false;
-        const label = norm(rawText(option));
-        // Typed search words (a school's "Berkeley") are not answers: only the answer's own wordings count here.
-        return [wanted, ...(searches && searches.length ? [] : [text]), ...(alternatives || [])].some((candidate) => {
-          const c = norm(candidate);
-          return c && (label.startsWith(c) || label.includes(`, ${c}`) || label.includes(`${c},`));
-        });
-      });
-      if (prefix >= 0) return { choices, index: prefix, text };
       last = { choices, index: -1, text };
     }
     return last || { choices: null, text: wanted };
@@ -1397,12 +1538,14 @@
     // A long list may need typing to show the right choice.
     if (choices && matchIndex(choices.map(rawText), wanted, options.alternatives) < 0 && typeable && !search) {
       const all = choices;
-      setValue(el, wanted);
-      typed(el, wanted);
-      const narrowed = await until(() => {
-        const list = menuOptions(el);
-        return list.length && bestMatch(list.map(rawText), wanted) >= 0 ? list : null;
-      }, 2500);
+      // Typed slowly: the list after each key is read, and typing stops once it shows the answer.
+      const early = await typeWatching(el, wanted, (list) => matchIndex(list.map(rawText), wanted, options.alternatives));
+      const narrowed =
+        early?.choices ||
+        (await until(() => {
+          const list = menuOptions(el);
+          return list.length && bestMatch(list.map(rawText), wanted) >= 0 ? list : null;
+        }, 2500));
       // Typing found nothing better: the full list stands, and says what's missing.
       choices = narrowed || all;
       if (!narrowed) {
@@ -1460,6 +1603,7 @@
           const editor = !input && nodes.find((node) => node.tagName === "IFRAME" || node.isContentEditable);
           if (editor) return await fillRich(editor, value, options);
           if (input?.closest?.("[data-testid='location']")) return await fillPlace(input, value, options);
+          if (leverPlaceBox(input)) return await fillLeverPlace(input, value, options);
           const textOptions =
             question.answerStyle === "phone"
               ? { ...options, phone: true, answerStyle: "phone", questions: options.questions }

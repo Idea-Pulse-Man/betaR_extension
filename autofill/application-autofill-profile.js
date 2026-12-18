@@ -555,7 +555,7 @@
       const value = text(profile.currentCompany) || text(profile.current_company);
       if (value) return answer(value, "currentCompany");
       // Not known: you set it once (never the tailored Resume's first company, never ChatGPT's guess).
-      return { value: "", alternatives: [], key: "currentCompany", needs: "set Current company on the Defaults tab (Personal info), or add your current job on romva.space (Edit Profile → Work experience)" };
+      return { value: "", alternatives: [], key: "currentCompany", needs: "add your current job on romva.space (Edit Profile → Work experience)" };
     }
     // The whole name goes in a text box only ("Legal Name: I have a preferred name" is a checkbox).
     if (

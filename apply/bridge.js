@@ -784,13 +784,14 @@ async function route(method, path, params, body, pageUrl = '') {
   if (method === 'PATCH' && profileMatch) {
     const payload = readBody(body);
     const profileId = decodeURIComponent(profileMatch[1]);
-    // "Save to profile" in the Autofill window: the new question and answer come first in its list
-    // (the rest is the dashboard's). Saved on romva.space for every betaR on the Profile.
+    // "Save to profile" in the Autofill window: the new question and answer come first in its list.
+    // betaR 3.0.0: the Profile's own answer on romva.space (Edit Profile → Questions, Checked), for
+    // every site and every betaR on the Profile.
     const saved = payload.application_answers?.saved;
     if (Array.isArray(saved) && saved.length) {
       const owner = await tokenProfile().catch(() => null);
       if (owner?.id) {
-        await defaults.addSaved(owner.id, { question: saved[0]?.question, answer: saved[0]?.answer, site: siteForUrl(pageUrl) });
+        await defaults.saveAnswers(owner.id, { site: siteForUrl(pageUrl), origin: 'edited', items: [{ question: saved[0]?.question, answer: saved[0]?.answer }] });
       } else {
         const current = await answersFor(profileId);
         await saveAnswers(profileId, { ...current, saved });
